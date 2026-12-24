@@ -277,7 +277,7 @@ test('a versão monotónica evita colisões no mesmo milissegundo e rejeita escr
     assert.ok(end > at, 'Fim de ' + name + ' não encontrado.');
     return edge.slice(at, end + 2).replace(/(previous|db|roster|expectedUpdatedAt):(?:unknown|any)/g, '$1');
   };
-  const code = extract('nextTeacherRosterUpdatedAt') + '\n' + extract('saveTeacherRosterVersioned') + '\n({nextTeacherRosterUpdatedAt,saveTeacherRosterVersioned})';
+  const code = extract('nextTeacherRosterUpdatedAt') + '\n' + extract('saveTeacherRosterVersioned') + '\n' + extract('deleteTeacherRosterVersioned') + '\n({nextTeacherRosterUpdatedAt,saveTeacherRosterVersioned,deleteTeacherRosterVersioned})';
   const api = vm.runInNewContext(code);
   const initial = { id: 'main', data: { marker: 'initial' }, updated_at: '2099-01-01T00:00:00.123456Z' };
   let row = { ...initial };
@@ -288,6 +288,7 @@ test('a versão monotónica evita colisões no mesmo milissegundo e rejeita escr
       const builder = {
         update(value) { operation = 'update'; payload = value; return builder; },
         insert(value) { operation = 'insert'; payload = value; return builder; },
+        delete() { operation = 'delete'; return builder; },
         eq(key, value) { filters[key] = value; return builder; },
         select() { return builder; },
         async maybeSingle() {
@@ -300,6 +301,12 @@ test('a versão monotónica evita colisões no mesmo milissegundo e rejeita escr
             if (row) return { data: null, error: { code: '23505' } };
             row = { ...payload };
             return { data: { ...row }, error: null };
+          }
+          if (operation === 'delete') {
+            if (!row || row.id !== filters.id || row.updated_at !== filters.updated_at) return { data: null, error: null };
+            const deleted = { id: row.id };
+            row = null;
+            return { data: deleted, error: null };
           }
           throw new Error('Operação inesperada: ' + operation);
         }
@@ -319,6 +326,13 @@ test('a versão monotónica evita colisões no mesmo milissegundo e rejeita escr
   const stale = await api.saveTeacherRosterVersioned(db, { marker: 'stale' }, initial.updated_at);
   assert.equal(stale.conflict, true, 'Uma gravação atrasada não pode substituir a versão mais recente.');
   assert.notEqual(row.data.marker, 'stale');
+  const staleDelete = await api.deleteTeacherRosterVersioned(db, initial.updated_at);
+  assert.equal(staleDelete.conflict, true, 'Uma eliminação atrasada não pode apagar a versão mais recente.');
+  assert.ok(row, 'O roster mais recente deve continuar presente após uma eliminação obsoleta.');
+  const currentVersion = row.updated_at;
+  const currentDelete = await api.deleteTeacherRosterVersioned(db, currentVersion);
+  assert.equal(currentDelete.deleted, true, 'A eliminação com a versão actual deve ser aceite.');
+  assert.equal(row, null, 'A eliminação condicional deve remover apenas a versão esperada.');
 });
 
 test('a eliminação e a sincronização futura convertem referências de planificação em Sem professor', () => {
