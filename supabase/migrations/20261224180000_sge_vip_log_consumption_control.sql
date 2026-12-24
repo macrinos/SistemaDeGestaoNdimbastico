@@ -105,7 +105,7 @@ LANGUAGE plpgsql SECURITY INVOKER
 SET search_path = ''
 AS $function$
 BEGIN
-  IF p_operation NOT IN ('notes_write','data_sync_write','manual_notes_sync','minipauta_sync','sync_incremental') THEN
+  IF p_operation NOT IN ('notes_write','data_sync_write','manual_notes_sync','minipauta_sync','sync_incremental','academic_history_write') THEN
     RAISE EXCEPTION 'Operação de sincronização inválida.' USING ERRCODE = '22023';
   END IF;
   PERFORM private.sge_assert_log_operation(p_operation);
