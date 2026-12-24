@@ -31,6 +31,7 @@ test('o painel usa RPCs e não escreve directamente nas tabelas de controlo', ()
   assert.doesNotMatch(source, /from\(['"]sge_log_control_(rules|audit)['"]\)/);
   assert.match(source, /p_operation: operation/);
   assert.match(source, /Number\.isInteger\(hours\)/);
+  assert.match(source, /profile\.key === 'teacher'[\s\S]*teacher_roster_read/);
   assert.match(source, /button type="button"/);
 });
 
@@ -40,6 +41,7 @@ test('a migração mantém regras privadas e defaults permissivos', () => {
   assert.match(sql, /REVOKE ALL ON public\.sge_log_control_rules FROM anon, authenticated, PUBLIC/);
   assert.match(sql, /IF NOT FOUND THEN RETURN true/);
   assert.match(sql, /IF p_operation = '\*' THEN[\s\S]*FOREACH v_target/);
+  assert.match(sql, /CASE WHEN p_profile = 'teacher'[\s\S]*ELSE ARRAY/);
   assert.match(sql, /blocked_until IS NOT NULL AND v_rule\.blocked_until <= now\(\)/);
   assert.match(sql, /macrinondimba@gmail\.com/);
 });
