@@ -8,7 +8,31 @@ const labels:Record<string,string>={admin:"Administrador",director:"Director",su
 const url=Deno.env.get("SUPABASE_URL")!, anon=Deno.env.get("SUPABASE_ANON_KEY")!, service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const dbRead=createClient(url,service,{auth:{persistSession:false,autoRefreshToken:false}});
 const str=(v:unknown,n=160)=>String(v??"").trim().slice(0,n);
-function sameTimestamp(a:unknown,b:unknown){const left=Date.parse(String(a??"")),right=Date.parse(String(b??""));return Number.isFinite(left)&&Number.isFinite(right)&&left===right;}
+function sameTimestamp(a:unknown,b:unknown){return typeof a==="string"&&typeof b==="string"&&a===b;}
+function nextTeacherRosterUpdatedAt(previous:unknown){
+ const previousMs=Date.parse(String(previous??"")),now=Date.now();
+ return new Date(Number.isFinite(previousMs)?Math.max(now,previousMs+1):now).toISOString();
+}
+async function saveTeacherRosterVersioned(db:any,roster:any,expectedUpdatedAt:unknown){
+ const updatedAt=nextTeacherRosterUpdatedAt(expectedUpdatedAt);
+ if(expectedUpdatedAt!==null&&expectedUpdatedAt!==undefined&&String(expectedUpdatedAt)!==""){
+  const {data:saved,error}=await db.from("teachers").update({data:roster,updated_at:updatedAt})
+   .eq("id","main").eq("updated_at",String(expectedUpdatedAt)).select("data,updated_at").maybeSingle();
+  if(error)throw error;
+  return saved?{saved,updatedAt:saved.updated_at,conflict:false}:{saved:null,updatedAt:null,conflict:true};
+ }
+ const {data:saved,error}=await db.from("teachers").insert({id:"main",data:roster,updated_at:updatedAt})
+  .select("data,updated_at").maybeSingle();
+ if(error?.code==="23505")return {saved:null,updatedAt:null,conflict:true};
+ if(error)throw error;
+ return saved?{saved,updatedAt:saved.updated_at,conflict:false}:{saved:null,updatedAt:null,conflict:true};
+}
+async function deleteTeacherRosterVersioned(db:any,expectedUpdatedAt:unknown){
+ const {data:deleted,error}=await db.from("teachers").delete().eq("id","main")
+  .eq("updated_at",String(expectedUpdatedAt)).select("id").maybeSingle();
+ if(error)throw error;
+ return {deleted:!!deleted,conflict:!deleted};
+}
 const arr=(v:unknown)=>Array.isArray(v)?[...new Set(v.map(x=>str(x,100)).filter(Boolean))].slice(0,100):[];
 // A conta VIP é uma identidade fixa do sistema; nunca depende de ser o perfil
 // mais antigo, pois datas de criação podem mudar durante recuperações/migrações.
@@ -349,18 +373,9 @@ Deno.serve(async(req:Request)=>{
    next.removedTeacherIds=[...new Set([...removed.map((id:any)=>str(id,100)).filter(Boolean),teacherId])];
    if(Array.isArray(next.forcaTrabalho))next.forcaTrabalho=next.forcaTrabalho.filter((r:any)=>!r||String(r.operacionalProfessorId||"")!==teacherId);
    if(next.dtm&&typeof next.dtm==="object"&&!Array.isArray(next.dtm))for(const key of Object.keys(next.dtm))if(String(next.dtm[key])===teacherId)next.dtm[key]=null;
-   const updatedAt=new Date().toISOString();
-   // Compare-and-swap atómico: só grava se a versão lida ainda for a versão actual.
-   // O filtro pela versão impede que uma leitura concorrente seja sobrescrita.
-   const {data:saved,error:saveError}=await db.from("teachers")
-    .update({data:next,updated_at:updatedAt})
-    .eq("id","main")
-    .eq("updated_at",old.updated_at)
-    .select("updated_at")
-    .maybeSingle();
-   if(saveError)throw saveError;
-   if(!saved)return response(409,{error:"A lista central foi alterada durante a regularização. Actualize a lista e tente novamente. Nada foi alterado."});
-   return response(200,{roster:next,updated_at:saved.updated_at,reconciledTeacherId:teacherId,planificationReferences});
+   const rosterWrite=await saveTeacherRosterVersioned(db,next,old.updated_at);
+   if(rosterWrite.conflict)return response(409,{error:"A lista central foi alterada durante a regularização. Actualize a lista e tente novamente. Nada foi alterado."});
+   return response(200,{roster:next,updated_at:rosterWrite.updatedAt,reconciledTeacherId:teacherId,planificationReferences});
   }
   if(action==="delete_teacher"){
    if(!isVip)return response(403,{error:"Apenas o Administrador VIP pode eliminar professores."});
@@ -416,8 +431,9 @@ Deno.serve(async(req:Request)=>{
    if(Array.isArray(next.planificacaoDocente))next.planificacaoDocente=next.planificacaoDocente.map((item:any)=>
     item&&String(item.professorId)===teacherId?{...item,professorId:null,professorNome:"Sem professor",nomeExcel:"Sem professor"}:item
    );
-   const updatedAt=new Date().toISOString();
-   const {error:rosterError}=await db.from("teachers").upsert({id:"main",data:next,updated_at:updatedAt},{onConflict:"id"});if(rosterError)throw rosterError;
+   const rosterWrite=await saveTeacherRosterVersioned(db,next,old.updated_at);
+   if(rosterWrite.conflict)return response(409,{error:"A lista central foi alterada durante a eliminação. Actualize a lista e tente novamente."});
+   const updatedAt=rosterWrite.updatedAt;
    if(authUserId){
     try{
      for(const item of [snapshots[1],snapshots[0],snapshots[2]]){
@@ -426,8 +442,8 @@ Deno.serve(async(req:Request)=>{
      }
     }catch(error){
      const rollback=await restoreAccountSnapshots(db,snapshots,authUserId);
-     const rosterRollback=await db.from("teachers").upsert({id:"main",data:old.data,updated_at:old.updated_at},{onConflict:"id"});
-     if(rollback.length||rosterRollback.error)throw new Error("A eliminação falhou e a reposição ficou incompleta: "+[...rollback,rosterRollback.error?.message||""].filter(Boolean).join("; "));
+     const rosterRollback=await saveTeacherRosterVersioned(db,old.data,updatedAt);
+     if(rollback.length||rosterRollback.conflict)throw new Error("A reposição da conta foi tentada, mas o roster já foi alterado por outro pedido e não será sobrescrito: "+rollback.join("; ")); "));
      throw error;
     }
     const {error:deleteError}=await db.auth.admin.deleteUser(authUserId);
@@ -435,14 +451,14 @@ Deno.serve(async(req:Request)=>{
      const {data:verifyData,error:verifyError}=await db.auth.admin.getUserById(authUserId);
      if(verifyData?.user){
       const rollback=await restoreAccountSnapshots(db,snapshots,authUserId);
-      const rosterRollback=await db.from("teachers").upsert({id:"main",data:old.data,updated_at:old.updated_at},{onConflict:"id"});
-      if(rollback.length||rosterRollback.error)throw new Error("A eliminação Auth falhou e a reposição ficou incompleta: "+[...rollback,rosterRollback.error?.message||""].filter(Boolean).join("; "));
+      const rosterRollback=await saveTeacherRosterVersioned(db,old.data,updatedAt);
+      if(rollback.length||rosterRollback.conflict)throw new Error("A reposição da conta foi tentada, mas o roster já foi alterado por outro pedido e não será sobrescrito: "+rollback.join("; ")); "));
       throw deleteError;
      }
      if(verifyError&&(verifyError.status!==404&&verifyError.code!=="user_not_found")){
       const rollback=await restoreAccountSnapshots(db,snapshots,authUserId);
-      const rosterRollback=await db.from("teachers").upsert({id:"main",data:old.data,updated_at:old.updated_at},{onConflict:"id"});
-      if(rollback.length||rosterRollback.error)throw new Error("Resultado Auth indeterminado e reposição incompleta: "+[...rollback,rosterRollback.error?.message||""].filter(Boolean).join("; "));
+      const rosterRollback=await saveTeacherRosterVersioned(db,old.data,updatedAt);
+      if(rollback.length||rosterRollback.conflict)throw new Error("A reposição da conta foi tentada, mas o roster já foi alterado por outro pedido e não será sobrescrito: "+rollback.join("; ")); "));
       throw new Error("Não foi possível confirmar a eliminação da conta Auth. O roster e os perfis foram repostos; confirme a conta antes de repetir.");
      }
     }
@@ -466,8 +482,8 @@ Deno.serve(async(req:Request)=>{
    }
    const orphanCount=Array.isArray(next.hs)?next.hs.length:0;
    next.hs=[];
-   const updatedAt=new Date().toISOString();
-   const {error:saveError}=await db.from("teachers").upsert({id:"main",data:next,updated_at:updatedAt},{onConflict:"id"});if(saveError)throw saveError;
+   const rosterWrite=await saveTeacherRosterVersioned(db,next,old.updated_at);
+   if(rosterWrite.conflict)return response(409,{error:"A lista central foi alterada durante a limpeza. Actualize a lista e tente novamente."});
    return response(200,{roster:next,updated_at:updatedAt,teachersCleared:cleared,orphanSchedulesCleared:orphanCount});
   }
   if(action==="save_teacher_roster"){
@@ -506,16 +522,15 @@ Deno.serve(async(req:Request)=>{
    const incomingRows=roster.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor"));
    assertRosterAccountEmailsStable(previousRows,incomingRows);
    if(!isVip)assertNonVipRosterIntegrity(previousRows,incomingRows);
-   const updatedAt=new Date().toISOString();
-   const {error:saveError}=await db.from("teachers").upsert({id:"main",data:roster,updated_at:updatedAt},{onConflict:"id"});if(saveError)throw saveError;
+   const rosterWrite=await saveTeacherRosterVersioned(db,roster,old?.updated_at??null);
+   if(rosterWrite.conflict)return response(409,{error:"A lista central foi alterada durante a sincronização. Actualize o roster antes de voltar a sincronizar."});
+   const updatedAt=rosterWrite.updatedAt;
    try{
     const result=await syncTeacherRoster(db,roster,false);
     return response(result.failed.length?207:200,{saved:true,updated_at:updatedAt,teachers:roster.profs.length,...result});
    }catch(syncError){
-    const rollback=old
-     ?await db.from("teachers").upsert({id:"main",data:old.data,updated_at:old.updated_at},{onConflict:"id"})
-     :await db.from("teachers").delete().eq("id","main");
-    if(rollback.error)throw new Error("A sincronização falhou e não foi possível repor o roster anterior: "+rollback.error.message);
+    const rollback=old?await saveTeacherRosterVersioned(db,old.data,updatedAt):await deleteTeacherRosterVersioned(db,updatedAt);
+    if(rollback.conflict)throw new Error("A sincronização falhou e o roster foi entretanto alterado por outro pedido. A versão mais recente foi preservada; não foi reposta uma versão antiga.");
     throw syncError;
    }
   }
@@ -526,7 +541,7 @@ Deno.serve(async(req:Request)=>{
    return response(result.failed.length?207:200,result);
   }
   if(action==="reconcile_generated_accounts"){
-   const {data:rosterRow,error:rosterError}=await db.from("teachers").select("data").eq("id","main").maybeSingle();if(rosterError)throw rosterError;
+   const {data:rosterRow,error:rosterError}=await db.from("teachers").select("data,updated_at").eq("id","main").maybeSingle();if(rosterError)throw rosterError;
    const roster=rosterRow?.data;if(!roster||!Array.isArray(roster.profs))throw new Error("A lista da Força de Trabalho não está disponível.");
    const teacherRows=roster.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor"));
    const staffRows=Array.isArray(roster.forcaTrabalho)?roster.forcaTrabalho:[];
@@ -561,13 +576,13 @@ Deno.serve(async(req:Request)=>{
     }catch(error){failed.push({name:name||email,email,reason:error instanceof Error?error.message:"Falha na reconciliação."});}
    }
    if(reconciledTeachers||reconciledStaff){
-    const {error:saveError}=await db.from("teachers").upsert({id:"main",data:roster,updated_at:new Date().toISOString()},{onConflict:"id"});
-    if(saveError)throw new Error("Os perfis foram reconciliados, mas não foi possível guardar os vínculos na lista: "+saveError.message);
+    const rosterWrite=await saveTeacherRosterVersioned(db,roster,rosterRow.updated_at);
+     if(rosterWrite.conflict)throw new Error("Os perfis foram reconciliados, mas o roster foi alterado durante a operação. Os vínculos não foram gravados; actualize a lista e volte a sincronizar.");
    }
    return response(failed.length?207:200,{reconciledTeachers,reconciledStaff,reconciled:reconciledTeachers+reconciledStaff,skipped,failed,firstAccessRequired:true,passwordsChanged:false});
   }
   if(action==="generate_teacher_accounts"){
-   const {data:row,error:re}=await db.from("teachers").select("data").eq("id","main").maybeSingle();if(re)throw re;
+   const {data:row,error:re}=await db.from("teachers").select("data,updated_at").eq("id","main").maybeSingle();if(re)throw re;
    if(!row?.data||!Array.isArray(row.data.profs))return response(400,{error:"A lista da Força de Trabalho ainda não foi sincronizada. Abra primeiro «Gerir Professores»."});
    const roster=row.data,teachers=roster.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor"));
    const force=Array.isArray(roster.forcaTrabalho)?roster.forcaTrabalho:[],direction=force.filter((t:any)=>t&&t.grupo==="Direcção do Colégio"),administrative=force.filter((t:any)=>t&&t.grupo==="Pessoal administrativo"),staff=[...direction,...administrative];
@@ -609,8 +624,8 @@ Deno.serve(async(req:Request)=>{
      t.authUserId=authUserId;t.email=email;t.accountCreatedAt=new Date().toISOString();credentials.push({name,email,password:identity.password,teacherId:"",role,cargo,grupo:t.grupo});authByEmail.set(email,created.user);
     }catch(e){conflicts.push({name,error:e instanceof Error?e.message:"Falha ao criar conta de funcionário"});}
    }
-   const {error:saveError}=await db.from("teachers").upsert({id:"main",data:roster,updated_at:new Date().toISOString()},{onConflict:"id"});
-   if(saveError)return response(207,{created:credentials.length,createdTeachers:credentials.filter((x:any)=>x.role==="teacher").length,createdStaff:credentials.filter((x:any)=>x.role!=="teacher").length,alreadyExisted:skipped.length,failed:conflicts.length,credentials,skipped,conflicts,rosterSaved:false,rosterSaveError:saveError.message,message:"As contas criadas foram preservadas, mas o vínculo no roster não foi guardado. Repita a geração para reconciliar as contas existentes sem alterar as palavras-passe."});
+   const rosterWrite=await saveTeacherRosterVersioned(db,roster,row.updated_at);
+    if(rosterWrite.conflict)return response(207,{created:credentials.length,createdTeachers:credentials.filter((x:any)=>x.role==="teacher").length,createdStaff:credentials.filter((x:any)=>x.role!=="teacher").length,alreadyExisted:skipped.length,failed:conflicts.length,credentials,skipped,conflicts,rosterSaved:false,rosterSaveError:"O roster foi alterado durante a criação das contas.",message:"As contas criadas foram preservadas, mas os vínculos não foram gravados porque o roster mudou durante a operação. Actualize a lista e execute novamente a reconciliação."});
    return response(200,{created:credentials.length,createdTeachers:credentials.filter((x:any)=>x.role==="teacher").length,createdStaff:credentials.filter((x:any)=>x.role!=="teacher").length,alreadyExisted:skipped.length,failed:conflicts.length,credentials,skipped,conflicts,rosterSaved:true});
   }
   if(action==="list"){
