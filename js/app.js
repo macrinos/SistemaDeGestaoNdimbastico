@@ -5492,9 +5492,18 @@ function _sgeApplyLocalTeacherRosterDirectors(){
 function _sgeHandleLocalTeacherRosterChange(){
  _sgeTeacherRosterCache=null;_sgeTeacherRosterCacheAt=0;
  _sgeTeacherDashboardStatsDirty=true;
- const changed=_sgeApplyLocalTeacherRosterDirectors();
- if(changed&&document.getElementById('d-dt-list')&&typeof renderDT==='function'){
+ _sgeApplyLocalTeacherRosterDirectors();
+ if(document.getElementById('def-profs-list')&&typeof loadDefProfDiscs==='function'){
+  Promise.resolve(loadDefProfDiscs(false)).catch(error=>console.warn('[SGE] Não foi possível actualizar a lista de professores:',error));
+ }
+ if(document.getElementById('d-dt-list')&&typeof renderDT==='function'){
   Promise.resolve(renderDT()).catch(error=>console.warn('[SGE] Não foi possível actualizar o mapa de Directores de Turma:',error));
+ }
+ if(document.getElementById('controlo-juris')&&typeof loadJurisConselho==='function'){
+  Promise.resolve(loadJurisConselho()).catch(error=>console.warn('[SGE] Não foi possível actualizar a lista de júris:',error));
+ }
+ if(currentUser&&currentUser.role==='admin'&&document.getElementById('tab-dashboard')?.classList.contains('active')&&typeof _sgeLoadTeacherDashboardStats==='function'){
+  Promise.resolve(_sgeLoadTeacherDashboardStats()).catch(error=>console.warn('[SGE] Não foi possível actualizar as estatísticas de professores:',error));
  }
 }
 window.addEventListener('storage',event=>{
