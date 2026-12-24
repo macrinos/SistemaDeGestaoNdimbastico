@@ -443,7 +443,7 @@ Deno.serve(async(req:Request)=>{
     }catch(error){
      const rollback=await restoreAccountSnapshots(db,snapshots,authUserId);
      const rosterRollback=await saveTeacherRosterVersioned(db,old.data,updatedAt);
-     if(rollback.length||rosterRollback.conflict)throw new Error("A reposição da conta foi tentada, mas o roster já foi alterado por outro pedido e não será sobrescrito: "+rollback.join("; ")); "));
+     if(rollback.length||rosterRollback.conflict)throw new Error("A reposição da conta foi tentada, mas o roster já foi alterado por outro pedido e não será sobrescrito: "+rollback.join("; "));
      throw error;
     }
     const {error:deleteError}=await db.auth.admin.deleteUser(authUserId);
@@ -452,13 +452,13 @@ Deno.serve(async(req:Request)=>{
      if(verifyData?.user){
       const rollback=await restoreAccountSnapshots(db,snapshots,authUserId);
       const rosterRollback=await saveTeacherRosterVersioned(db,old.data,updatedAt);
-      if(rollback.length||rosterRollback.conflict)throw new Error("A reposição da conta foi tentada, mas o roster já foi alterado por outro pedido e não será sobrescrito: "+rollback.join("; ")); "));
+      if(rollback.length||rosterRollback.conflict)throw new Error("A reposição da conta foi tentada, mas o roster já foi alterado por outro pedido e não será sobrescrito: "+rollback.join("; "));
       throw deleteError;
      }
      if(verifyError&&(verifyError.status!==404&&verifyError.code!=="user_not_found")){
       const rollback=await restoreAccountSnapshots(db,snapshots,authUserId);
       const rosterRollback=await saveTeacherRosterVersioned(db,old.data,updatedAt);
-      if(rollback.length||rosterRollback.conflict)throw new Error("A reposição da conta foi tentada, mas o roster já foi alterado por outro pedido e não será sobrescrito: "+rollback.join("; ")); "));
+      if(rollback.length||rosterRollback.conflict)throw new Error("A reposição da conta foi tentada, mas o roster já foi alterado por outro pedido e não será sobrescrito: "+rollback.join("; "));
       throw new Error("Não foi possível confirmar a eliminação da conta Auth. O roster e os perfis foram repostos; confirme a conta antes de repetir.");
      }
     }
@@ -484,6 +484,7 @@ Deno.serve(async(req:Request)=>{
    next.hs=[];
    const rosterWrite=await saveTeacherRosterVersioned(db,next,old.updated_at);
    if(rosterWrite.conflict)return response(409,{error:"A lista central foi alterada durante a limpeza. Actualize a lista e tente novamente."});
+   const updatedAt=rosterWrite.updatedAt;
    return response(200,{roster:next,updated_at:updatedAt,teachersCleared:cleared,orphanSchedulesCleared:orphanCount});
   }
   if(action==="save_teacher_roster"){
