@@ -1,0 +1,107 @@
+(function () {
+  'use strict';
+  const OPERATIONS = [
+    { key: '*', label: 'Todas as operações', detail: 'Regra geral do perfil' },
+    { key: 'notes_write', label: 'Gravar / sincronizar notas', detail: 'Inclui notas e Mini-Pautas' },
+    { key: 'teacher_roster_read', label: 'Consultar Força de Trabalho', detail: 'Leitura do roster central' },
+    { key: 'teacher_roster_write', label: 'Guardar Força de Trabalho', detail: 'Guardar alterações no roster' },
+    { key: 'teacher_sync', label: 'Sincronizar professores', detail: 'Sincronização de contas e perfis' }
+  ];
+  const PROFILES = [
+    { key: 'teacher', label: 'Professores' },
+    { key: 'admin_non_vip', label: 'Administradores não VIP' }
+  ];
+  const $ = id => document.getElementById(id);
+  const esc = value => String(value == null ? '' : value).replace(/[&<>"]/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));
+  let loading = false;
+
+  function client() { return window._SB && window._SB._client; }
+  function isVip() {
+    const user = window.currentUser || {};
+    return String(user.role || '').toLowerCase() === 'admin' &&
+      String(user.email || '').trim().toLowerCase() === 'macrinondimba@gmail.com';
+  }
+  function effectiveRule(rules, profile, operation) {
+    const exact = rules.find(r => r.profile_key === profile && r.operation_key === operation);
+    const wildcard = rules.find(r => r.profile_key === profile && r.operation_key === '*');
+    const rule = operation === '*' ? wildcard : (exact || wildcard);
+    if (!rule) return { enabled: true, blocked_until: null, reason: '' };
+    if (rule.enabled === false && rule.blocked_until && Date.parse(rule.blocked_until) <= Date.now()) {
+      return { enabled: true, blocked_until: null, reason: '' };
+    }
+    return rule;
+  }
+  function status(rule) {
+    if (rule.enabled !== false) return '<span class="badge" style="background:#dcfce7;color:#166534">Permitida</span>';
+    if (rule.blocked_until) return '<span class="badge" style="background:#fef3c7;color:#92400e">Bloqueada até ' + esc(new Date(rule.blocked_until).toLocaleString('pt-PT')) + '</span>';
+    return '<span class="badge" style="background:#fee2e2;color:#991b1b">Bloqueada</span>';
+  }
+  function render(data) {
+    const root = $('sge-log-control-content');
+    if (!root) return;
+    const rules = Array.isArray(data.rules) ? data.rules : [];
+    const audit = Array.isArray(data.audit) ? data.audit : [];
+    root.innerHTML = PROFILES.map(profile => {
+      const rows = OPERATIONS.map(op => {
+        const rule = effectiveRule(rules, profile.key, op.key);
+        const isBlocked = rule.enabled === false;
+        return '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--br)">' +
+          '<div style="min-width:0"><div style="font-weight:600">' + esc(op.label) + '</div><div style="font-size:11px;color:var(--tx3)">' + esc(op.detail) + '</div><div style="margin-top:5px">' + status(rule) + '</div></div>' +
+          '<div style="display:flex;gap:5px;flex-shrink:0"><button class="btn btn-sm btn-s" data-log-profile="' + profile.key + '" data-log-op="' + op.key + '" data-log-enabled="true"' + (!isBlocked ? ' disabled' : '') + '>Permitir</button>' +
+          '<button class="btn btn-sm ' + (isBlocked ? 'btn-p' : 'btn-s') + '" data-log-profile="' + profile.key + '" data-log-op="' + op.key + '" data-log-enabled="false"' + (isBlocked ? ' disabled' : '') + '>Bloquear</button></div></div>';
+      }).join('');
+      return '<section class="card mt"><div class="card-title mb">' + esc(profile.label) + '</div>' +
+        '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><label style="font-size:12px">Duração do bloqueio individual:</label><input class="fc" type="number" min="1" max="720" value="2" style="width:80px" id="sge-log-hours-' + profile.key + '"><span style="font-size:11px;color:var(--tx3)">horas (vazio = permanente)</span></div>' +
+        rows + '</section>';
+    }).join('') +
+    '<section class="card mt"><div class="card-title mb">Histórico de alterações (últimas 100)</div>' +
+    (audit.length ? '<div style="overflow:auto"><table class="tbl" style="width:100%"><thead><tr><th>Data</th><th>Perfil</th><th>Operação</th><th>Estado</th><th>Motivo</th></tr></thead><tbody>' +
+      audit.map(a => '<tr><td>' + esc(new Date(a.created_at).toLocaleString('pt-PT')) + '</td><td>' + esc(a.profile_key) + '</td><td>' + esc(a.operation_key) + '</td><td>' + (a.new_enabled ? 'Permitida' : 'Bloqueada') + '</td><td>' + esc(a.reason) + '</td></tr>').join('') +
+      '</tbody></table></div>' : '<div style="color:var(--tx3);font-size:12px">Ainda não existem alterações registadas.</div>') + '</section>';
+  }
+  async function load() {
+    if (loading) return;
+    const root = $('sge-log-control-content');
+    if (!root) return;
+    if (!isVip()) { root.textContent = 'Acesso reservado ao Administrador VIP.'; return; }
+    const sb = client();
+    if (!sb || typeof sb.rpc !== 'function') { root.textContent = 'Supabase indisponível. Os controlos não foram carregados.'; return; }
+    loading = true;
+    root.textContent = 'A carregar configurações…';
+    try {
+      const { data, error } = await sb.rpc('sge_get_log_controls');
+      if (error) throw error;
+      render(data || {});
+    } catch (error) {
+      root.textContent = 'Não foi possível carregar o controlo: ' + (error.message || String(error));
+    } finally { loading = false; }
+  }
+  async function save(profile, operation, enabled) {
+    const sb = client();
+    if (!isVip() || !sb) return;
+    const hoursInput = $('sge-log-hours-' + profile);
+    const hours = hoursInput && hoursInput.value !== '' ? Number(hoursInput.value) : 0;
+    if (!enabled && hours && (!Number.isFinite(hours) || hours < 1 || hours > 720)) {
+      window.alert('A duração deve estar entre 1 e 720 horas. Deixe vazia para bloqueio permanente.');
+      return;
+    }
+    const blockedUntil = !enabled && hours ? new Date(Date.now() + hours * 3600000).toISOString() : null;
+    const reason = window.prompt('Motivo da alteração (opcional):', '') || '';
+    try {
+      const { error } = await sb.rpc('sge_set_log_control', {
+        p_profile: profile, p_operation: operation, p_enabled: enabled,
+        p_blocked_until: blockedUntil, p_reason: reason
+      });
+      if (error) throw error;
+      await load();
+    } catch (error) {
+      window.alert('Não foi possível guardar a regra: ' + (error.message || String(error)));
+    }
+  }
+  document.addEventListener('click', event => {
+    const button = event.target.closest('[data-log-profile][data-log-op]');
+    if (!button) return;
+    save(button.dataset.logProfile, button.dataset.logOp, button.dataset.logEnabled === 'true');
+  });
+  window.SGELogControls = { load };
+})();
