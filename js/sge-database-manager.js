@@ -497,8 +497,8 @@
             });
             card.appendChild(install);
             const progress = project.health && project.health.schema_install;
-            if (progress && Number.isFinite(Number(progress.applied))) {
-              card.appendChild(el('p', 'text-muted mt', 'Progresso: ' + progress.applied + '/' + (progress.total || 83) + ' migrações.'));
+            if (progress && Array.isArray(progress.applied)) {
+              card.appendChild(el('p', 'text-muted mt', 'Progresso: ' + progress.applied.length + '/' + (progress.total || 83) + ' migrações.'));
             }
           } else if (project.status === 'active' && project.health && project.health.schema_status === 'installed' &&
                      project.health.provisioning_status !== 'ready') {
