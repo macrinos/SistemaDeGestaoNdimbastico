@@ -103,9 +103,9 @@ test('os dois botões estão disponíveis nas abas correctas e exigem operação
 });
 
 test('a pesquisa de professores filtra sem recarregar nem recriar o campo a cada letra', () => {
-  const at = app.indexOf('async function loadDefProfDiscs()');
+  const at = app.indexOf('async function loadDefProfDiscs(forceServer=false)');
   const end = app.indexOf('/**\n * Exporta o estado dos lançamentos por professor', at);
-  assert.ok(at >= 0 && end > at, 'loadDefProfDiscs() não encontrada.');
+  assert.ok(at >= 0 && end > at, 'loadDefProfDiscs(forceServer) não encontrada.');
   const fn = app.slice(at, end);
   assert.match(fn, /const renderVisible=async\(\)=>/);
   assert.match(fn, /if\(k==='filter'\)c\.oninput=update/);
@@ -194,4 +194,54 @@ test('a actualização manual da lista de professores consulta o roster central 
   assert.match(fn, /if\(!force\)\{[\s\S]*?localStorage\.getItem/);
   assert.match(fn, /if\(!force\)return null/);
   assert.match(app, /loadDefProfDiscs\(true\)\.catch/);
+});
+
+test('a leitura forçada preserva alterações locais pendentes e aplica apenas remoções confirmadas pelo servidor', () => {
+  const at = app.indexOf('function _sgeMergeAuthoritativeTeacherRemovals(');
+  const end = app.indexOf('async function _sgeGetTeacherRoster(force)', at);
+  assert.ok(at >= 0 && end > at, 'Função de reconciliação local não encontrada.');
+  const fn = app.slice(at, end);
+  assert.match(fn, /local\.profs=local\.profs\.filter/);
+  assert.match(fn, /remoteRoster\.removedTeacherIds/);
+  assert.match(fn, /remoteRoster\.removedTeacherAccountIds/);
+  assert.match(fn, /local\.planificacaoDocente=local\.planificacaoDocente\.map/);
+  assert.match(fn, /professorNome:'Sem professor',nomeExcel:'Sem professor'/);
+  assert.match(fn, /remoteRoster\.hs/);
+  const getterEnd = app.indexOf('window.sgeCacheTeacherRosterOffline', end);
+  const getter = app.slice(end, getterEnd);
+  assert.match(getter, /rh_prof_v2_pending_rqmkhnzuovpcgrsbbcdm/);
+  assert.match(getter, /rh_prof_v2_local_dirty_rqmkhnzuovpcgrsbbcdm/);
+  assert.match(getter, /if\(pending\|\|localDirty\)/);
+  assert.match(getter, /_sgeMergeAuthoritativeTeacherRemovals\(localRoster,remoteRoster\)/);
+});
+
+test('a regularização de referências antigas exige VIP, versão actual e ausência de professor/conta activos', () => {
+  const at = edge.indexOf('if(action==="reconcile_deleted_teacher")');
+  const end = edge.indexOf('if(action==="delete_teacher")', at);
+  assert.ok(at >= 0 && end > at, 'Acção de regularização não encontrada.');
+  const fn = edge.slice(at, end);
+  assert.match(fn, /if\(!isVip\)/);
+  assert.match(fn, /sameTimestamp\(old\.updated_at,expectedUpdatedAt\)/);
+  assert.match(fn, /old\.data\.profs\.some/);
+  assert.match(fn, /from\("profiles"\).*eq\("teacher_id",teacherId\)/);
+  assert.match(fn, /removedTeacherIds/);
+  assert.match(fn, /professorId:null,professorNome:"Sem professor",nomeExcel:"Sem professor"/);
+});
+
+test('a eliminação e a sincronização futura convertem referências de planificação em Sem professor', () => {
+  const at = edge.indexOf('if(action==="delete_teacher")');
+  const end = edge.indexOf('if(action==="clear_teacher_schedules")', at);
+  assert.ok(at >= 0 && end > at);
+  assert.match(edge.slice(at, end), /next\.planificacaoDocente=next\.planificacaoDocente\.map/);
+  const saveAt = edge.indexOf('if(action==="save_teacher_roster")');
+  const saveEnd = edge.indexOf('if(action==="sync_teachers")', saveAt);
+  assert.ok(saveAt >= 0 && saveEnd > saveAt);
+  assert.match(edge.slice(saveAt, saveEnd), /roster\.planificacaoDocente=roster\.planificacaoDocente\.map/);
+});
+
+test('a interface de Professores disponibiliza regularização autenticada sem apagar horários', () => {
+  assert.match(app, /btn-reconcile-deleted-teacher/);
+  assert.match(app, /action:'reconcile_deleted_teacher'/);
+  assert.match(app, /Existem alterações locais por sincronizar/);
+  assert.match(app, /_sgeApplyLocalTeacherRosterDirectors\(\)/);
 });
