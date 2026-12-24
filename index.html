@@ -96,6 +96,7 @@
 
 <!-- Supabase Auth: último módulo para substituir o login legado -->
 <script defer src="js/sge-auth.js"></script>
+<script defer src="js/sge-database-manager.js?v=supabase-db-manager-v1"></script>
 <!-- Estilos -->
 <style>
   #sb-status,
@@ -1116,6 +1117,16 @@ Para efeitos legais lhe é passado o presente CERTIFICADO, conforme consta do pr
 
       <!-- SUB-ABA: SISTEMA (apenas para admins) -->
       <div id="def-sub-sistema" class="def-system-layout">
+
+        <section class="def-system-section" id="sge-database-manager-section">
+          <header class="def-section-heading">
+            <div><h3>🗄️ Gestão de Bases de Dados Supabase</h3><p>Registar projectos, validar a estrutura SGE e alternar sem misturar sessões ou dados locais.</p></div>
+          </header>
+          <div class="card" id="sge-database-manager-root">
+            <div class="alert a-in">A inicializar o gestor de bases de dados…</div>
+          </div>
+        </section>
+
 
         <section class="def-system-section">
           <header class="def-section-heading">
