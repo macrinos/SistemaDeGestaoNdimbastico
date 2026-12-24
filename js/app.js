@@ -920,8 +920,8 @@ async function _sgeGetTeacherRoster(force) {
   if (remoteRoster) {
     let pending=false,localDirty=false,localRoster=null;
     try {
-      pending=localStorage.getItem('rh_prof_v2_pending_rqmkhnzuovpcgrsbbcdm')==='1';
-      localDirty=localStorage.getItem('rh_prof_v2_local_dirty_rqmkhnzuovpcgrsbbcdm')==='1';
+      pending=localStorage.getItem(window._sgeProjectStorageKey('rh_prof_v2_pending'))==='1';
+      localDirty=localStorage.getItem(window._sgeProjectStorageKey('rh_prof_v2_local_dirty'))==='1';
       localRoster=JSON.parse(localStorage.getItem(window._sgeProjectStorageKey('rh_prof_v2'))||'null');
     } catch(_) {}
     if(pending||localDirty)roster=_sgeMergeAuthoritativeTeacherRemovals(localRoster,remoteRoster);
@@ -1144,8 +1144,8 @@ function _sgeOpenTeacherDetail(p) {
 }
 async function _sgeReconcileDeletedTeacherReferences(teacherId){
   if(!currentUser||currentUser.isVip!==true)throw new Error('Apenas o Administrador VIP pode regularizar referências de professores eliminados.');
-  const pending=localStorage.getItem('rh_prof_v2_pending_rqmkhnzuovpcgrsbbcdm')==='1';
-  const localDirty=localStorage.getItem('rh_prof_v2_local_dirty_rqmkhnzuovpcgrsbbcdm')==='1';
+  const pending=localStorage.getItem(window._sgeProjectStorageKey('rh_prof_v2_pending'))==='1';
+  const localDirty=localStorage.getItem(window._sgeProjectStorageKey('rh_prof_v2_local_dirty'))==='1';
   if(pending||localDirty)throw new Error('Existem alterações locais por sincronizar. Sincronize-as antes de regularizar referências antigas.');
   const roster=await _sgeGetTeacherRoster(true);
   const expectedUpdatedAt=window._sgeTeacherRosterUpdatedAt;
@@ -3288,7 +3288,7 @@ async function _sgeRestrictTeacherLocalCache(){
    _sgeCanonicalDisc(x.disciplina)
   ].join('_')).sort().join('|');
   if(localStorage.getItem(scopeKey)!==scopeSignature){
-   const cursorPrefix='sge_sync_change_cursor_rqmkhnzuovpcgrsbbcdm_'+uid+'_';
+   const cursorPrefix=window._sgeProjectStorageKey('sge_sync_change_cursor') + '_'+uid+'_';
    for(let i=localStorage.length-1;i>=0;i--){
     const key=localStorage.key(i);
     if(key&&key.startsWith(cursorPrefix)&&key.includes('_cache_verified_'))localStorage.removeItem(key);
@@ -15726,7 +15726,7 @@ function _actualizarLabelBDActiva() {
   const el = document.getElementById('bd-activa-label');
   const project = document.getElementById('bd-activa-project');
   if (el) el.textContent = 'Supabase — base de dados exclusiva da escola';
-  if (project) project.textContent = (window._SB && window._SB._schoolId) || 'rqmkhnzuovpcgrsbbcdm';
+  if (project) project.textContent = (window._SB && window._SB._schoolId) || (window._SGE_ACTIVE_CFG && window._SGE_ACTIVE_CFG.projectId) || 'Projecto Supabase';
 }
 function _quotaOpsToday() { return 0; }
 // Compatibilidade com chamadas antigas: a instalação actual não contabiliza quota no cliente.
