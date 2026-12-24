@@ -315,7 +315,8 @@ test('editar dados na Força de Trabalho actualiza o perfil e os campos equivale
   const profile = { id: 7, nome: 'Nome Antigo', planificacaoImportada: plan };
   const sandbox = {
     DB: { profs: [profile], planificacaoDocente: [plan] },
-    formacaoGarantir() {}, formacaoFTGarantir(row) { row.formacao = row.formacao || {}; row.formacao.medio = row.formacao.medio || {}; return row.formacao; },
+    formacaoGarantir() {},
+    formacaoFTGarantir(row) { row.formacao = row.formacao || {}; row.formacao.medio = row.formacao.medio || {}; return row.formacao; },
     save() {}
   };
   vm.runInNewContext(html.slice(start, end) + '\nthis.setForca=forcaSet;', sandbox);
