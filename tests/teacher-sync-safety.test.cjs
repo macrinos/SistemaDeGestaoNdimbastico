@@ -276,8 +276,15 @@ test('o sistema principal actualiza os mapas locais quando o módulo sincroniza 
   assert.match(refresh, /Promise\.resolve\(renderDT\(\)\)/);
   assert.match(refresh, /controlo-juris-lista/);
   assert.match(refresh, /loadJurisConselho\(\)/);
-  assert.match(refresh, /loadUsers\(\{refreshFromServer:false\}\)/);
+  assert.match(refresh, /SGEUserAdmin\.refreshLocalRoster\(\)/);
   assert.match(refresh, /_sgeLoadTeacherDashboardStats\(\)/);
+  assert.match(app, /loadDefProfDiscs\(false\)/);
+  assert.match(app, /refreshFromServer:false/);
+  assert.match(app, /SGEUserAdmin\.refreshLocalRoster\(\)/);
+  const focusAt = app.indexOf("window.addEventListener('focus',()=>{");
+  const focusEnd = app.indexOf("\\nfunction _sgeMergeAuthoritativeTeacherRemovals", focusAt);
+  const focus = app.slice(focusAt, focusEnd);
+  assert.doesNotMatch(focus, /loadDefProfDiscs\(\);|SGEUserAdmin\.loadUsers\(\)|else loadUsers\(\)/);
   assert.match(app, /options\.refreshFromServer !== false/);
   assert.match(app, /String\(p\.authUserId\|\|''\)===String\(u\.id\)/);
   assert.doesNotMatch(refresh, /functions\.invoke|\.from\(/,
