@@ -305,7 +305,7 @@ test('a reconciliação operacional bloqueia agente e nome que apontam para perf
 
 test('editar dados na Força de Trabalho propaga os campos gerais e os três níveis de formação para a Planificação Docente', () => {
   const start = html.indexOf('function formacaoFTGarantir(');
-  const end = html.indexOf('\\nfunction forcaNovo(', start);
+  const end = html.indexOf('\nfunction forcaNovo(', start);
   assert.ok(start >= 0 && end > start, 'Funções de edição da Força de Trabalho não encontradas.');
   const plan = {
     professorId: 7, professorNome: 'Nome Antigo', nomeExcel: 'Nome Antigo',
@@ -318,7 +318,7 @@ test('editar dados na Força de Trabalho propaga os campos gerais e os três ní
     formacaoGarantir(p) { p.fm = p.fm || ['', '', '']; p.fs = p.fs || ['', '', '']; p.ms = p.ms || ['', '', '']; },
     save() {}
   };
-  vm.runInNewContext(html.slice(start, end) + '\\nthis.setForca=forcaSet;this.setFormacao=formacaoFTSet;', sandbox);
+  vm.runInNewContext(html.slice(start, end) + '\nthis.setForca=forcaSet;this.setFormacao=formacaoFTSet;', sandbox);
   const row = { operacionalProfessorId: 7, formacao: {
     medio: { habilitacoes: '', especialidade: '', instituicao: '' },
     superior: { habilitacoes: '', especialidade: '', instituicao: '' },
@@ -351,4 +351,8 @@ test('editar dados na Força de Trabalho propaga os campos gerais e os três ní
   assert.deepEqual(profile.fm, ['Ensino Médio', 'Matemática', 'IMNE']);
   assert.deepEqual(profile.fs, ['Licenciatura', 'Física', 'Universidade A']);
   assert.deepEqual(profile.ms, ['Mestrado', 'Educação', 'Universidade B']);
+  sandbox.setForca(row, 'instituicaoMedia', 'Instituto Médio Actualizado');
+  assert.equal(profile.fm[2], 'Instituto Médio Actualizado');
+  assert.equal(row.formacao.medio.instituicao, 'Instituto Médio Actualizado');
+  assert.equal(plan.formacao.medio.instituicao, 'Instituto Médio Actualizado');
 });
