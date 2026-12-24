@@ -284,11 +284,11 @@ function forcaActualizarPlanificacaoFormacao(r,p){
 function formacaoFTSet(r,nivel,campo,valor){
  const f=formacaoFTGarantir(r);f[nivel][campo]=valor;
  const p=(DB.profs||[]).find(x=>String(x.id)===String(r.operacionalProfessorId||''));
- if(p){formacaoDefinir(p,nivel,campo,valor);forcaActualizarPlanificacaoFormacao(r,p);}
+ if(p){formacaoDefinir(p,nivel,campo,valor,false);forcaActualizarPlanificacaoFormacao(r,p);}
  save();
 }
 function formacaoValor(p,nivel,campo){formacaoGarantir(p);const a={medio:p.fm,superior:p.fs,mestrado:p.ms}[nivel];return a[{habilitacoes:0,especialidade:1,instituicao:2}[campo]]||'';}
-function formacaoDefinir(p,nivel,campo,valor){formacaoGarantir(p);const a={medio:p.fm,superior:p.fs,mestrado:p.ms}[nivel],i={habilitacoes:0,especialidade:1,instituicao:2}[campo];a[i]=valor;if(nivel==='medio'&&campo==='especialidade')p.espMed=valor;if(nivel==='superior'&&campo==='especialidade')p.espFac=valor;const ft=(DB.forcaTrabalho||[]).filter(r=>r.ativo!==false&&String(r.operacionalProfessorId||'')===String(p.id));if(ft.length===1){formacaoFTGarantir(ft[0])[nivel][campo]=valor;forcaActualizarPlanificacaoFormacao(ft[0],p);}}
+function formacaoDefinir(p,nivel,campo,valor,propagarPlanificacao=true){formacaoGarantir(p);const a={medio:p.fm,superior:p.fs,mestrado:p.ms}[nivel],i={habilitacoes:0,especialidade:1,instituicao:2}[campo];a[i]=valor;if(nivel==='medio'&&campo==='especialidade')p.espMed=valor;if(nivel==='superior'&&campo==='especialidade')p.espFac=valor;const ft=(DB.forcaTrabalho||[]).filter(r=>r.ativo!==false&&String(r.operacionalProfessorId||'')===String(p.id));if(ft.length===1){formacaoFTGarantir(ft[0])[nivel][campo]=valor;if(propagarPlanificacao)forcaActualizarPlanificacaoFormacao(ft[0],p);}}
 function fichaRegistoForca(p){if(!p)return null;const links=(DB.forcaTrabalho||[]).filter(r=>r.ativo!==false&&String(r.operacionalProfessorId||'')===String(p.id));return links.length===1?links[0]:null;}
 function professorSet(p,key,value){
  if(!p)return;
@@ -1189,7 +1189,7 @@ async function importarMapasComplementares(inp){
    let applied=0;
    patches.forEach(item=>{
     const {ft,p,values}=item;formacaoFTGarantir(ft);formacaoGarantir(p);
-    const set=(nivel,campo,key)=>{const v=values[key];if(v!==undefined&&String(v).trim()!==''){ft.formacao[nivel][campo]=v;formacaoDefinir(p,nivel,campo,v);}};
+    const set=(nivel,campo,key)=>{const v=values[key];if(v!==undefined&&String(v).trim()!==''){ft.formacao[nivel][campo]=v;formacaoDefinir(p,nivel,campo,v,false);}};
     set('medio','habilitacoes','fmHab');set('medio','especialidade','fmEsp');set('medio','instituicao','fmInst');
     set('superior','habilitacoes','fsHab');set('superior','especialidade','fsEsp');set('superior','instituicao','fsInst');
     set('mestrado','habilitacoes','msHab');set('mestrado','especialidade','msEsp');set('mestrado','instituicao','msInst');
