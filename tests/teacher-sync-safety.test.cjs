@@ -56,7 +56,7 @@ test('a eliminação de professor exige VIP, versão actual e vínculo exacto da
   assert.match(source, /restoreAccountSnapshots\(db,snapshots,authUserId\)/);
 });
 
-test('as operações administrativas aceitam timestamps equivalentes e rejeitam versões diferentes', () => {
+test('as operações administrativas exigem tokens de versão exactos e rejeitam versões diferentes', () => {
   const sameTimestamp = (a, b) => typeof a === 'string' && typeof b === 'string' && a === b;
   assert.equal(sameTimestamp('2026-12-23T21:41:17.353Z', '2026-12-23T21:41:17.353Z'), true);
   assert.equal(sameTimestamp('2026-12-23T21:41:17.353Z', '2026-12-23T21:41:17.353+00:00'), false);
@@ -240,7 +240,7 @@ test('a regularização rejeita IDs sem referências históricas antes de criar 
   const fn = edge.slice(at, end);
   const evidence = fn.indexOf('if(planificationReferences===0)');
   const tombstone = fn.indexOf('next.removedTeacherIds=');
-  const write = fn.indexOf('.update({data:next,updated_at:updatedAt})');
+  const write = fn.indexOf('saveTeacherRosterVersioned(db,next,old.updated_at)');
   assert.ok(evidence >= 0 && tombstone > evidence && write > tombstone,
     'A ausência de referência histórica deve ser verificada antes de qualquer mutação.');
   assert.match(fn, /return response\(404,\{error:"Não foi encontrada qualquer referência histórica/);
@@ -250,9 +250,9 @@ test('a regularização usa compare-and-swap e não sobrescreve uma alteração 
   const at = edge.indexOf('if(action==="reconcile_deleted_teacher")');
   const end = edge.indexOf('if(action==="delete_teacher")', at);
   const fn = edge.slice(at, end);
-  assert.match(fn, /\.update\(\{data:next,updated_at:updatedAt\}\)[\s\S]*?\.eq\("id","main"\)[\s\S]*?\.eq\("updated_at",old\.updated_at\)/);
-  assert.match(fn, /if\(!saved\)return response\(409/);
-  assert.doesNotMatch(fn, /\.upsert\(\{id:"main",data:next,updated_at:updatedAt\}/);
+  assert.match(fn, /saveTeacherRosterVersioned\(db,next,old\.updated_at\)/);
+  assert.match(fn, /if\(rosterWrite\.conflict\)return response\(409/);
+  assert.doesNotMatch(fn, /\.upsert\(/);
 });
 
 test('todos os escritores do roster usam compare-and-swap e nenhum rollback grava versões antigas incondicionalmente', () => {
