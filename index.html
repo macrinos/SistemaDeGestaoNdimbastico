@@ -62,7 +62,7 @@
 
 <!-- Módulo de sincronização em tempo real (ANTES do app.js) -->
 <script defer src="js/sge-sync.js?v=vip-startup-cache-v2-minipauta-lock-20261223"></script>
-<script defer src="js/sge-lazy-loader.js?v=tab-modules-v5-20261222"></script>
+<script defer src="js/sge-lazy-loader.js?v=tab-modules-v6-local-zip-20261224-main1898c29"></script>
 
 <!-- Módulos documentais, estatísticos, de importação e gestão: carregados sob-demanda pelo SGELazy. -->
 <!-- html2pdf é carregado sob-demanda em melhorias.js. -->
@@ -70,7 +70,7 @@
 <script defer src="js/angola-locations.js"></script>
 
 <!-- Lógica principal -->
-<script defer src="js/app.js?v=minipautas-global-edit-lock-20261223-pt-fix-20261224"></script>
+<script defer src="js/app.js?v=local-backup-zip-20261224-main1898c29"></script>
 <!-- Gestão do Ano Lectivo carregada apenas ao solicitar encerramento ou consulta de arquivos. -->
 <!-- Módulos de documentos e modelos carregados sob-demanda. -->
 <!-- Patch de migração Excel → Supabase (garante escrita directa ao servidor) -->
@@ -1175,12 +1175,12 @@ Para efeitos legais lhe é passado o presente CERTIFICADO, conforme consta do pr
 
             <div class="card">
               <div class="card-title mb" style="margin-bottom:12px">💾 Backup e Restauração</div>
-              <div class="alert a-wa mb">Crie cópias locais em JSON e restaure uma cópia anterior quando necessário. O backup é uma protecção adicional à sincronização no Supabase.</div>
+              <div class="alert a-wa mb">Crie e restaure cópias locais comprimidas em ZIP. Cada ficheiro inclui manifesto e verificação SHA-256. Os arquivos anuais também podem ser descarregados e restaurados na área de consulta.</div>
               <div class="flex gap wrap">
-                <button class="btn btn-p" id="btn-bkp-now">💾 Criar Backup (JSON)</button>
-                <button class="btn btn-s" id="btn-restore">📂 Restaurar Backup</button>
+                <button class="btn btn-p" id="btn-bkp-now">💾 Criar Backup ZIP</button>
+                <button class="btn btn-s" id="btn-restore">📂 Importar Backup ZIP</button>
                  <button class="btn btn-s" id="btn-consultar-arquivos-anuais">🗂️ Consultar Arquivos Anuais</button>
-                <input type="file" id="restore-input" accept=".json">
+                <input type="file" id="restore-input" accept=".zip,application/zip">
                </div>
                <div id="ayl-archive-list" style="margin-top:12px"></div>
             </div>
