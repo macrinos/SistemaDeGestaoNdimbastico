@@ -1142,7 +1142,7 @@
   let _priorityNotesRetryTimer = null;
   let _priorityNotesRetryDelay = 5000;
   let _miniPautaFlush = null;
-  const _RESET_GENERATION_KEY = window._sgeProjectStorageKey('sge_reset_generation');
+  const _RESET_GENERATION_KEY = window._sgeProjectStorageKey('sge_sync_reset_generation');
   const _RESET_GENERATION_RECHECK_MS = 15000;
   let _resetGenerationPromise = null;
   let _resetGenerationCheckedAt = 0;
