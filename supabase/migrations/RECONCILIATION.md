@@ -17,7 +17,7 @@ Data da preparação: 2026-12-24
   - `20261224140000_sge_vip_database_authorization_hardening.sql`
   - `20261224141000_sge_vip_profile_scope_guard.sql`
 
-Resultado inicial: 76 ficheiros SQL no nível principal de `supabase/migrations`. Foram depois acrescentadas duas migrações de hardening VIP e quatro migrações do gestor de bases de dados/transferência, totalizando 83 ficheiros activos.
+Resultado inicial: 76 ficheiros SQL no nível principal de `supabase/migrations`. Foram depois acrescentadas duas migrações de hardening VIP e quatro migrações do gestor de bases de dados/transferência, totalizando 84 ficheiros activos.
 
 ## Correspondência com a main
 
@@ -34,7 +34,7 @@ Os 86 ficheiros SQL que estavam na `main` foram preservados, sem alteração de 
 
 `supabase/migrations/_archive/main-before-reconciliation/`
 
-O arquivo é histórico e **não deve ser aplicado**. Apenas os 83 ficheiros SQL directamente no nível principal de `supabase/migrations` constituem a sequência executável desta preparação.
+O arquivo é histórico e **não deve ser aplicado**. Apenas os 84 ficheiros SQL directamente no nível principal de `supabase/migrations` constituem a sequência executável desta preparação.
 
 ## Segurança e limites
 
@@ -59,9 +59,9 @@ A instalação revelou três dependências que não estavam completamente repres
 
 - Projecto: `SGE-Migration-Validation-20261224` (`usddnemqmjnfpmmekiym`), organização `macrinos's Org`, região `eu-west-1`, PostgreSQL `17.12`, estado `ACTIVE_HEALTHY`.
 - O destino estava inicialmente vazio: zero migrações registadas e zero tabelas de aplicação em `public`.
-- As 76 migrações base distintas foram aplicadas. O histórico inicial ficou com 85 registos porque 9 migrações de definição de funções foram repetidas durante uma recuperação de execução em lotes. As 9 são ficheiros `mcn_functions_*`; não contêm DDL de tabelas nem criação de triggers. O conteúdo de função é `CREATE OR REPLACE` e foi reaplicado sem erro. Depois foram acrescentadas duas migrações VIP e cinco migrações do gestor/transferência: o estado actual tem 83 ficheiros SQL activos distintos e 92 registos no histórico (os mesmos 9 registos repetidos). Todos os cinco registos do gestor/transferência correspondem agora aos nomes/versões dos ficheiros activos.
+- As 76 migrações base distintas foram aplicadas. O histórico inicial ficou com 85 registos porque 9 migrações de definição de funções foram repetidas durante uma recuperação de execução em lotes. As 9 são ficheiros `mcn_functions_*`; não contêm DDL de tabelas nem criação de triggers. O conteúdo de função é `CREATE OR REPLACE` e foi reaplicado sem erro. Depois foram acrescentadas duas migrações VIP, cinco migrações do gestor/transferência e uma migração de seed da geração inicial: o estado actual tem 84 ficheiros SQL activos distintos e 93 registos no histórico (os mesmos 9 registos repetidos). Todos os seis ficheiros adicionais mais recentes correspondem agora aos nomes/versões dos registos aplicados.
 - As versões corrigidas de `mcn_functions_private_07` e `school_insignia_storage_policies` foram reexecutadas no projecto de teste por `execute_sql`, porque as versões anteriores já tinham um registo no histórico. Assim, o esquema final foi validado com o conteúdo corrigido, mas esses dois registos históricos não representam um replay limpo das versões finais. A migração `sge_minipautas_global_edit_lock` corrigida foi aplicada como migração e registada normalmente.
-- 44 tabelas públicas; 44 com RLS activo; zero sem RLS. A única tabela adicional da MCN é `sge_backup_notas_mac4_20261223`, um backup operacional que não faz parte da estrutura de migrações e não foi copiado.
+- 44 tabelas públicas na baseline; após as migrações do gestor e transferência existem 51 tabelas públicas, todas com RLS activo (51/51); zero sem RLS. A única tabela adicional da MCN é `sge_backup_notas_mac4_20261223`, um backup operacional que não faz parte da estrutura de migrações e não foi copiado.
 - O event trigger `ensure_rls` está activo, é propriedade de `postgres` e usa `ddl_command_end`. Testes reais de `CREATE TABLE`, `CREATE TABLE AS` e `SELECT INTO` confirmaram que as três formas criam tabelas públicas com RLS activo.
 - Privilégios: em tabelas existentes e numa tabela de teste criada após as migrações, `anon` e `authenticated` não têm `TRUNCATE`, `REFERENCES`, `TRIGGER` nem `MAINTAIN`. `service_role` manteve `SELECT/INSERT/UPDATE/DELETE` nas 44 tabelas.
 - Realtime: as cinco tabelas publicadas coincidem exactamente com a MCN (`alunos`, `cfg`, `config`, `notas` e `users`).
@@ -137,7 +137,8 @@ A branch continua isolada. A `main` permanece no commit `d9c86c7c3f2dee0a2f8181f
 | Migrações adicionais da main | 2 |
 | Migrações adicionais de hardening | 3 |
 | Migrações do gestor de bases de dados/transferência | 5 |
-| **Migrações activas** | **83** |
+| Seed da geração inicial SGE | 1 |
+| **Migrações activas** | **84** |
 | Ficheiros originais preservados no arquivo | 86 |
 
 
@@ -236,9 +237,10 @@ Foi acrescentada a Edge Function `sge-database-provisioner`:
 - A criação gera uma password PostgreSQL aleatória no servidor, guarda-a no Vault antes de criar o projecto e remove o segredo se a criação falhar. O segredo da base de dados e a chave secreta do projecto nunca são devolvidos ao browser.
 - A interface permite seleccionar organização, região e tamanho de computação. O plano é apresentado a partir da organização: a Management API actual ignora o campo `plan` no pedido de criação, porque o plano de subscrição pertence à organização.
 - O projecto criado fica em estado `provisioning` até a plataforma ficar `ACTIVE_HEALTHY`. O cliente não permite registá-lo como base SGE enquanto o esquema SGE não estiver instalado.
-- A Edge Function foi implantada apenas no projecto experimental `usddnemqmjnfpmmekiym`, versão 10, ACTIVE, com `verify_jwt=false` para permitir o callback OAuth. Todas as acções POST validam manualmente o JWT, a identidade Auth e o perfil VIP activo; o callback valida estado PKCE de uso único. A MCN não foi alterada.
+- A Edge Function foi implantada apenas no projecto experimental `usddnemqmjnfpmmekiym`, versão 11, ACTIVE, com `verify_jwt=false` para permitir o callback OAuth. Todas as acções POST validam manualmente o JWT, a identidade Auth e o perfil VIP activo; o callback valida estado PKCE de uso único. A MCN não foi alterada.
 - A gestão OAuth usa o Control Plane central da MCN independentemente da base escolar activa. `SGEProjectRegistry.getControlPlaneConfig()` expõe apenas URL e chave pública da MCN; as sessões são lidas no storage key da MCN. A função experimental não é chamada automaticamente pela aplicação em produção enquanto a função/migrações não forem autorizadas e implantadas na MCN.
-- A acção `install_schema` instala as 83 migrações do repositório em lotes de três, só depois de o projecto ficar `ACTIVE_HEALTHY`.
+- A acção `install_schema` instala as 84 migrações do repositório em lotes de três, só depois de o projecto ficar `ACTIVE_HEALTHY`.
+- A migração `20261224214028_sge_seed_reset_generation_state.sql` cria, de forma idempotente, a linha inicial `id=true,generation=0` necessária ao controlo de geração do SGE. Foi aplicada no projecto experimental; a linha foi confirmada com geração 0, sem reset.
 - A acção `install_functions` usa a Management API `POST /projects/{ref}/functions/deploy` e um ZIP criado no servidor para instalar `manage-users` e `reset-system`, ambos com `verify_jwt=true`. Só avança se cada função regressar `ACTIVE` e JWT obrigatório.
 - A acção `install_auth_vip` configura Auth com URL de retorno do SGE, allow-list, rotação de refresh tokens e inscrições públicas desactivadas. Cria a conta VIP `macrinondimba@gmail.com` se não existir; se já existir, não altera a palavra-passe nem eleva privilégios. A palavra-passe é fornecida pelo VIP no formulário, usada apenas em memória para criar/verificar o utilizador e testar o login, e nunca é guardada pelo SGE.
 - A validação final exige perfil `admin/active`, login Auth real, leitura de `sge_get_reset_generation`, leitura autenticada de `cfg`, chamada autenticada a `manage-users`, existência dos buckets `academic-year-archives` e `school-assets`, e presença da migração que publica as tabelas no Realtime. Só então define `provisioning_status=ready` e permite registar o projecto no SGE.
@@ -253,7 +255,7 @@ Foi acrescentada a Edge Function `sge-database-provisioner`:
 
 A interface cobre o registo e alternância entre projectos SGE existentes e a transferência selectiva das categorias indicadas. A transferência não inclui contas Auth, perfis, utilizadores, professores, permissões, comunicações, arquivos/ficheiros Storage, tabelas de arquivo de ano lectivo, logs de identidade nem filas de sincronização; essas áreas exigem procedimentos próprios e mapeamento adicional.
 
-O provisionamento OAuth, a criação remota, a instalação das 83 migrações, o deploy das Edge Functions, a configuração Auth, a criação/verificação VIP e as verificações de Storage/Realtime estão implementados no servidor e na interface. Nenhuma destas etapas de ponta a ponta foi ainda executada com OAuth real; faltam testes reais e correcções decorrentes desses resultados. A OAuth App tem de ser publicada manualmente na organização Supabase antes de ser possível ligar a conta. A instalação via Management API atribui timestamps de migração próprios; não executar `supabase db push` directamente num projecto criado por este fluxo sem reconciliação do histórico.
+O provisionamento OAuth, a criação remota, a instalação das 84 migrações, o deploy das Edge Functions, a configuração Auth, a criação/verificação VIP e as verificações de Storage/Realtime estão implementados no servidor e na interface. Nenhuma destas etapas de ponta a ponta foi ainda executada com OAuth real; faltam testes reais e correcções decorrentes desses resultados. A OAuth App tem de ser publicada manualmente na organização Supabase antes de ser possível ligar a conta. A instalação via Management API atribui timestamps de migração próprios; não executar `supabase db push` directamente num projecto criado por este fluxo sem reconciliação do histórico.
 
 ### Testes desta etapa
 
