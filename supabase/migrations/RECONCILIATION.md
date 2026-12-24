@@ -34,7 +34,7 @@ Os 86 ficheiros SQL que estavam na `main` foram preservados, sem alteração de 
 
 `supabase/migrations/_archive/main-before-reconciliation/`
 
-O arquivo é histórico e **não deve ser aplicado**. Apenas os 82 ficheiros SQL directamente no nível principal de `supabase/migrations` constituem a sequência executável desta preparação.
+O arquivo é histórico e **não deve ser aplicado**. Apenas os 83 ficheiros SQL directamente no nível principal de `supabase/migrations` constituem a sequência executável desta preparação.
 
 ## Segurança e limites
 
@@ -59,7 +59,7 @@ A instalação revelou três dependências que não estavam completamente repres
 
 - Projecto: `SGE-Migration-Validation-20261224` (`usddnemqmjnfpmmekiym`), organização `macrinos's Org`, região `eu-west-1`, PostgreSQL `17.12`, estado `ACTIVE_HEALTHY`.
 - O destino estava inicialmente vazio: zero migrações registadas e zero tabelas de aplicação em `public`.
-- As 76 migrações base distintas foram aplicadas. O histórico inicial ficou com 85 registos porque 9 migrações de definição de funções foram repetidas durante uma recuperação de execução em lotes. As 9 são ficheiros `mcn_functions_*`; não contêm DDL de tabelas nem criação de triggers. O conteúdo de função é `CREATE OR REPLACE` e foi reaplicado sem erro. Depois foram acrescentadas duas migrações VIP e quatro migrações do gestor/transferência: o estado actual tem 82 ficheiros SQL activos distintos e 91 registos no histórico (os mesmos 9 registos repetidos). Todos os quatro registos do gestor/transferência correspondem agora aos nomes/versões dos ficheiros activos.
+- As 76 migrações base distintas foram aplicadas. O histórico inicial ficou com 85 registos porque 9 migrações de definição de funções foram repetidas durante uma recuperação de execução em lotes. As 9 são ficheiros `mcn_functions_*`; não contêm DDL de tabelas nem criação de triggers. O conteúdo de função é `CREATE OR REPLACE` e foi reaplicado sem erro. Depois foram acrescentadas duas migrações VIP e cinco migrações do gestor/transferência: o estado actual tem 83 ficheiros SQL activos distintos e 92 registos no histórico (os mesmos 9 registos repetidos). Todos os cinco registos do gestor/transferência correspondem agora aos nomes/versões dos ficheiros activos.
 - As versões corrigidas de `mcn_functions_private_07` e `school_insignia_storage_policies` foram reexecutadas no projecto de teste por `execute_sql`, porque as versões anteriores já tinham um registo no histórico. Assim, o esquema final foi validado com o conteúdo corrigido, mas esses dois registos históricos não representam um replay limpo das versões finais. A migração `sge_minipautas_global_edit_lock` corrigida foi aplicada como migração e registada normalmente.
 - 44 tabelas públicas; 44 com RLS activo; zero sem RLS. A única tabela adicional da MCN é `sge_backup_notas_mac4_20261223`, um backup operacional que não faz parte da estrutura de migrações e não foi copiado.
 - O event trigger `ensure_rls` está activo, é propriedade de `postgres` e usa `ddl_command_end`. Testes reais de `CREATE TABLE`, `CREATE TABLE AS` e `SELECT INTO` confirmaram que as três formas criam tabelas públicas com RLS activo.
@@ -255,4 +255,4 @@ O provisionamento OAuth e a criação remota de projectos já têm uma primeira 
 - Consulta SQL read-only na MCN confirmou que `anon` não tem SELECT em `cfg`, enquanto `authenticated` tem. Por isso, a validação foi corrigida: sem sessão verifica apenas a RPC; com sessão exige VIP activo e confirma `cfg`.
 - As migrações do Control Plane e a RPC de transferência foram aplicadas e verificadas por SQL real no projecto experimental; a função rejeitou chamada sem identidade. Nenhuma migração foi aplicada na MCN.
 - Os testes V8 são harnesses de execução, não testes Node/PowerShell nem testes no browser. Não foi executada transferência real entre duas bases; o teste de transferência usou clientes simulados. Ainda falta o utilizador executar `node --test tests/supabase-database-manager.test.cjs tests/sge-database-transfer.test.cjs` em PowerShell e testar no browser.
-- Não foi criado nem implantado um Edge Function de gestão: a tentativa de criar o ficheiro da função foi bloqueada pelas verificações de segurança da ferramenta. Não declarar OAuth ou provisionamento automático como implementados.
+- A Edge Function `sge-database-provisioner` foi implantada no projecto experimental, versão 1 ACTIVE, com callback OAuth e validação VIP no próprio código. Não foi possível testar OAuth/Management API por HTTP real nesta sessão, porque a OAuth App ainda não foi registada e não há credenciais OAuth configuradas.
