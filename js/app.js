@@ -2340,15 +2340,35 @@ async function flushSyncQueue(silent, incluirHistorico) {
       if (ss) ss.textContent = '⚠️ Não foi possível validar a permissão de sincronização. A fila foi preservada.';
       return;
     }
-    let permissionError = null;
-    try {
-      const result = await client.rpc('sge_check_log_operation', { p_operation: 'data_sync_write' });
-      permissionError = result && result.error;
-    } catch (error) {
-      permissionError = error;
+    const blockedCollections = new Set();
+    const preflight = async (operation, collection) => {
+      const pending = paraEnviar.filter(item => item.col === collection);
+      if (!pending.length) return;
+      let permissionError = null;
+      try {
+        const result = await client.rpc('sge_check_log_operation', { p_operation: operation });
+        permissionError = result && result.error;
+      } catch (error) {
+        permissionError = error;
+      }
+      if (permissionError) blockedCollections.add(collection);
+    };
+    await preflight('audit_log_write', 'historico');
+    const dataCollections = [...new Set(paraEnviar.filter(item => item.col !== 'historico').map(item => item.col))];
+    if (dataCollections.length) {
+      let permissionError = null;
+      try {
+        const result = await client.rpc('sge_check_log_operation', { p_operation: 'data_sync_write' });
+        permissionError = result && result.error;
+      } catch (error) {
+        permissionError = error;
+      }
+      if (permissionError) dataCollections.forEach(collection => blockedCollections.add(collection));
     }
-    if (permissionError) {
-      if (ss) ss.textContent = '⛔ Envio de dados gerais bloqueado ou sem autorização. As alterações continuam guardadas localmente.';
+    const blockedCount = paraEnviar.filter(item => blockedCollections.has(item.col)).length;
+    paraEnviar = paraEnviar.filter(item => !blockedCollections.has(item.col));
+    if (!paraEnviar.length) {
+      if (ss) ss.textContent = '⛔ Envio bloqueado pelo Admin VIP. As alterações continuam guardadas localmente.';
       return;
     }
 
@@ -2424,8 +2444,9 @@ async function flushSyncQueue(silent, incluirHistorico) {
     const colsEnviadas = new Set(paraEnviar.map(i => i.col)).size;
     const hora = new Date().toLocaleTimeString('pt-AO');
     setLastSyncAt(Date.now());
-    if (ss) ss.textContent = '✅ Guardado (' + enviados + ' docs, ' + colsEnviadas + ' colecção' + (colsEnviadas !== 1 ? 'ões' : '') + ') – ' + hora;
-    if (!silent) toast('✅ ' + enviados + ' documento(s) guardados!', 'success');
+    const blockedLabel = blockedCount ? ', ' + blockedCount + ' pendente(s) bloqueado(s) pelo Admin VIP' : '';
+    if (ss) ss.textContent = '✅ Guardado (' + enviados + ' docs, ' + colsEnviadas + ' colecção' + (colsEnviadas !== 1 ? 'ões' : '') + blockedLabel + ') – ' + hora;
+    if (!silent) toast('✅ ' + enviados + ' documento(s) guardados' + blockedLabel + '!', 'success');
     console.log('[sync] flushSyncQueue: ' + enviados + ' docs em ' + colsEnviadas + ' colecções' + (useBatch ? ' (writeBatch)' : ' (fallback paralelo)') + '.');
   } catch(e) {
     console.error('[sync] flushSyncQueue erro:', e);
@@ -2499,7 +2520,8 @@ async function _syncAllUnsyncedDocs(silent, incluirHistorico) {
       if (permissionError) collections.forEach(collection => blockedCollections.add(collection));
     };
     await preflight('notes_write', changed.some(item => item.col === 'notas') ? ['notas'] : []);
-    await preflight('data_sync_write', [...new Set(changed.filter(item => item.col !== 'notas').map(item => item.col))]);
+    await preflight('audit_log_write', changed.some(item => item.col === 'historico') ? ['historico'] : []);
+    await preflight('data_sync_write', [...new Set(changed.filter(item => item.col !== 'notas' && item.col !== 'historico').map(item => item.col))]);
     const changedAllowed = changed.filter(item => !blockedCollections.has(item.col));
     const blockedCount = changed.length - changedAllowed.length;
     if (!changedAllowed.length) {
