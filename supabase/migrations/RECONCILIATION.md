@@ -135,3 +135,15 @@ Foram acrescentadas duas migrações após a validação de segurança do projec
 As duas migrações foram aplicadas no projecto experimental `usddnemqmjnfpmmekiym`, sem aplicação na MCN. Consultas de verificação confirmaram as políticas VIP, o proprietário `postgres` das funções, execução de `is_admin_vip()` por `authenticated` e negação a `anon`, e a presença do trigger na tabela `profiles`. Sem sessão, `is_admin()` e `is_admin_vip()` devolvem `false`.
 
 Limite dos testes: o projecto experimental não tem contas Auth, pelo que não foram executados testes dinâmicos com sessões reais de Administrador VIP e não VIP. Os avisos SECURITY DEFINER anteriores permanecem, sem relação directa com as duas novas migrações. A validação de Auth/Edge Functions por HTTP continua pendente.
+
+
+### Gestão de professores — protecção contra adição por administradores não VIP
+
+A Edge Function `manage-users` foi reforçada na branch e implantada no projecto experimental como versão 2:
+
+- `assertNonVipRosterIntegrity()` já bloqueava remoções e alterações/associações de vínculos de contas;
+- foi acrescentada a rejeição explícita de identificadores de professores novos no roster recebido por administradores não VIP;
+- administradores VIP mantêm o fluxo de criação e gestão;
+- `verify_jwt=true` foi mantido.
+
+A comparação do conteúdo implantado com a branch confirmou a presença desta validação. O teste funcional com sessão de administrador não VIP continua dependente de uma conta de teste autenticada, inexistente neste projecto isolado.
