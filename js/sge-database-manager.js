@@ -169,7 +169,7 @@
 
     const controlPlane = window.SGEProjectRegistry.getControlPlaneConfig();
     const callback = (controlPlane.supabaseUrl || '').replace(/\/+$/, '') +
-      '/functions/v1/sge-database-provisioner?action=callback';
+      '/functions/v1/sge-database-provisioner';
     const callbackBox = el('div', 'alert a-in');
     callbackBox.appendChild(el('strong', '', 'URL de retorno OAuth (registar exactamente na Supabase)'));
     const callbackValue = el('div', 'mt', callback);
