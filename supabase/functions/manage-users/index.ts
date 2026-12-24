@@ -64,10 +64,18 @@ function assertNonVipTeacherAssignmentsStable(previousRows:any[],incomingRows:an
   const afterAssignments=teacherAssignments(next).assignments.map((x:any)=>JSON.stringify(x)).sort();
   const beforeDisciplines=arr(previousRow.ds).map(canonicalTeacherDisc).sort();
   const afterDisciplines=arr(next.ds).map(canonicalTeacherDisc).sort();
+  // Comparar também os dados originais: células fora do formato reconhecido
+  // por teacherAssignments() não podem servir para contornar a protecção.
+  const beforeSchedule=JSON.stringify(previousRow.hor??null);
+  const afterSchedule=JSON.stringify(next.hor??null);
+  const beforeHours=JSON.stringify(previousRow.hrs??null);
+  const afterHours=JSON.stringify(next.hrs??null);
   const beforeMeta={turno:String(previousRow.turno||""),classe:String(previousRow.man?.classe||""),turma:String(previousRow.man?.turma||"")};
   const afterMeta={turno:String(next.turno||""),classe:String(next.man?.classe||""),turma:String(next.man?.turma||"")};
   if(JSON.stringify(beforeAssignments)!==JSON.stringify(afterAssignments)||
      JSON.stringify(beforeDisciplines)!==JSON.stringify(afterDisciplines)||
+     beforeSchedule!==afterSchedule||
+     beforeHours!==afterHours||
      JSON.stringify(beforeMeta)!==JSON.stringify(afterMeta))
    throw new Error("Apenas o Administrador VIP pode alterar as atribuições de turma, disciplina ou turno dos professores.");
  }
