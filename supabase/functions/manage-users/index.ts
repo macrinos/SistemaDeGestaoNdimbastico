@@ -37,8 +37,12 @@ function assertNonVipRosterIntegrity(previousRows:any[],incomingRows:any[]){
  const previousById=new Map<string,any>(previousRows.map((t:any):[string,any]=>[String(t.id),t]));
  for(const previousRow of previousRows){
   const next=incomingById.get(String(previousRow.id));
-  if(next&&String(next.func||"")!==String(previousRow.func||""))
-   throw new Error("Apenas o Administrador VIP pode alterar a categoria/função operacional de um professor.");
+  if(!next)continue;
+  if(String(next.func||"")!==String(previousRow.func||"")||
+     String(next.nome||"")!==String(previousRow.nome||"")||
+     String(next.ag||"")!==String(previousRow.ag||"")||
+     String(next.email||"")!==String(previousRow.email||""))
+   throw new Error("Apenas o Administrador VIP pode alterar a identidade, a categoria ou o e-mail operacional de um professor.");
  }
  for(const previousRow of previousRows){
   if(!previousRow.authUserId)continue;
@@ -60,9 +64,12 @@ function assertNonVipTeacherAssignmentsStable(previousRows:any[],incomingRows:an
   const afterAssignments=teacherAssignments(next).assignments.map((x:any)=>JSON.stringify(x)).sort();
   const beforeDisciplines=arr(previousRow.ds).map(canonicalTeacherDisc).sort();
   const afterDisciplines=arr(next.ds).map(canonicalTeacherDisc).sort();
+  const beforeMeta={turno:String(previousRow.turno||""),classe:String(previousRow.man?.classe||""),turma:String(previousRow.man?.turma||"")};
+  const afterMeta={turno:String(next.turno||""),classe:String(next.man?.classe||""),turma:String(next.man?.turma||"")};
   if(JSON.stringify(beforeAssignments)!==JSON.stringify(afterAssignments)||
-     JSON.stringify(beforeDisciplines)!==JSON.stringify(afterDisciplines))
-   throw new Error("Apenas o Administrador VIP pode alterar as atribuições de turma e disciplina dos professores.");
+     JSON.stringify(beforeDisciplines)!==JSON.stringify(afterDisciplines)||
+     JSON.stringify(beforeMeta)!==JSON.stringify(afterMeta))
+   throw new Error("Apenas o Administrador VIP pode alterar as atribuições de turma, disciplina ou turno dos professores.");
  }
 }
 function assertNonVipTeacherRosterLinksStable(previousRoster:any,incomingRoster:any){
@@ -90,6 +97,7 @@ function assertNonVipTeacherRosterLinksStable(previousRoster:any,incomingRoster:
   if(String(a.operacionalProfessorId||"")!==String(b.operacionalProfessorId||"")||
      String(a.nome||"")!==String(b.nome||"")||
      String(a.agente||"")!==String(b.agente||"")||
+     String(a.email||"")!==String(b.email||"")||
      String(a.grupo||"")!==String(b.grupo||"")||
      (a.ativo!==false)!==(b.ativo!==false))
    throw new Error("Apenas o Administrador VIP pode alterar a identidade, o estado ou o vínculo operacional de um professor da Força de Trabalho.");
