@@ -307,8 +307,8 @@ function fichaSincronizarFontes(p){
 }
 function forcaSet(r,key,value){
  r[key]=value;
- const id=String(r.operacionalProfessorId||''),links=(DB.forcaTrabalho||[]).filter(x=>x.ativo!==false&&String(x.operacionalProfessorId||'')===id);
- if(!id||links.length!==1||links[0]!==r)return;
+ const id=String(r.operacionalProfessorId||''),hasRoster=Array.isArray(DB.forcaTrabalho)&&DB.forcaTrabalho.includes(r),links=hasRoster?DB.forcaTrabalho.filter(x=>x.ativo!==false&&String(x.operacionalProfessorId||'')===id):[];
+ if(hasRoster&&(!id||links.length!==1||links[0]!==r))return;
  const p=(DB.profs||[]).find(x=>String(x.id)===id);
  if(!p)return;
  const fields={nome:'nome',agente:'ag',segurançaSocial:'ss',categoria:'cat',habilitacoes:'hab',especialidade:'esp',instituicao:'inst',nascimento:'nascimento',inicioFuncoes:'inicio',sexo:'sexo',observacoes:'obs'};
