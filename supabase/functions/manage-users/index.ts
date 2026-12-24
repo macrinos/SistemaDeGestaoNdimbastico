@@ -498,7 +498,10 @@ Deno.serve(async(req:Request)=>{
     ids.add(String(t.id));
    }
    const {data:old,error:oldError}=await db.from("teachers").select("data,updated_at").eq("id","main").maybeSingle();if(oldError)throw oldError;
-   if(old?.data?.profs?.length&&!roster.profs.length&&!b.confirm_empty)return response(409,{error:"A lista recebida está vazia e a lista central contém professores. Confirme explicitamente a sincronização vazia para evitar apagar toda a equipa."});
+   const expectedUpdatedAt=str(b.expectedUpdatedAt,80);
+    if(old&&(!expectedUpdatedAt||!sameTimestamp(old.updated_at,expectedUpdatedAt)))return response(409,{error:"A lista central foi alterada desde a última validação deste dispositivo. Actualize a lista antes de sincronizar; nada foi substituído."});
+    if(!old&&expectedUpdatedAt)return response(409,{error:"A lista central deixou de existir desde a última validação deste dispositivo. Actualize a lista antes de sincronizar."});
+    if(old?.data?.profs?.length&&!roster.profs.length&&!b.confirm_empty)return response(409,{error:"A lista recebida está vazia e a lista central contém professores. Confirme explicitamente a sincronização vazia para evitar apagar toda a equipa."});
    // Os tombstones são exclusivamente geridos pelo servidor; nunca confiar nos enviados pelo browser.
    const removedAccountIds=new Set((Array.isArray(old?.data?.removedTeacherAccountIds)?old.data.removedTeacherAccountIds:[]).map((id:any)=>str(id,80)).filter(Boolean));
    const removedTeacherIds=new Set((Array.isArray(old?.data?.removedTeacherIds)?old.data.removedTeacherIds:[]).map((id:any)=>str(id,100)).filter(Boolean));
