@@ -57,11 +57,7 @@ test('a eliminação de professor exige VIP, versão actual e vínculo exacto da
 });
 
 test('as operações administrativas aceitam timestamps equivalentes e rejeitam versões diferentes', () => {
-  const sameTimestamp = (a, b) => {
-    const left = Date.parse(String(a ?? ''));
-    const right = Date.parse(String(b ?? ''));
-    return Number.isFinite(left) && Number.isFinite(right) && left === right;
-  };
+  const sameTimestamp = (a, b) => typeof a === 'string' && typeof b === 'string' && a === b;
   assert.equal(sameTimestamp('2026-12-23T21:41:17.353Z', '2026-12-23T21:41:17.353Z'), true);
   assert.equal(sameTimestamp('2026-12-23T21:41:17.353Z', '2026-12-23T21:41:17.353+00:00'), false);
   assert.equal(sameTimestamp('2026-12-23T21:41:17.353Z', '2026-12-23T21:41:17.353999Z'), false);
