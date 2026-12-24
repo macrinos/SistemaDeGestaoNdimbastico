@@ -307,7 +307,9 @@ function fichaSincronizarFontes(p){
 }
 function forcaSet(r,key,value){
  r[key]=value;
- const p=(DB.profs||[]).find(x=>String(x.id)===String(r.operacionalProfessorId||''));
+ const id=String(r.operacionalProfessorId||''),links=(DB.forcaTrabalho||[]).filter(x=>x.ativo!==false&&String(x.operacionalProfessorId||'')===id);
+ if(!id||links.length!==1||links[0]!==r)return;
+ const p=(DB.profs||[]).find(x=>String(x.id)===id);
  if(!p)return;
  const fields={nome:'nome',agente:'ag',segurançaSocial:'ss',categoria:'cat',habilitacoes:'hab',especialidade:'esp',instituicao:'inst',nascimento:'nascimento',inicioFuncoes:'inicio',sexo:'sexo',observacoes:'obs'};
  if(fields[key])p[fields[key]]=value;
@@ -708,7 +710,7 @@ async function fichaWb(){const p=fichaSincronizarFontes(byId(fsel)),f=info(p),wb
  kv1=(l,v)=>{put(r,1,1,l,{b:1,bd:1,fill:'FFE8E8E8'});put(r,2,7,v,{bd:1});r++},
  kv2=(a)=>{for(let i=0;i<a.length;i+=2){put(r,1,1,a[i][0],{b:1,bd:1,fill:'FFE8E8E8'});if(a[i+1]){put(r,2,3,a[i][1],{bd:1});put(r,4,4,a[i+1][0],{b:1,bd:1,fill:'FFE8E8E8'});put(r,5,7,a[i+1][1],{bd:1})}else put(r,2,7,a[i][1],{bd:1});r++}};
  sec('DADOS PESSOAIS E PROFISSIONAIS');kv1('Nome completo',p.nome);kv2([['Nº de Agente',p.ag],['Nº Segurança Social',p.ss],['Data de nascimento',dmy(p.nascimento)],['Sexo',p.sexo==='F'?'Feminino':'Masculino'],['Categoria / Grau',p.cat||'—'],['Turno',(turnosDoProfessor(p).map(t=>TT[t]).join(' / ')||TT[p.turno]||'—')],['Função',p.func||'Professor'],['Contacto (Unitel)',p.cont1],['Contacto alternativo',p.cont2],['Data de início',dmy(p.inicio)],['Tempo de serviço',ts(p.inicio)||'—']]);
- sec('FUNÇÕES, CARGO E CARGA HORÁRIA');kv1('Disciplina(s) que lecciona',p.ds.filter(Boolean).join(' / ')||'—');kv1('Disciplina adicional',f.adic||'—');kv1('Cargo',cargo);kv1('Classe(s)',f.classe||'—');kv1('Turmas ('+DB.ano+')',f.turma||'—');kv2([['Tempos lectivos',f.tl],['Tempos de cargo',+p.cargo||0],['Carga horária total',f.tot],['Nº de turmas',f.n]]);
+ sec('FUNÇÕES, CARGO E CARGA HORÁRIA');kv1('Disciplina(s) que lecciona',disciplinasDoProfessor(p).join(' / ')||'—');kv1('Disciplina adicional',f.adic||'—');kv1('Cargo',cargo);kv1('Classe(s)',f.classe||'—');kv1('Turmas ('+DB.ano+')',f.turma||'—');kv2([['Tempos lectivos',f.tl],['Tempos de cargo',+p.cargo||0],['Carga horária total',f.tot],['Nº de turmas',f.n]]);
  sec('HABILITAÇÕES LITERÁRIAS E FORMAÇÃO ACADÉMICA');kv1('Habilitações literárias',p.hab||'—');kv1('Instituição de formação',p.inst||'—');kv1('Especialidade',p.esp||'—');
  const hd=(a)=>{put(r,1,1,a[0],{b:1,bd:1,al:'center',fill:'FFDFE7F1'});put(r,2,3,a[1],{b:1,bd:1,al:'center',fill:'FFDFE7F1'});put(r,4,5,a[2],{b:1,bd:1,al:'center',fill:'FFDFE7F1'});put(r,6,7,a[3],{b:1,bd:1,al:'center',fill:'FFDFE7F1'});r++},rw=(a)=>{put(r,1,1,a[0],{bd:1,al:'center'});put(r,2,3,a[1],{bd:1});put(r,4,5,a[2],{bd:1});put(r,6,7,a[3],{bd:1});r++};
  hd(['Nível','Habilitações','Especialidade','Instituição de formação']);rw(['Médio',formacaoValor(p,'medio','habilitacoes'),formacaoValor(p,'medio','especialidade'),formacaoValor(p,'medio','instituicao')]);rw(['Superior',formacaoValor(p,'superior','habilitacoes'),formacaoValor(p,'superior','especialidade'),formacaoValor(p,'superior','instituicao')]);rw(['Mestrado',formacaoValor(p,'mestrado','habilitacoes'),formacaoValor(p,'mestrado','especialidade'),formacaoValor(p,'mestrado','instituicao')]);
