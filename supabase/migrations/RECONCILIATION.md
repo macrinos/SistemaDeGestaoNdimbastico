@@ -142,7 +142,7 @@ Limite dos testes: o projecto experimental não tem contas Auth, pelo que não f
 A Edge Function `manage-users` foi reforçada na branch e implantada no projecto experimental como versão 2:
 
 - `assertNonVipRosterIntegrity()` já bloqueava remoções e alterações/associações de vínculos de contas;
-- foi acrescentada a rejeição explícita de identificadores de professores novos no roster recebido por administradores não VIP;
+- foi acrescentada a rejeição explícita de identificadores de professores novos no roster recebido por administradores não VIP; a identificação da função Professor normaliza espaços e maiúsculas/minúsculas para impedir bypass por variações textuais;
 - administradores VIP mantêm o fluxo de criação e gestão;
 - `verify_jwt=true` foi mantido.
 
