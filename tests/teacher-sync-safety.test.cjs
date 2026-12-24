@@ -282,7 +282,8 @@ test('o sistema principal actualiza os mapas locais quando o módulo sincroniza 
   assert.match(app, /refreshFromServer:false/);
   assert.match(app, /SGEUserAdmin\.refreshLocalRoster\(\)/);
   const focusAt = app.indexOf("window.addEventListener('focus',()=>{");
-  const focusEnd = app.indexOf("\\nfunction _sgeMergeAuthoritativeTeacherRemovals", focusAt);
+  const focusEnd = app.indexOf("\nfunction _sgeMergeAuthoritativeTeacherRemovals", focusAt);
+  assert.ok(focusAt >= 0 && focusEnd > focusAt);
   const focus = app.slice(focusAt, focusEnd);
   assert.doesNotMatch(focus, /loadDefProfDiscs\(\);|SGEUserAdmin\.loadUsers\(\)|else loadUsers\(\)/);
   assert.match(app, /options\.refreshFromServer !== false/);
