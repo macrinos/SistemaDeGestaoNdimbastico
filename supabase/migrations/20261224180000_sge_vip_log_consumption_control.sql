@@ -4,7 +4,7 @@ CREATE SCHEMA IF NOT EXISTS private;
 
 CREATE TABLE IF NOT EXISTS public.sge_log_control_rules (
   profile_key text NOT NULL CHECK (profile_key IN ('teacher','admin_non_vip')),
-  operation_key text NOT NULL CHECK (operation_key IN ('*','notes_write','data_sync_write','manual_notes_sync','minipauta_sync','teacher_roster_read','teacher_roster_write','teacher_sync','sync_incremental','academic_history_write')),
+  operation_key text NOT NULL CHECK (operation_key IN ('*','notes_write','data_sync_write','audit_log_write','manual_notes_sync','minipauta_sync','teacher_roster_read','teacher_roster_write','teacher_sync','sync_incremental','academic_history_write','audit_log_write')),
   enabled boolean NOT NULL DEFAULT true,
   blocked_until timestamptz,
   reason text NOT NULL DEFAULT '',
@@ -236,8 +236,8 @@ BEGIN
   IF p_operation = '*' THEN
     FOREACH v_target IN ARRAY
       CASE WHEN p_profile = 'teacher'
-        THEN ARRAY['notes_write','data_sync_write','manual_notes_sync','minipauta_sync','sync_incremental']::text[]
-        ELSE ARRAY['notes_write','data_sync_write','manual_notes_sync','minipauta_sync','teacher_roster_read','teacher_roster_write','teacher_sync','sync_incremental','academic_history_write']::text[]
+        THEN ARRAY['notes_write','data_sync_write','audit_log_write','manual_notes_sync','minipauta_sync','sync_incremental']::text[]
+        ELSE ARRAY['notes_write','data_sync_write','audit_log_write','manual_notes_sync','minipauta_sync','teacher_roster_read','teacher_roster_write','teacher_sync','sync_incremental','academic_history_write']::text[]
       END
     LOOP
       PERFORM private.sge_set_log_control(p_profile,v_target,p_enabled,p_blocked_until,p_reason);
@@ -663,6 +663,22 @@ BEGIN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION private.sge_guard_audit_log_write()
+RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = ''
+AS $function$
+BEGIN
+  -- A auditoria de acções tem controlo próprio, independente dos dados gerais.
+  IF current_setting('sge.audit_log_write_checked', true) IS DISTINCT FROM 'audit_log_write' THEN
+    PERFORM private.sge_assert_log_operation('audit_log_write');
+    PERFORM set_config('sge.audit_log_write_checked', 'audit_log_write', true);
+  END IF;
+  IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+  RETURN NEW;
+END;
+$function$;
+
 CREATE OR REPLACE FUNCTION private.sge_guard_academic_history_write()
 RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER
@@ -714,9 +730,11 @@ CREATE TRIGGER sge_data_sync_write_guard
   BEFORE INSERT OR UPDATE OR DELETE ON public.cfg
   FOR EACH ROW EXECUTE FUNCTION private.sge_guard_data_sync_write();
 DROP TRIGGER IF EXISTS sge_data_sync_write_guard ON public.historico;
-CREATE TRIGGER sge_data_sync_write_guard
+DROP TRIGGER IF EXISTS sge_audit_log_write_guard ON public.historico;
+CREATE TRIGGER sge_audit_log_write_guard
   BEFORE INSERT OR UPDATE OR DELETE ON public.historico
-  FOR EACH ROW EXECUTE FUNCTION private.sge_guard_data_sync_write();
+  FOR EACH ROW EXECUTE FUNCTION private.sge_guard_audit_log_write();
+
 DROP TRIGGER IF EXISTS sge_data_sync_write_guard ON public.config;
 CREATE TRIGGER sge_data_sync_write_guard
   BEFORE INSERT OR UPDATE OR DELETE ON public.config
@@ -759,6 +777,7 @@ REVOKE ALL ON FUNCTION private.sge_log_operation_allowed(text) FROM PUBLIC, anon
 REVOKE ALL ON FUNCTION private.sge_set_log_control(text,text,boolean,timestamptz,text) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION private.sge_guard_notes_log_control() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION private.sge_guard_data_sync_write() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION private.sge_guard_audit_log_write() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION private.sge_guard_academic_history_write() FROM PUBLIC, anon, authenticated;
 GRANT USAGE ON SCHEMA private TO authenticated;
 GRANT EXECUTE ON FUNCTION private.sge_is_admin_vip() TO authenticated;
