@@ -74,6 +74,8 @@ test('a eliminação preserva o horário como Sem professor e remove referência
   assert.match(source, /next\.profs=next\.profs\.filter/);
   assert.match(source, /next\.forcaTrabalho=.*operacionalProfessorId/);
   assert.match(source, /next\.dtm\[key\]=null/);
+  assert.match(source, /next\.removedTeacherAccountIds=\[\.\.\.new Set/);
+  assert.match(source, /old\?\.data\?\.removedTeacherAccountIds/);
 });
 
 test('a limpeza global remove horários atribuídos e horários sem professor sem eliminar docentes', () => {
@@ -109,6 +111,8 @@ test('a pesquisa de professores filtra sem recarregar nem recriar o campo a cada
 test('o sistema principal não recupera professores eliminados a partir de contas locais e identifica horários órfãos', () => {
   assert.match(app, /if\(!roster\)profs=accountUsers\.map/);
   assert.match(app, /if\(!professores\.length && !roster\)/);
+  assert.match(app, /removedTeacherAccountIds/);
+  assert.match(app, /matches\.length===1&&\(!matches\[0\]\.authUserId\|\|String\(matches\[0\]\.authUserId\)===String\(u\.id\)\)/);
   assert.match(app, /Array\.isArray\(roster\.hs\)/);
   assert.match(app, /nome:'Sem professor'/);
   assert.match(app, /Professor: Sem professor/);
