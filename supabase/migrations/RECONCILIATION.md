@@ -19,11 +19,10 @@ Resultado: 76 ficheiros SQL no nível principal de `supabase/migrations`.
 
 ## Correspondência com a main
 
-- 19 das 22 migrações posteriores à reconstrução têm conteúdo SQL equivalente a ficheiros existentes na `main` (comparação lexical, ignorando comentários e espaços).
-- Três migrações existem no histórico da MCN sem ficheiro equivalente na `main`:
+- 20 das 22 migrações posteriores à reconstrução têm conteúdo SQL equivalente a ficheiros existentes na `main` (comparação lexical, ignorando comentários e espaços). A migração ZIP local foi renomeada para `20261223131951_academic_year_local_zip_only.sql`, o nome actualmente usado pela `main`; o conteúdo SQL é idêntico.
+- Duas migrações existem no histórico da MCN sem ficheiro equivalente na `main`:
   - `validate_current_student_identity`
   - `sge_flexible_note_permissions_and_audit`
-  - `20261223140000_academic_year_local_zip_only`
 - Duas migrações da `main` ainda não aplicadas na MCN são acrescentadas após as 73 migrações recuperadas.
 - A migração de hardening final activa RLS em todas as tabelas públicas existentes e instala um event trigger para tabelas públicas futuras. Também revoga `TRUNCATE`, `REFERENCES` e `TRIGGER` de `anon` e `authenticated`, incluindo os privilégios por omissão do proprietário `postgres`. Como o papel de migração `postgres` não é membro de `supabase_admin`, a migração não tenta alterar os privilégios por omissão deste último: exige que as tabelas públicas sejam criadas por `postgres` e bloqueia a criação de tabelas públicas por outros proprietários. Em PostgreSQL 17 ou superior, revoga também `MAINTAIN`. A migração valida o tipo de evento do trigger e bloqueia ACLs globais ou específicas do schema, incluindo privilégios herdados por associação a outros papéis, que possam reintroduzir esses privilégios em tabelas futuras criadas por `postgres`.
 
@@ -41,7 +40,7 @@ O arquivo é histórico e **não deve ser aplicado**. Apenas os 76 ficheiros SQL
 - Não aplicar esta sequência sobre a MCN existente nem sobre uma base de dados com dados.
 - Não executar `supabase db reset` para preparar uma base de dados com dados.
 - A sequência SQL não transfere dados escolares nem substitui a configuração de Auth, Storage, Edge Functions, secrets ou serviços Realtime; esses elementos exigem provisionamento próprio.
-- A migração de hardening exige os papéis Supabase `postgres` e `supabase_admin`, e permissão para criar event triggers.
+- A migração de hardening deve ser executada com o papel Supabase `postgres`, que tem capacidade Supabase para criar event triggers. Não tenta alterar os privilégios por omissão de `supabase_admin`.
 - O SQL das migrações foi recuperado do histórico remoto; não foi executado novamente nesta operação.
 - Não foi criada nem aplicada qualquer migração na MCN.
 - A validação integral por instalação num projecto descartável continua pendente.
