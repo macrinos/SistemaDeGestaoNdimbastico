@@ -196,7 +196,7 @@ Foram acrescentadas três migrações exclusivas do Control Plane do gestor:
 - `20261224201146_sge_database_manager_sequence_privileges.sql`: revoga explicitamente de `anon` e `authenticated` os privilégios da sequência de auditoria.
 - `20261224201247_sge_database_manager_schema_status.sql`: separa a saúde do projecto Supabase do estado de instalação/validação do esquema SGE.
 
-As três migrações foram aplicadas no projecto experimental `usddnemqmjnfpmmekiym`, nunca na MCN. Verificações SQL reais confirmaram RLS nas seis tabelas, ausência de SELECT para `anon` e `authenticated`, acesso de leitura para `service_role`, e execução das três funções Vault apenas por `service_role`. A sequência de auditoria também ficou sem privilégios de uso para os papéis de cliente.
+As três migrações do Control Plane foram aplicadas no projecto experimental `usddnemqmjnfpmmekiym`, nunca na MCN. A RPC de transferência foi aplicada através do fluxo de migrações Supabase. Os quatro nomes/versões dos ficheiros correspondem agora aos quatro registos de `supabase_migrations.schema_migrations` (`20261224201136`, `20261224201146`, `20261224201247`, `20261224202955`). Verificações SQL reais confirmaram RLS nas seis tabelas, ausência de SELECT para `anon` e `authenticated`, acesso de leitura para `service_role`, e execução das três funções Vault apenas por `service_role`. A sequência de auditoria também ficou sem privilégios de uso para os papéis de cliente.
 
 ## Primeira etapa do gestor na aplicação
 
@@ -223,7 +223,7 @@ Migração adicional: `20261224202955_sge_selective_database_transfer_rpc.sql`.
 - A função só aceita as 23 tabelas da whitelist do gestor, lotes até 250 registos e modos `skip`/ `overwrite`. Deriva a chave primária do catálogo PostgreSQL; não aceita nomes de tabelas arbitrários e não executa DELETE.
 - Cria `sge_data_transfer_audit`, com RLS activo; `anon` e `authenticated` não têm SELECT, e `service_role` tem SELECT. A sequência de auditoria também não é utilizável por papéis cliente.
 - A migração foi aplicada no projecto experimental. SQL confirmou owner, SECURITY DEFINER, ACL exacta e RLS/ACL da auditoria. Um teste SQL com identidade ausente foi rejeitado com `42501`. O teste positivo com sessão Auth VIP real ainda não foi executado.
-- O cliente testa a presença da RPC antes de pré-visualizar e chama-a para cada lote. Não envia `service_role` ao browser; a função é a única excepção privilegiada e verifica VIP em cada chamada.
+- O cliente testa a presença da RPC antes de pré-visualizar e chama-a para cada lote. A whitelist contém 23 tabelas existentes no projecto experimental; as 23 chaves primárias foram verificadas contra o catálogo PostgreSQL. Não envia `service_role` ao browser; a função é a única excepção privilegiada e verifica VIP em cada chamada.
 
 ### Limites ainda não concluídos
 
