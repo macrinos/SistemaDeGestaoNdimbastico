@@ -40,6 +40,12 @@ test('o painel usa RPCs e não escreve directamente nas tabelas de controlo', ()
   const batchRead = sync.indexOf("client.from(table).select('id,data').in('id', ids)", sendStart);
   assert.ok(sendStart >= 0 && preflight > sendStart && batchRead > preflight, 'preflight antes das leituras de reconciliação');
   assert.match(sync, /if \(dataSyncWriteBlocked && table !== 'notas'\) continue/);
+  const deleteStart = sync.indexOf('async function _flushPendingDeletes');
+  const deletePreflight = sync.indexOf('sge_check_log_operation', deleteStart);
+  const deleteRead = sync.indexOf("client.from(table).select('id,data').in('id', ids)", deleteStart);
+  assert.ok(deleteStart >= 0 && deletePreflight > deleteStart && deleteRead > deletePreflight, 'preflight antes das leituras de eliminações');
+  assert.match(sync, /if \(blockedTables\.has\(table\)\) continue/);
+  assert.match(sync, /if \(falhas && !blockedTables\.size && _isOnline\(\)\)/);
 });
 
 test('a migração mantém regras privadas e defaults permissivos', () => {
