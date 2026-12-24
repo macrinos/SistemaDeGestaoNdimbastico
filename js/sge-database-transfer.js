@@ -401,7 +401,7 @@
 
     const notice = document.createElement('div');
     notice.className = 'alert a-wa mt';
-    notice.textContent = 'A transferência é executada por lotes e não é uma transacção única. Se ocorrer um erro, os lotes já concluídos permanecem no destino. Não são apagados registos do destino. Em caso de substituição, faz primeiro uma cópia de segurança. Referências a contas que não sejam o VIP são anuladas quando permitido; salvo_por nos certificados passa a identificar o VIP do destino. Não transfere contas Auth, perfis, utilizadores, professores, permissões, comunicações, arquivos/ficheiros Storage, logs internos nem filas de sincronização.';
+    notice.textContent = 'A transferência é executada por lotes e não é uma transacção única. Evita editar os dados nos dois projectos durante a execução. Se ocorrer um erro, os lotes já concluídos permanecem no destino. Não são apagados registos do destino. Em caso de substituição, faz primeiro uma cópia de segurança. Referências a contas que não sejam o VIP são anuladas quando permitido; salvo_por nos certificados passa a identificar o VIP do destino. Não transfere contas Auth, perfis, utilizadores, professores, permissões, comunicações, arquivos/ficheiros Storage, logs internos nem filas de sincronização.';
     root.appendChild(notice);
 
     const actions = document.createElement('div');
@@ -437,6 +437,7 @@
     categoryInputs.forEach(input => input.addEventListener('change', invalidatePreview));
     function setMessage(message, error) {
       result.textContent = message;
+      result.style.whiteSpace = 'pre-wrap';
       result.className = 'alert mt ' + (error ? 'a-er' : 'a-in');
     }
 
