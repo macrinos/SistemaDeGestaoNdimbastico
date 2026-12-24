@@ -204,6 +204,8 @@ test('a leitura forçada preserva alterações locais pendentes e aplica apenas 
   assert.match(fn, /local\.profs=local\.profs\.filter/);
   assert.match(fn, /remoteRoster\.removedTeacherIds/);
   assert.match(fn, /remoteRoster\.removedTeacherAccountIds/);
+  assert.doesNotMatch(fn, /\.\.\.\(Array\.isArray\(local\.removedTeacherIds\)/);
+  assert.doesNotMatch(fn, /\.\.\.\(Array\.isArray\(local\.removedTeacherAccountIds\)/);
   assert.match(fn, /local\.planificacaoDocente=local\.planificacaoDocente\.map/);
   assert.match(fn, /professorNome:'Sem professor',nomeExcel:'Sem professor'/);
   assert.match(fn, /remoteRoster\.hs/);
