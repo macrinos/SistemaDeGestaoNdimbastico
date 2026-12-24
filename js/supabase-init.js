@@ -665,7 +665,7 @@ function _muxGetOrCreate(col) {
     return _applyFiltersMemory([row], ref.filters || []).length > 0;
   }
 
-  async function _refreshRealtimeListener(listener) {
+  async function _refreshRealtimeListener(listener, notify = true) {
     const snap = await getDocs(listener.ref);
     const rows = snap.docs.map(doc => _docToSbRow(doc.id, doc.data()));
     listener.rows = new Map(rows.map(row => [String(row.id), row]));
@@ -673,14 +673,14 @@ function _muxGetOrCreate(col) {
       type: 'added',
       doc: { id: String(row.id), data: () => _sbRowToDoc(row), exists: () => true }
     }));
-    listener.cb(_makeRealtimeSnapshot(rows, changes));
+    if (notify) listener.cb(_makeRealtimeSnapshot(rows, changes));
   }
 
-  async function _applyRealtimeEvent(listener, eventType, newRow, oldRow) {
+  async function _applyRealtimeEvent(listener, eventType, newRow, oldRow, notify = true) {
     // Queries ordenadas ou limitadas precisam de conhecer os restantes registos
     // para preservar exactamente a ordenação e a janela visível.
     if (listener.ref.limitN || listener.ref.orderByField) {
-      await _refreshRealtimeListener(listener);
+      await _refreshRealtimeListener(listener, notify);
       return;
     }
 
@@ -716,7 +716,7 @@ function _muxGetOrCreate(col) {
 
     if (change) {
       const rows = [...listener.rows.values()];
-      listener.cb(_makeRealtimeSnapshot(rows, [change]));
+      if (notify) listener.cb(_makeRealtimeSnapshot(rows, [change]));
     }
   }
 
@@ -842,7 +842,7 @@ function onSnapshot(queryOrDocRef, callback, errorCallback) {
         listener.rows = new Map(rows.map(row => [String(row.id), row]));
         const pending = listener.pendingEvents.splice(0);
         return pending.reduce((promise, event) => promise.then(() =>
-          _applyRealtimeEvent(listener, event.eventType, event.newRow, event.oldRow)), Promise.resolve())
+          _applyRealtimeEvent(listener, event.eventType, event.newRow, event.oldRow, false)), Promise.resolve())
           .then(() => {
             listener.ready = true;
             const currentRows = [...listener.rows.values()];
