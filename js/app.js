@@ -898,6 +898,15 @@ async function _sgeGetTeacherRoster(force) {
   return roster;
 }
 window.sgeCacheTeacherRosterOffline = function() { return _sgeGetTeacherRoster(true); };
+function _sgeActiveTeacherRoster(roster){
+ const removedTeacherIds=new Set((Array.isArray(roster&&roster.removedTeacherIds)?roster.removedTeacherIds:[]).map(String));
+ const removedAccountIds=new Set((Array.isArray(roster&&roster.removedTeacherAccountIds)?roster.removedTeacherAccountIds:[]).map(String));
+ return (Array.isArray(roster&&roster.profs)?roster.profs:[]).filter(p=>
+  p&&(!p.func||/professor/i.test(p.func))&&
+  !removedTeacherIds.has(String(p.id))&&
+  !removedAccountIds.has(String(p.authUserId||""))
+ );
+}
 function _sgeNormTeacherName(v) {
   return String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
 }
@@ -1090,7 +1099,7 @@ async function loadDefProfDiscs() {
     return;
   }
   const accountUsers=users.filter(u=>u.role==='teacher'&&u.status==='approved');
-  let profs=(roster.profs||[]).filter(p=>!p.func||/professor/i.test(p.func)).map(p=>{
+  let profs=_sgeActiveTeacherRoster(roster).map(p=>{
     const assignments=_sgeTeacherAssignments(p),disciplines=[...new Set(assignments.map(x=>x.disciplina).filter(Boolean))];
     const classes=[...new Set(assignments.map(x=>x.classe))],turmas=[...new Set(assignments.map(x=>x.turma))];
     const match=accountUsers.find(u=>_sgeNormTeacherName(u.nome)===_sgeNormTeacherName(p.nome))||accountUsers.find(u=>String(u.ag||u.agente||u.numeroAgente||u.nAgente||'').trim()&&String(u.ag||u.agente||u.numeroAgente||u.nAgente).trim()===String(p.ag||'').trim());
@@ -1159,8 +1168,7 @@ async function exportarEstadoLancamentosProfessores() {
       .filter(user => user && user.role === 'teacher' && user.status === 'approved');
 
     if (!roster) throw new Error('A lista central de professores não está disponível. A exportação foi bloqueada para evitar incluir contas antigas.');
-    let professores = (Array.isArray(roster.profs) ? roster.profs : [])
-      .filter(prof => !prof.func || /professor/i.test(prof.func))
+    let professores = _sgeActiveTeacherRoster(roster)
       .map(prof => {
         const assignments = _sgeTeacherAssignments(prof);
         const match = accountUsers.find(user =>
@@ -4117,7 +4125,7 @@ async function loadUsers() {
   if(_rosterForUsers){
     const removedIds=new Set((Array.isArray(_rosterForUsers.removedTeacherAccountIds)?_rosterForUsers.removedTeacherAccountIds:[]).map(String));
     pending=pending.filter(u=>u.role!=='teacher'||!removedIds.has(String(u.id)));
-    const rosterTeachers=(_rosterForUsers.profs||[]).filter(p=>p&&(!p.func||/professor/i.test(p.func)));
+    const rosterTeachers=_sgeActiveTeacherRoster(_rosterForUsers);
     approved=approved.filter(u=>{
       if(u.role!=='teacher')return true;
       if(removedIds.has(String(u.id)))return false;
@@ -5349,7 +5357,7 @@ function _sgeApplyTeacherRosterDirectors(roster){
  };
  if(!roster||!roster.dtm||typeof roster.dtm!=='object'||Array.isArray(roster.dtm)){clearAutomatic();return false;}
  const anteriores=new Map(previous.map(x=>[String(x.classe)+'|'+String(x.turma),x]));
- const teachers=(Array.isArray(roster.profs)?roster.profs:[]).filter(p=>p&&(!p.func||/professor/i.test(p.func)));
+ const teachers=_sgeActiveTeacherRoster(roster);
  const automaticos=[];
  Object.entries(roster.dtm).forEach(([label,profId])=>{
   const key=String(label||'').trim();
@@ -5620,8 +5628,7 @@ async function renderDT(){
   let roster=null;
   try { roster=await _sgeGetTeacherRoster(false); }
   catch(error){ console.warn('[SGE] Não foi possível actualizar Directores de Turma a partir do módulo de professores:',error.message); }
-  const rosterTeachers=(roster&&Array.isArray(roster.profs)?roster.profs:[])
-    .filter(p=>p&&(!p.func||/professor/i.test(p.func)));
+  const rosterTeachers=_sgeActiveTeacherRoster(roster);
   const professores=roster?rosterTeachers.map(p=>({id:p.id,nome:p.nome,role:'teacher',status:'approved'})):[];
   // O mapa DB.dtm do módulo Gestão de Professores é a fonte de verdade.
   // As chaves têm o formato "9ª G", "7ª A" ou "1º Ano EJA A" e os valores são IDs de professores.
@@ -7752,7 +7759,7 @@ async function _sgeGetMiniPautaTeachers(classe,turma,disciplina){
  if(!roster)return [];
  const matches=x=>_sgeNormalizeClass(x.classe)===_sgeNormalizeClass(classe)&&String(x.turma).trim().toUpperCase()===String(turma).trim().toUpperCase()&&_sgeCanonicalDisc(x.disciplina)===_sgeCanonicalDisc(disciplina);
  const found=[];
- (roster.profs||[]).filter(p=>p&&(!p.func||p.func==='Professor')).forEach(p=>{
+ _sgeActiveTeacherRoster(roster).forEach(p=>{
   _sgeAssignmentsForTeacher(p).filter(matches).forEach(x=>found.push({nome:p.nome||'Sem professor',classe:x.classe,turma:x.turma,disciplina:x.disciplina}));
  });
  const assigned=new Set(found.map(x=>[_sgeNormalizeClass(x.classe),String(x.turma).trim().toUpperCase(),_sgeCanonicalDisc(x.disciplina)].join('|')));
@@ -7773,7 +7780,7 @@ async function _sgeLoadTeacherDashboardStats(force){
  if (!force && !_sgeTeacherDashboardStatsDirty) return;
  // O Menu Principal usa apenas a cópia local; nunca consulta manage-users ao abrir ou regressar ao painel.
  const roster=await _sgeLoadTeacherRoster(false, true);
- const profs=(roster&&Array.isArray(roster.profs)?roster.profs:[]).filter(p=>p&&(!p.func||p.func==='Professor'));
+ const profs=_sgeActiveTeacherRoster(roster);
  const rows=profs.map(p=>{
   const assignments=_sgeAssignmentsForTeacher(p),groups=[];
   assignments.forEach(x=>{const key=x.classe+'_'+x.turma;if(!groups.some(g=>g.key===key))groups.push({key,label:(CLASSES_MAP[x.classe]||x.classe)+' · '+x.turma});});
@@ -15143,7 +15150,7 @@ async function loadJurisConselho() {
   let roster=null;
   try{roster=await _sgeGetTeacherRoster(false);}catch(error){console.warn('[SGE] Não foi possível validar a lista de professores para os júris:',error.message);}
   const removedIds=new Set((Array.isArray(roster&&roster.removedTeacherAccountIds)?roster.removedTeacherAccountIds:[]).map(String));
-  const rosterTeachers=(Array.isArray(roster&&roster.profs)?roster.profs:[]).filter(p=>p&&(!p.func||/professor/i.test(p.func)));
+  const rosterTeachers=_sgeActiveTeacherRoster(roster);
   const profs = allUsers.filter(u=>{
     if(u.status!=='approved'||u.role!=='teacher')return false;
     if(!roster)return false;
