@@ -8462,7 +8462,8 @@ async function _sgeCarregarDecisoesConselho(ano, forcar) {
   }
 
   const anterior=_sgeConselhoDecisoesTs.get(anoKey)||0;
-  if(!forcar&&_sgeConselhoDecisoesPorAno.has(anoKey)&&Date.now()-anterior<15000)return _sgeConselhoDecisoesPorAno.get(anoKey);
+  // A leitura usada pela interface pode reutilizar a cache por 60 s; operações oficiais continuam a passar forcar=true.
+  if(!forcar&&_sgeConselhoDecisoesPorAno.has(anoKey)&&Date.now()-anterior<60000)return _sgeConselhoDecisoesPorAno.get(anoKey);
 
   // A validação remota e a persistência da cache são operações distintas:
   // apenas uma falha da RPC pode invalidar a confirmação remota.
