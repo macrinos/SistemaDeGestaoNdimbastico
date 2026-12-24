@@ -139,6 +139,17 @@ Limite dos testes: o projecto experimental não tem contas Auth, pelo que não f
 
 ### Gestão de professores — protecção contra adição por administradores não VIP
 
+### Protecção adicional da sincronização de professores por administradores não VIP
+
+A revisão do fluxo com chave `service_role` identificou que a acção `sync_teachers` e o passo de sincronização executado após `save_teacher_roster` podiam actualizar `profiles`, `teacher_permissions` e o espelho `users` fora das políticas RLS. Foram corrigidos na branch:
+
+- `sync_teachers` passou a ser uma acção exclusiva do Administrador VIP.
+- Em `save_teacher_roster`, administradores não VIP continuam a poder guardar alterações não privilegiadas do roster, mas não executam a sincronização de perfis/permissões com `service_role`.
+- Para professores com conta ligada, a comparação do roster impede alterações às atribuições efectivas de turma/disciplina por administradores não VIP.
+- A verificação mantém as protecções existentes contra adição, remoção e alteração de vínculos de contas.
+
+A alteração foi revista estaticamente; falta executar testes HTTP autenticados com contas VIP e não VIP, que não existem no projecto experimental.
+
 A Edge Function `manage-users` foi reforçada na branch e implantada no projecto experimental como versão 2:
 
 - `assertNonVipRosterIntegrity()` já bloqueava remoções e alterações/associações de vínculos de contas;
