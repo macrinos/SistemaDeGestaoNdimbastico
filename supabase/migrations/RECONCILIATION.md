@@ -17,7 +17,7 @@ Data da preparação: 2026-12-24
   - `20261224140000_sge_vip_database_authorization_hardening.sql`
   - `20261224141000_sge_vip_profile_scope_guard.sql`
 
-Resultado inicial: 76 ficheiros SQL no nível principal de `supabase/migrations`. Foram depois acrescentadas duas migrações de hardening VIP e quatro migrações do gestor de bases de dados/transferência, totalizando 82 ficheiros activos.
+Resultado inicial: 76 ficheiros SQL no nível principal de `supabase/migrations`. Foram depois acrescentadas duas migrações de hardening VIP e quatro migrações do gestor de bases de dados/transferência, totalizando 83 ficheiros activos.
 
 ## Correspondência com a main
 
@@ -126,7 +126,7 @@ A Edge Function `manage-users` foi novamente implantada no projecto experimental
 
 Verificações estáticas finais confirmaram a presença de todas as guardas acima. O deploy foi aceite pelo Supabase e a função ficou activa. Não foram executados testes HTTP autenticados nem testes dinâmicos com perfis VIP/não VIP: o projecto experimental continua com zero utilizadores Auth, perfis, registos de professores e permissões de professores. A certificação dinâmica permanece pendente; não foram criadas contas de teste nem dados escolares.
 
-A branch continua isolada. A `main` permanece no commit `d9c86c7c3f2dee0a2f8181ff4cebf935b6af87c0`; nenhuma migração ou Edge Function foi aplicada na MCN ou em produção. A comparação com `main` em 2026-12-24 indica 127 commits à frente e 15 atrás; a branch inclui trabalho anterior de baseline/segurança e alterações não pertencentes ao gestor. Não deve ser integrada integralmente sem primeiro isolar os commits/ficheiros do objectivo activo.
+A branch continua isolada. A `main` permanece no commit `d9c86c7c3f2dee0a2f8181ff4cebf935b6af87c0`; nenhuma migração ou Edge Function foi aplicada na MCN ou em produção. A comparação com `main` em 2026-12-24 indica 132 commits à frente e 15 atrás; a branch inclui trabalho anterior de baseline/segurança e alterações não pertencentes ao gestor. Não deve ser integrada integralmente sem primeiro isolar os commits/ficheiros do objectivo activo.
 
 ## Contagens esperadas
 
@@ -136,8 +136,8 @@ A branch continua isolada. A `main` permanece no commit `d9c86c7c3f2dee0a2f8181f
 | Migrações posteriores recuperadas | 22 |
 | Migrações adicionais da main | 2 |
 | Migrações adicionais de hardening | 3 |
-| Migrações do gestor de bases de dados/transferência | 4 |
-| **Migrações activas** | **82** |
+| Migrações do gestor de bases de dados/transferência | 5 |
+| **Migrações activas** | **83** |
 | Ficheiros originais preservados no arquivo | 86 |
 
 
@@ -225,11 +225,26 @@ Migração adicional: `20261224202955_sge_selective_database_transfer_rpc.sql`.
 - A migração foi aplicada no projecto experimental. SQL confirmou owner, SECURITY DEFINER, ACL exacta e RLS/ACL da auditoria. Um teste SQL com identidade ausente foi rejeitado com `42501`. O teste positivo com sessão Auth VIP real ainda não foi executado.
 - O cliente testa a presença da RPC antes de pré-visualizar e chama-a para cada lote. A whitelist contém 23 tabelas existentes no projecto experimental; as 23 chaves primárias foram verificadas contra o catálogo PostgreSQL. Não envia `service_role` ao browser; a função é a única excepção privilegiada e verifica VIP em cada chamada.
 
+### Provisionador OAuth e criação de projectos (2026-12-24)
+
+Foi acrescentada a Edge Function `sge-database-provisioner`:
+
+- `POST configure`: exige sessão SGE VIP, guarda o OAuth Client Secret no Vault e regista o Client ID e os URLs de retorno no Control Plane.
+- `POST connect`: inicia Authorization Code + PKCE, guarda o estado com hash e o verifier no Vault, com validade de 10 minutos.
+- `GET ?action=callback`: recebe o código OAuth sem exigir JWT de utilizador, consome o estado uma única vez, troca o código por tokens e guarda access/refresh tokens no Vault. Os tokens nunca são devolvidos ao browser.
+- `POST status`, `organizations`, `regions`, `create_project` e `refresh_project`: expõem apenas metadados necessários, verificam a identidade VIP e a propriedade da ligação, renovam tokens com rotação do refresh token e chamam a Management API.
+- A criação gera uma password PostgreSQL aleatória no servidor, guarda-a no Vault antes de criar o projecto e remove o segredo se a criação falhar. O segredo da base de dados e a chave secreta do projecto nunca são devolvidos ao browser.
+- A interface permite seleccionar organização, região e tamanho de computação. O plano é apresentado a partir da organização: a Management API actual ignora o campo `plan` no pedido de criação, porque o plano de subscrição pertence à organização.
+- O projecto criado fica em estado `provisioning` até a plataforma ficar `ACTIVE_HEALTHY`. O cliente não permite registá-lo como base SGE enquanto o esquema SGE não estiver instalado.
+- A Edge Function foi implantada apenas no projecto experimental `usddnemqmjnfpmmekiym`, versão 1, ACTIVE, com `verify_jwt=false` para permitir o callback OAuth. Todas as acções POST validam manualmente o JWT, a identidade Auth e o perfil VIP activo; o callback valida estado PKCE de uso único. A MCN não foi alterada.
+- A OAuth App ainda tem de ser publicada manualmente na organização Supabase do proprietário; a Supabase não disponibiliza operação pública da Management API para registar a OAuth App. O utilizador terá de introduzir o Client ID/Secret no SGE uma vez. A URL de callback é apresentada na interface.
+- Não foi possível testar o fluxo OAuth por HTTP real nesta sessão, nem criar um projecto remoto por ele: não há OAuth Client ID/Secret registados, nem a OAuth App foi publicada. A implantação confirma que a Edge Function foi aceite e ficou ACTIVE, mas não substitui testes reais do callback, refresh e criação.
+
 ### Limites ainda não concluídos
 
 A interface cobre o registo e alternância entre projectos SGE existentes e a transferência selectiva das categorias indicadas. A transferência não inclui contas Auth, perfis, utilizadores, professores, permissões, comunicações, arquivos/ficheiros Storage, tabelas de arquivo de ano lectivo, logs de identidade nem filas de sincronização; essas áreas exigem procedimentos próprios e mapeamento adicional.
 
-O provisionamento automático via Supabase Management API/OAuth continua por implementar. O esquema Control Plane e a RPC de transferência estão preparados, mas ainda não existe Edge Function de gestão, OAuth App registada nem fluxo de criação automática. A criação de um projecto remoto não deve ser considerada concluída até o provisionador instalar todas as 82 migrações activas, Edge Functions, configuração Auth, Storage e Realtime, criar/validar a conta VIP e executar testes reais.
+O provisionamento OAuth e a criação remota de projectos já têm uma primeira implementação no servidor e na interface. Continuam por implementar a instalação automática das 83 migrações, Edge Functions, configuração Auth, Storage e Realtime, a criação/validação da conta VIP e os testes reais. A OAuth App tem de ser publicada manualmente na organização Supabase antes de ser possível ligar a conta.
 
 ### Testes desta etapa
 
