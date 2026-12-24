@@ -11,7 +11,6 @@ const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 test('painel VIP só é carregado dentro do Controlo de Acessos', () => {
   const html = read('index.html');
   const app = read('js/app.js');
-  const history = read('js/academic-history.js');
   const moduleSource = read('js/sge-log-controls.js');
   const sw = read('sw.js');
   const tab = html.indexOf('<div class="tab-pane" id="tab-controlo">');
@@ -27,6 +26,7 @@ test('o painel usa RPCs e não escreve directamente nas tabelas de controlo', ()
   const source = read('js/sge-log-controls.js');
   const sync = read('js/sge-sync.js');
   const app = read('js/app.js');
+  const history = read('js/academic-history.js');
   assert.match(source, /rpc\('sge_get_log_controls'\)/);
   assert.match(source, /rpc\('sge_set_log_control'/);
   assert.match(source, /manual_notes_sync/);
