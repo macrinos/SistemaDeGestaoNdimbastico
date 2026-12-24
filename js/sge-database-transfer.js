@@ -248,7 +248,7 @@
     heading.textContent = 'Transferência selectiva de dados';
     root.appendChild(heading);
     const intro = document.createElement('p');
-    intro.textContent = 'Copia apenas as categorias seleccionadas. A origem nunca é alterada. A transferência usa sessões VIP dos dois projectos e respeita RLS; não utiliza service_role no navegador.';
+    intro.textContent = 'Copia apenas as categorias seleccionadas. A origem nunca é alterada. A transferência usa sessões VIP dos dois projectos e respeita RLS; não utiliza service_role no navegador. Inicia sessão como VIP em ambos os projectos antes de pré-visualizar.';
     root.appendChild(intro);
 
     const projects = (window.SGEProjectRegistry && window.SGEProjectRegistry.list() || []).filter(p => p.status === 'ready');
@@ -315,7 +315,7 @@
 
     const notice = document.createElement('div');
     notice.className = 'alert a-wa mt';
-    notice.textContent = 'A transferência é executada por lotes e não é uma transacção única. Se ocorrer um erro, os lotes já concluídos permanecem no destino. Não são apagados registos do destino. Em caso de substituição, faz primeiro uma cópia de segurança. Referências a contas que não sejam o VIP são anuladas quando permitido; salvo_por nos certificados passa a identificar o VIP do destino.';
+    notice.textContent = 'A transferência é executada por lotes e não é uma transacção única. Se ocorrer um erro, os lotes já concluídos permanecem no destino. Não são apagados registos do destino. Em caso de substituição, faz primeiro uma cópia de segurança. Referências a contas que não sejam o VIP são anuladas quando permitido; salvo_por nos certificados passa a identificar o VIP do destino. Não transfere contas Auth, perfis, utilizadores, professores, permissões, comunicações, arquivos/ficheiros Storage, logs internos nem filas de sincronização.';
     root.appendChild(notice);
 
     const actions = document.createElement('div');
