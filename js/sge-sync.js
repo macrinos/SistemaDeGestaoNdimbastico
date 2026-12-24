@@ -434,7 +434,7 @@
         return Math.max(max, parsed);
       }, 0);
       if (cursorNotas) {
-        try { localStorage.setItem('sge_sync_cursor_notas_rqmkhnzuovpcgrsbbcdm', String(cursorNotas)); } catch(_) {}
+        try { localStorage.setItem(window._sgeProjectStorageKey('sge_sync_cursor_notas'), String(cursorNotas)); } catch(_) {}
       }
 
       // ── Aplicar configurações (cfg) ──────────────────────────────
@@ -532,9 +532,9 @@
   function _aplicarPermissoesLocalmente(data) {
     if (!data) return;
     try {
-      if (data.tabsAcesso) localStorage.setItem('sge_adm_permissoes_tabs_acesso_rqmkhnzuovpcgrsbbcdm', JSON.stringify(data.tabsAcesso));
-      if (data.tabsEdicao) localStorage.setItem('sge_adm_permissoes_tabs_edicao_rqmkhnzuovpcgrsbbcdm', JSON.stringify(data.tabsEdicao));
-      if (data.btns)       localStorage.setItem('sge_adm_permissoes_btns_rqmkhnzuovpcgrsbbcdm',         JSON.stringify(data.btns));
+      if (data.tabsAcesso) localStorage.setItem(window._sgeProjectStorageKey('sge_adm_permissoes_tabs_acesso'), JSON.stringify(data.tabsAcesso));
+      if (data.tabsEdicao) localStorage.setItem(window._sgeProjectStorageKey('sge_adm_permissoes_tabs_edicao'), JSON.stringify(data.tabsEdicao));
+      if (data.btns)       localStorage.setItem(window._sgeProjectStorageKey('sge_adm_permissoes_btns'),         JSON.stringify(data.btns));
     } catch(e) {}
   }
 
@@ -906,9 +906,9 @@
   }
 
   function _bloquearUtilizadorAtual(msg) {
-    try { localStorage.removeItem('sge_current_user'); } catch(e) {}
-    try { localStorage.removeItem('sge_user_session'); } catch(e) {}
-    try { sessionStorage.removeItem('sge_current_user'); } catch(e) {}
+    try { localStorage.removeItem(window._sgeProjectStorageKey('sge_current_user')); } catch(e) {}
+    try { localStorage.removeItem(window._sgeProjectStorageKey('sge_user_session')); } catch(e) {}
+    try { sessionStorage.removeItem(window._sgeProjectStorageKey('sge_current_user')); } catch(e) {}
     _pararTodosListeners();
     if (typeof window.autoSyncTimer    !== 'undefined') clearTimeout(window.autoSyncTimer);
     if (typeof window.autoSyncInterval !== 'undefined' && window.autoSyncInterval) {
