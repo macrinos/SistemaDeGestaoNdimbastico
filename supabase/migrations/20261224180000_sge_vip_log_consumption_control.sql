@@ -4,7 +4,7 @@ CREATE SCHEMA IF NOT EXISTS private;
 
 CREATE TABLE IF NOT EXISTS public.sge_log_control_rules (
   profile_key text NOT NULL CHECK (profile_key IN ('teacher','admin_non_vip')),
-  operation_key text NOT NULL CHECK (operation_key IN ('*','notes_write','teacher_roster_read','teacher_roster_write','teacher_sync','sync_incremental')),
+  operation_key text NOT NULL CHECK (operation_key IN ('*','notes_write','manual_notes_sync','minipauta_sync','teacher_roster_read','teacher_roster_write','teacher_sync','sync_incremental')),
   enabled boolean NOT NULL DEFAULT true,
   blocked_until timestamptz,
   reason text NOT NULL DEFAULT '',
@@ -273,13 +273,362 @@ CREATE POLICY sge_sync_changes_log_control
   TO authenticated
   USING ((SELECT private.sge_log_operation_allowed('sync_incremental')));
 
+CREATE OR REPLACE FUNCTION public.sge_sync_note_fields(p_notes jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_item jsonb;
+  v_result jsonb := '[]'::jsonb;
+  v_id text;
+  v_aluno_id text;
+  v_disciplina text;
+  v_ano_lectivo text;
+  v_fields jsonb;
+  v_key text;
+  v_updated_at bigint;
+  v_updated_by_name text;
+  v_updated_by_role text;
+  v_data jsonb;
+  v_status text;
+  v_error text;
+  v_allowed text[] := ARRAY[
+    'mac1','npt1','mt1','mac2','npt2','mt2','mac3','npt3','mt3','ne','rec'
+  ];
+BEGIN
+  PERFORM set_config('sge.log_operation', 'manual_notes_sync', true);
+  IF (SELECT auth.uid()) IS NULL THEN
+    RAISE EXCEPTION 'É necessária uma sessão autenticada para sincronizar notas.'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF p_notes IS NULL OR jsonb_typeof(p_notes) IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'A lista de notas tem de ser um array JSON.';
+  END IF;
+  IF jsonb_array_length(p_notes) < 1 OR jsonb_array_length(p_notes) > 200 THEN
+    RAISE EXCEPTION 'O lote de notas tem de conter entre 1 e 200 registos.';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM jsonb_array_elements(p_notes) AS item(value)
+    GROUP BY item.value ->> 'id'
+    HAVING count(*) > 1
+  ) THEN
+    RAISE EXCEPTION 'O lote contém identificadores de nota duplicados.';
+  END IF;
+
+  FOR v_item IN SELECT value FROM jsonb_array_elements(p_notes)
+  LOOP
+    v_id := NULLIF(btrim(v_item ->> 'id'), '');
+    v_aluno_id := NULLIF(btrim(v_item ->> 'alunoId'), '');
+    v_disciplina := NULLIF(btrim(v_item ->> 'disciplina'), '');
+    v_ano_lectivo := NULLIF(btrim(v_item ->> 'anoLectivo'), '');
+    v_fields := v_item -> 'fields';
+    v_updated_by_name := NULLIF(v_item ->> 'updatedByName', '');
+
+    IF v_id IS NULL OR v_aluno_id IS NULL OR v_disciplina IS NULL OR v_ano_lectivo IS NULL THEN
+      RAISE EXCEPTION 'A nota não identifica aluno, disciplina, ano lectivo e registo.';
+    END IF;
+
+    IF jsonb_typeof(v_fields) IS DISTINCT FROM 'object' OR v_fields = '{}'::jsonb THEN
+      RAISE EXCEPTION 'A nota tem de conter pelo menos um campo de classificação.';
+    END IF;
+    IF EXISTS (
+      SELECT 1 FROM jsonb_object_keys(v_fields) AS k(key)
+      WHERE NOT (k.key = ANY(v_allowed))
+    ) THEN
+      RAISE EXCEPTION 'A nota contém campos de classificação inválidos.';
+    END IF;
+
+    FOR v_key IN SELECT jsonb_object_keys(v_fields)
+    LOOP
+      IF jsonb_typeof(v_fields -> v_key) NOT IN ('number', 'null') THEN
+        RAISE EXCEPTION 'Os valores das classificações têm de ser números ou nulos.';
+      END IF;
+    END LOOP;
+
+    v_updated_at := floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint;
+    SELECT p.role INTO v_updated_by_role
+      FROM public.profiles AS p
+     WHERE p.id = (SELECT auth.uid());
+
+    v_data := NULL;
+    v_status := 'conflict';
+    v_error := NULL;
+
+    BEGIN
+      UPDATE public.notas AS n
+         SET data = n.data || v_fields || jsonb_build_object(
+           '_updatedAt', v_updated_at,
+           '_updatedBy', (SELECT auth.uid())::text,
+           '_updatedByName', v_updated_by_name,
+           '_updatedByRole', v_updated_by_role
+         )
+       WHERE n.id = v_id
+         AND n.data ->> 'alunoId' = v_aluno_id
+         AND n.data ->> 'disciplina' = v_disciplina
+         AND n.data ->> 'anoLectivo' = v_ano_lectivo
+      RETURNING n.data INTO v_data;
+
+      IF FOUND THEN
+        v_status := 'updated';
+      ELSE
+        INSERT INTO public.notas (id, data)
+        VALUES (
+          v_id,
+          jsonb_build_object(
+            'alunoId', v_aluno_id,
+            'disciplina', v_disciplina,
+            'anoLectivo', v_ano_lectivo
+          ) || v_fields || jsonb_build_object(
+            '_updatedAt', v_updated_at,
+            '_updatedBy', (SELECT auth.uid())::text,
+            '_updatedByName', v_updated_by_name,
+            '_updatedByRole', v_updated_by_role
+          )
+        )
+        ON CONFLICT (id) DO NOTHING
+        RETURNING data INTO v_data;
+
+        IF FOUND THEN
+          v_status := 'inserted';
+        ELSE
+          SELECT n.data INTO v_data
+            FROM public.notas AS n
+           WHERE n.id = v_id;
+          v_status := 'conflict';
+        END IF;
+      END IF;
+    EXCEPTION WHEN OTHERS THEN
+      v_status := 'error';
+      v_data := NULL;
+      v_error := SQLERRM;
+    END;
+
+    v_result := v_result || jsonb_build_array(jsonb_build_object(
+      'id', v_id,
+      'status', v_status,
+      'data', v_data,
+      'error', v_error
+    ));
+  END LOOP;
+
+  RETURN v_result;
+END;
+$function$
+
+
+CREATE OR REPLACE FUNCTION public.sge_sync_minipauta_notes(p_notes jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_item jsonb;
+  v_result jsonb := '[]'::jsonb;
+  v_id text;
+  v_aluno_id text;
+  v_disciplina text;
+  v_ano_lectivo text;
+  v_trimestre integer;
+  v_keys text[];
+  v_key text;
+  v_fields jsonb;
+  v_expected jsonb;
+  v_updated_at bigint;
+  v_updated_by text;
+  v_updated_by_name text;
+  v_updated_by_role text;
+  v_data jsonb;
+  v_status text;
+  v_error text;
+BEGIN
+  PERFORM set_config('sge.log_operation', 'minipauta_sync', true);
+  IF (SELECT auth.uid()) IS NULL THEN
+    RAISE EXCEPTION 'É necessária uma sessão autenticada para sincronizar notas.'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF jsonb_typeof(p_notes) IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'A lista de notas da Mini-Pauta tem de ser um array JSON.';
+  END IF;
+
+  IF jsonb_array_length(p_notes) < 1 OR jsonb_array_length(p_notes) > 200 THEN
+    RAISE EXCEPTION 'A sincronização da Mini-Pauta aceita entre 1 e 200 notas por lote.';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM jsonb_array_elements(p_notes) AS item(value)
+    GROUP BY item.value ->> 'id'
+    HAVING count(*) > 1
+  ) THEN
+    RAISE EXCEPTION 'O lote da Mini-Pauta contém identificadores de nota duplicados.';
+  END IF;
+
+  FOR v_item IN
+    SELECT value FROM jsonb_array_elements(p_notes)
+  LOOP
+    v_id := NULLIF(btrim(v_item ->> 'id'), '');
+    v_aluno_id := NULLIF(btrim(v_item ->> 'alunoId'), '');
+    v_disciplina := NULLIF(btrim(v_item ->> 'disciplina'), '');
+    v_ano_lectivo := NULLIF(btrim(v_item ->> 'anoLectivo'), '');
+    v_trimestre := NULLIF(v_item ->> 'trimestre', '')::integer;
+    v_fields := v_item -> 'fields';
+    v_expected := NULLIF(v_item -> 'expected', 'null'::jsonb);
+
+    IF v_id IS NULL OR v_aluno_id IS NULL OR v_disciplina IS NULL OR v_ano_lectivo IS NULL THEN
+      RAISE EXCEPTION 'Uma nota da Mini-Pauta não identifica aluno, disciplina, ano lectivo e registo.';
+    END IF;
+
+    IF v_trimestre IS NULL OR v_trimestre NOT IN (1, 2, 3) THEN
+      RAISE EXCEPTION 'O trimestre indicado para a Mini-Pauta é inválido.';
+    END IF;
+
+    v_keys := ARRAY[
+      'mac' || v_trimestre::text,
+      'npt' || v_trimestre::text,
+      'mt' || v_trimestre::text
+    ];
+
+    IF jsonb_typeof(v_fields) IS DISTINCT FROM 'object'
+       OR NOT (v_fields ?| v_keys)
+       OR (v_fields - v_keys) <> '{}'::jsonb THEN
+      RAISE EXCEPTION 'A nota contém campos fora do trimestre seleccionado.';
+    END IF;
+
+    IF v_expected IS NOT NULL AND (
+      jsonb_typeof(v_expected) IS DISTINCT FROM 'object'
+      OR NOT (v_expected ?& v_keys)
+      OR (v_expected - v_keys) <> '{}'::jsonb
+    ) THEN
+      RAISE EXCEPTION 'A versão de referência da nota não corresponde ao trimestre seleccionado.';
+    END IF;
+
+    FOREACH v_key IN ARRAY v_keys LOOP
+      IF jsonb_typeof(v_fields -> v_key) NOT IN ('number', 'null') THEN
+        RAISE EXCEPTION 'Os valores do trimestre seleccionado têm de ser números ou nulos.';
+      END IF;
+    END LOOP;
+
+    v_updated_at := floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint;
+    v_updated_by := (SELECT auth.uid())::text;
+    v_updated_by_name := NULLIF(v_item ->> 'updatedByName', '');
+    v_updated_by_role := NULLIF(v_item ->> 'updatedByRole', '');
+
+    v_data := NULL;
+    v_status := 'conflict';
+    v_error := NULL;
+
+    BEGIN
+      IF v_expected IS NULL THEN
+        UPDATE public.notas AS n
+        SET data = n.data
+          || v_fields
+          || jsonb_build_object(
+            '_updatedAt', v_updated_at,
+            '_updatedBy', v_updated_by,
+            '_updatedByName', v_updated_by_name,
+            '_updatedByRole', v_updated_by_role
+          )
+        WHERE n.id = v_id
+          AND n.data ->> 'alunoId' = v_aluno_id
+          AND n.data ->> 'disciplina' = v_disciplina
+          AND n.data ->> 'anoLectivo' = v_ano_lectivo
+
+        RETURNING n.data INTO v_data;
+
+        IF FOUND THEN
+          v_status := 'updated';
+        ELSE
+          INSERT INTO public.notas (id, data)
+          VALUES (
+            v_id,
+            jsonb_build_object(
+              'alunoId', v_aluno_id,
+              'disciplina', v_disciplina,
+              'anoLectivo', v_ano_lectivo
+            )
+            || v_fields
+            || jsonb_build_object(
+              '_updatedAt', v_updated_at,
+              '_updatedBy', v_updated_by,
+              '_updatedByName', v_updated_by_name,
+              '_updatedByRole', v_updated_by_role
+            )
+          )
+          ON CONFLICT (id) DO NOTHING
+          RETURNING data INTO v_data;
+
+          IF FOUND THEN
+            v_status := 'inserted';
+          ELSE
+            SELECT n.data INTO v_data
+            FROM public.notas AS n
+            WHERE n.id = v_id;
+            v_status := 'conflict';
+          END IF;
+        END IF;
+      ELSE
+        UPDATE public.notas AS n
+        SET data = n.data
+          || v_fields
+          || jsonb_build_object(
+            '_updatedAt', v_updated_at,
+            '_updatedBy', v_updated_by,
+            '_updatedByName', v_updated_by_name,
+            '_updatedByRole', v_updated_by_role
+          )
+        WHERE n.id = v_id
+          AND n.data ->> 'alunoId' = v_aluno_id
+          AND n.data ->> 'disciplina' = v_disciplina
+          AND n.data ->> 'anoLectivo' = v_ano_lectivo
+          AND COALESCE(n.data -> (v_keys[1]), 'null'::jsonb)
+            IS NOT DISTINCT FROM COALESCE(v_expected -> (v_keys[1]), 'null'::jsonb)
+          AND COALESCE(n.data -> (v_keys[2]), 'null'::jsonb)
+            IS NOT DISTINCT FROM COALESCE(v_expected -> (v_keys[2]), 'null'::jsonb)
+          AND COALESCE(n.data -> (v_keys[3]), 'null'::jsonb)
+            IS NOT DISTINCT FROM COALESCE(v_expected -> (v_keys[3]), 'null'::jsonb)
+        RETURNING n.data INTO v_data;
+
+        IF FOUND THEN
+          v_status := 'updated';
+        ELSE
+          SELECT n.data INTO v_data
+          FROM public.notas AS n
+          WHERE n.id = v_id;
+        END IF;
+      END IF;
+    EXCEPTION WHEN OTHERS THEN
+      v_status := 'error';
+      v_data := NULL;
+      v_error := SQLERRM;
+    END;
+
+    v_result := v_result || jsonb_build_array(
+      jsonb_build_object(
+        'id', v_id,
+        'status', v_status,
+        'data', v_data,
+        'error', v_error
+      )
+    );
+  END LOOP;
+
+  RETURN v_result;
+END;
+$function$
+
+
 CREATE OR REPLACE FUNCTION private.sge_guard_notes_log_control()
 RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = ''
 AS $$
 BEGIN
-  PERFORM private.sge_assert_log_operation('notes_write');
+  PERFORM private.sge_assert_log_operation(COALESCE(NULLIF(current_setting('sge.log_operation', true), ''), 'notes_write'));
   IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
   RETURN NEW;
 END;
