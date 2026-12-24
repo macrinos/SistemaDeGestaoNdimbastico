@@ -140,6 +140,7 @@ Limite dos testes: o projecto experimental não tem contas Auth, pelo que não f
 ### Gestão de professores — protecção contra adição por administradores não VIP
 
 ### Protecção adicional da sincronização de professores por administradores não VIP
+- A revisão adicional também protege o campo `func` dos registos existentes contra alterações de capitalização, espaços ou categoria, e uniformiza a detecção de professores nos quatro fluxos internos da Edge Function.
 
 A revisão do fluxo com chave `service_role` identificou que a acção `sync_teachers` e o passo de sincronização executado após `save_teacher_roster` podiam actualizar `profiles`, `teacher_permissions` e o espelho `users` fora das políticas RLS. Foram corrigidos na branch:
 
