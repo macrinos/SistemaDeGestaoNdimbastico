@@ -860,11 +860,11 @@ window.addEventListener('focus',()=>{
   _sgeHandleLocalTeacherRosterChange();
   if(currentUser&&currentUser.role==='admin'&&document.querySelector('#tab-professores.active')){
     _sgeTeacherRosterCache=null;_sgeTeacherRosterCacheAt=0;
-    loadDefProfDiscs();
+    loadDefProfDiscs(false);
   }
   if(currentUser&&currentUser.role==='admin'&&document.querySelector('#tab-users.active')){
-    if(isVip&&window.SGEUserAdmin&&typeof window.SGEUserAdmin.loadUsers==='function')window.SGEUserAdmin.loadUsers();
-    else loadUsers();
+    if(isVip&&window.SGEUserAdmin&&typeof window.SGEUserAdmin.refreshLocalRoster==='function')window.SGEUserAdmin.refreshLocalRoster();
+    else loadUsers({refreshFromServer:false});
   }
 });
 function _sgeMergeAuthoritativeTeacherRemovals(localRoster,remoteRoster){
@@ -5501,8 +5501,9 @@ function _sgeHandleLocalTeacherRosterChange(){
  if(document.getElementById('controlo-juris-lista')&&typeof loadJurisConselho==='function'){
   Promise.resolve(loadJurisConselho()).catch(error=>console.warn('[SGE] Não foi possível actualizar a lista de júris:',error));
  }
- if(currentUser&&currentUser.role==='admin'&&isVip&&document.getElementById('users-approved')&&typeof loadUsers==='function'){
-  Promise.resolve(loadUsers({refreshFromServer:false})).catch(error=>console.warn('[SGE] Não foi possível actualizar a lista de contas:',error));
+ if(currentUser&&currentUser.role==='admin'&&isVip&&document.getElementById('users-approved')){
+  if(window.SGEUserAdmin&&typeof window.SGEUserAdmin.refreshLocalRoster==='function')window.SGEUserAdmin.refreshLocalRoster();
+  else if(typeof loadUsers==='function')Promise.resolve(loadUsers({refreshFromServer:false})).catch(error=>console.warn('[SGE] Não foi possível actualizar a lista de contas:',error));
  }
  if(currentUser&&currentUser.role==='admin'&&document.getElementById('tab-dashboard')?.classList.contains('active')&&typeof _sgeLoadTeacherDashboardStats==='function'){
   Promise.resolve(_sgeLoadTeacherDashboardStats()).catch(error=>console.warn('[SGE] Não foi possível actualizar as estatísticas de professores:',error));
