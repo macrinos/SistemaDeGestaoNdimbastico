@@ -497,6 +497,7 @@
                 await loadStatus();
               } catch (error) {
                 show(error.message || String(error), 'error');
+                try { await loadStatus(); } catch (_) {}
               } finally {
                 install.disabled = false;
               }
