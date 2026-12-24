@@ -27,7 +27,7 @@
     const vf=zip.file('xl/vbaProject.bin');return{zip,wd,rd,td,strings,sheets,vba:vf?await vf.async('uint8array'):null};
   }
   function cellText(c,strings){if(!c)return'';const v=$(c,'v');if(c.getAttribute('t')==='s'&&v)return strings[+v.textContent]||'';if(c.getAttribute('t')==='inlineStr')return all(c,'t').map(x=>x.textContent||'').join('');return v?v.textContent||'':'';}
-  function starts(doc,strings,eja){const col=eja?'F':'N',label=eja?'1º Ano - EJA':'8ª Classe',out=[];for(const c of all(doc,'c')){const p=cellParts(c.getAttribute('r'));if(p&&p.c===col&&cellText(c,strings)===label)out.push(p.r-5);}return [...new Set(out)].sort((a,b)=>a-b);}
+  function starts(doc,strings,eja){const col=eja?'F':'N',label=eja?'1º Ano - EJA':'8ª Classe',out=[],refs=new Set(all(doc,'c').map(c=>c.getAttribute('r')));for(const c of all(doc,'c')){const p=cellParts(c.getAttribute('r'));if(p&&p.c===col&&cellText(c,strings)===label)out.push(p.r-5);}return [...new Set(out)].filter(start=>refs.has('K'+(start+34))&&refs.has('V'+(start+34))).sort((a,b)=>a-b);}
   function writer(doc){
     const sd=$(doc,'sheetData'),rows=new Map(),cells=new Map();
     for(const r of Array.from(sd.children).filter(x=>x.localName==='row')){rows.set(+r.getAttribute('r'),r);for(const c of Array.from(r.children).filter(x=>x.localName==='c'))cells.set(c.getAttribute('r'),c);}
