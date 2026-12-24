@@ -1842,22 +1842,25 @@
     // lote que não seja de notas. Se estiver bloqueado, a fila local mantém-se
     // intacta e não se fazem GETs remotos desnecessários.
     const dataWriteTables = tabelas.filter(table => table !== 'notas');
+    let dataSyncWriteBlocked = false;
     if (dataWriteTables.length) {
       const pendingCount = dataWriteTables.reduce((total, table) => total + grouped.get(table).size, 0);
       if (!client || typeof client.rpc !== 'function') {
+        dataSyncWriteBlocked = true;
         falhas.push({ table: 'data_sync_write', count: pendingCount, error: new Error('Verificação de permissões de sincronização indisponível.') });
-        return { enviados, falhas };
-      }
-      const { error: permissionError } = await client.rpc('sge_check_log_operation', {
-        p_operation: 'data_sync_write'
-      });
-      if (permissionError) {
-        falhas.push({ table: 'data_sync_write', count: pendingCount, error: permissionError });
-        return { enviados, falhas };
+      } else {
+        const { error: permissionError } = await client.rpc('sge_check_log_operation', {
+          p_operation: 'data_sync_write'
+        });
+        if (permissionError) {
+          dataSyncWriteBlocked = true;
+          falhas.push({ table: 'data_sync_write', count: pendingCount, error: permissionError });
+        }
       }
     }
 
     for (const table of tabelas) {
+      if (dataSyncWriteBlocked && table !== 'notas') continue;
       const batchItems = [...grouped.get(table).values()];
       for (let offset = 0; offset < batchItems.length; offset += 200) {
         const prioridadeNotas = !!(options && options.priorityNotes && table === 'notas');
