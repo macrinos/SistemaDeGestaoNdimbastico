@@ -228,8 +228,13 @@ function _singleSchoolBoot() {
   _writeAllLayers(_CFG_KEY, active);
 }
 
+function _activeProjectId() {
+  return String((window._SGE_ACTIVE_CFG && window._SGE_ACTIVE_CFG.projectId) ||
+    localStorage.getItem(_ACTIVE_PROJECT_KEY) || localStorage.getItem(_SCHOOL_KEY) || _MCN_PROJECT_ID);
+}
+
 window._sgeProjectStorageKey = function(baseKey) {
-  const projectId = String((window._SGE_ACTIVE_CFG && window._SGE_ACTIVE_CFG.projectId) || _MCN_PROJECT_ID);
+  const projectId = _activeProjectId();
   const legacy = {
     sge_adm_lastSyncAt: 'sge_adm_lastSyncAt_rqmkhnzuovpcgrsbbcdm',
     rh_prof_v2: 'rh_prof_v2_rqmkhnzuovpcgrsbbcdm',
