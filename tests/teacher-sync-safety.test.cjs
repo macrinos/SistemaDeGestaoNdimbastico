@@ -36,6 +36,23 @@ test('o envio bloqueia listas locais vazias ou inválidas', () => {
   assert.match(html, /if\(!Array\.isArray\(DB\.profs\)\|\|DB\.profs\.length===0\)throw new Error/);
 });
 
+test('save_teacher_roster exige a versão consultada e rejeita snapshots locais obsoletos', () => {
+  const at = edge.indexOf('if(action==="save_teacher_roster")');
+  const end = edge.indexOf('if(action==="sync_teachers")', at);
+  assert.ok(at >= 0 && end > at, 'Acção save_teacher_roster não encontrada.');
+  const fn = edge.slice(at, end);
+  const read = fn.indexOf('select("data,updated_at")');
+  const version = fn.indexOf('const expectedUpdatedAt=str(b.expectedUpdatedAt,80)');
+  const write = fn.indexOf('saveTeacherRosterVersioned(db,roster,old?.updated_at??null)');
+  assert.ok(read >= 0 && version > read && write > version,
+    'A versão enviada pelo browser tem de ser validada antes de qualquer escrita.');
+  assert.match(fn, /old&&\(!expectedUpdatedAt\|\|!sameTimestamp\(old\.updated_at,expectedUpdatedAt\)\)/);
+  assert.match(fn, /!old&&expectedUpdatedAt/);
+  assert.match(html, /const expectedUpdatedAt=cloudRosterReady\?DB\._cloudUpdatedAt:remoteUpdatedAt/);
+  assert.match(html, /invoke\('save_teacher_roster',\{roster:DB,expectedUpdatedAt:expectedUpdatedAt\|\|null\}\)/);
+  assert.match(html, /remoteUpdatedAt=result\.updated_at\|\|null/);
+});
+
 test('refreshRemote comunica falha e impede o envio subsequente', () => {
   const at = html.indexOf('async function refreshRemote(){');
   const end = html.indexOf('window.__SGE_TEACHERS_QUEUE_SYNC', at);
