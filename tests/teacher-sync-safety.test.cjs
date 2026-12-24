@@ -110,6 +110,10 @@ test('a pesquisa de professores filtra sem recarregar nem recriar o campo a cada
   assert.match(fn, /const renderVisible=async\(\)=>/);
   assert.match(fn, /if\(k==='filter'\)c\.oninput=update/);
   assert.match(fn, /filterState\[k\]=c\.value;renderVisible\(\)/);
+  assert.match(fn, /const previousFilter=document\.getElementById\('discprof-filter'\)/);
+  assert.match(fn, /newFilter\.replaceWith\(previousFilter\)/);
+  assert.match(fn, /previousFilterFocused/);
+  assert.match(fn, /_sgeGetTeacherRoster\(!!forceServer\)/);
   assert.doesNotMatch(fn, /c\.onchange=c\.oninput=.*loadDefProfDiscs\(\)/);
 });
 
@@ -179,4 +183,15 @@ test('os tombstones de professores são definidos apenas a partir do estado guar
   assert.match(fn, /roster\.removedTeacherIds=\[\.\.\.removedTeacherIds\]/);
   assert.match(fn, /roster\.removedTeacherAccountIds=\[\.\.\.removedAccountIds\]/);
   assert.doesNotMatch(fn, /Array\.isArray\(roster\.removedTeacherIds\)/);
+});
+
+test('a actualização manual da lista de professores consulta o roster central e ignora caches locais', () => {
+  const at = app.indexOf('async function _sgeGetTeacherRoster(force)');
+  const end = app.indexOf('window.sgeCacheTeacherRosterOffline', at);
+  assert.ok(at >= 0 && end > at, '_sgeGetTeacherRoster() não encontrada.');
+  const fn = app.slice(at, end);
+  assert.match(fn, /if \(!force && _sgeTeacherRosterCache/);
+  assert.match(fn, /if\(!force\)\{[\s\S]*?localStorage\.getItem/);
+  assert.match(fn, /if\(!force\)return null/);
+  assert.match(app, /loadDefProfDiscs\(true\)\.catch/);
 });
