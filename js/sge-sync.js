@@ -1841,26 +1841,33 @@
     // Validar no servidor antes das leituras de reconciliação de qualquer
     // lote que não seja de notas. Se estiver bloqueado, a fila local mantém-se
     // intacta e não se fazem GETs remotos desnecessários.
-    const dataWriteTables = tabelas.filter(table => table !== 'notas');
-    let dataSyncWriteBlocked = false;
-    if (dataWriteTables.length) {
-      const pendingCount = dataWriteTables.reduce((total, table) => total + grouped.get(table).size, 0);
+    const dataWriteTables = tabelas.filter(table => table !== 'notas' && table !== 'historico');
+    const auditWriteTables = tabelas.filter(table => table === 'historico');
+    const blockedTables = new Set();
+    const checkWritePermission = async (operation, tables) => {
+      if (!tables.length) return;
+      const pendingCount = tables.reduce((total, table) => total + grouped.get(table).size, 0);
+      let permissionError = null;
       if (!client || typeof client.rpc !== 'function') {
-        dataSyncWriteBlocked = true;
-        falhas.push({ table: 'data_sync_write', count: pendingCount, error: new Error('Verificação de permissões de sincronização indisponível.') });
+        permissionError = new Error('Verificação de permissões de sincronização indisponível.');
       } else {
-        const { error: permissionError } = await client.rpc('sge_check_log_operation', {
-          p_operation: 'data_sync_write'
-        });
-        if (permissionError) {
-          dataSyncWriteBlocked = true;
-          falhas.push({ table: 'data_sync_write', count: pendingCount, error: permissionError });
+        try {
+          const result = await client.rpc('sge_check_log_operation', { p_operation: operation });
+          permissionError = result && result.error;
+        } catch (error) {
+          permissionError = error;
         }
       }
-    }
+      if (permissionError) {
+        tables.forEach(table => blockedTables.add(table));
+        falhas.push({ table: operation, count: pendingCount, error: permissionError });
+      }
+    };
+    await checkWritePermission('data_sync_write', dataWriteTables);
+    await checkWritePermission('audit_log_write', auditWriteTables);
 
     for (const table of tabelas) {
-      if (dataSyncWriteBlocked && table !== 'notas') continue;
+      if (blockedTables.has(table) || (table !== 'notas' && table !== 'historico' && blockedTables.has(table))) continue;
       const batchItems = [...grouped.get(table).values()];
       for (let offset = 0; offset < batchItems.length; offset += 200) {
         const prioridadeNotas = !!(options && options.priorityNotes && table === 'notas');
@@ -2889,7 +2896,8 @@
       }
     };
     await checkDeletePermission('notes_write', porTabela.has('notas') ? ['notas'] : []);
-    await checkDeletePermission('data_sync_write', [...porTabela.keys()].filter(table => table !== 'notas'));
+    await checkDeletePermission('audit_log_write', porTabela.has('historico') ? ['historico'] : []);
+    await checkDeletePermission('data_sync_write', [...porTabela.keys()].filter(table => table !== 'notas' && table !== 'historico'));
 
     // Uma leitura por lote e uma eliminação em batch por tabela, em vez de
     // getDoc + DELETE individuais para cada tombstone offline.
