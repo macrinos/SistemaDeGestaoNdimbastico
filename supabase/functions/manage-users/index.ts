@@ -358,6 +358,10 @@ Deno.serve(async(req:Request)=>{
      throw new Error("O perfil de acesso não confirma o vínculo com este professor. Nada foi eliminado.");
    }
    const next=JSON.parse(JSON.stringify(old.data));
+   if(authUserId){
+    const removed=Array.isArray(next.removedTeacherAccountIds)?next.removedTeacherAccountIds:[];
+    next.removedTeacherAccountIds=[...new Set([...removed.map((id:any)=>str(id,80)).filter(Boolean),authUserId])];
+   }
    const nextTeacher=next.profs.find((t:any)=>t&&String(t.id)===teacherId);
    const schedule=Array.isArray(nextTeacher.hor)?nextTeacher.hor:[];
    const hasSchedule=schedule.some((row:any)=>Array.isArray(row)&&row.some((cell:any)=>String(cell||"").trim()));
@@ -434,6 +438,11 @@ Deno.serve(async(req:Request)=>{
    }
    const {data:old,error:oldError}=await db.from("teachers").select("data,updated_at").eq("id","main").maybeSingle();if(oldError)throw oldError;
    if(old?.data?.profs?.length&&!roster.profs.length&&!b.confirm_empty)return response(409,{error:"A lista recebida está vazia e a lista central contém professores. Confirme explicitamente a sincronização vazia para evitar apagar toda a equipa."});
+   const removedAccountIds=new Set([
+    ...(Array.isArray(old?.data?.removedTeacherAccountIds)?old.data.removedTeacherAccountIds:[]),
+    ...(Array.isArray(roster.removedTeacherAccountIds)?roster.removedTeacherAccountIds:[])
+   ].map((id:any)=>str(id,80)).filter(Boolean));
+   if(removedAccountIds.size)roster.removedTeacherAccountIds=[...removedAccountIds];
    const previousRows=Array.isArray(old?.data?.profs)?old.data.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor")):[];
    const incomingRows=roster.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor"));
    assertRosterAccountEmailsStable(previousRows,incomingRows);
