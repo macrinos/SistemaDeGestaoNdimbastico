@@ -209,7 +209,7 @@ BEGIN
     RAISE EXCEPTION 'Apenas o Administrador VIP pode alterar o Controlo de Consumo de Logs.' USING ERRCODE = '42501';
   END IF;
   IF p_profile NOT IN ('teacher','admin_non_vip')
-     OR p_operation NOT IN ('*','notes_write','manual_notes_sync','minipauta_sync','teacher_roster_read','teacher_roster_write','teacher_sync','sync_incremental')
+     OR p_operation NOT IN ('*','notes_write','data_sync_write','manual_notes_sync','minipauta_sync','teacher_roster_read','teacher_roster_write','teacher_sync','sync_incremental')
      OR p_enabled IS NULL THEN
     RAISE EXCEPTION 'Configuração de controlo inválida.';
   END IF;
