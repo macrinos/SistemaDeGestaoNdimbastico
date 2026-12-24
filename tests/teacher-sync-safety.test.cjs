@@ -104,7 +104,7 @@ test('os dois botões estão disponíveis nas abas correctas e exigem operação
 
 test('a pesquisa de professores filtra sem recarregar nem recriar o campo a cada letra', () => {
   const at = app.indexOf('async function loadDefProfDiscs()');
-  const end = app.indexOf('/**\\n * Exporta o estado dos lançamentos por professor', at);
+  const end = app.indexOf('/**\n * Exporta o estado dos lançamentos por professor', at);
   assert.ok(at >= 0 && end > at, 'loadDefProfDiscs() não encontrada.');
   const fn = app.slice(at, end);
   assert.match(fn, /const renderVisible=async\(\)=>/);
@@ -114,7 +114,11 @@ test('a pesquisa de professores filtra sem recarregar nem recriar o campo a cada
   assert.match(fn, /const searchInput=controls\.querySelector\('#discprof-filter'\)/);
   assert.match(fn, /refreshOptions\('class'/);
   assert.match(fn, /refreshOptions\('classroom'/);
-  assert.doesNotMatch(fn, /controls\.innerHTML=/g);
+  const createControlsAt = fn.indexOf('if(!controls){');
+  const controlsHtmlAt = fn.indexOf('controls.innerHTML=');
+  const existingControlsAt = fn.indexOf('}else{', createControlsAt);
+  assert.ok(createControlsAt >= 0 && controlsHtmlAt > createControlsAt && controlsHtmlAt < existingControlsAt,
+    'O HTML dos controlos só pode ser criado quando o contentor ainda não existe.');
   assert.doesNotMatch(fn, /c\.onchange=c\.oninput=.*loadDefProfDiscs\(\)/);
 });
 
