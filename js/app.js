@@ -18247,8 +18247,12 @@ async function _injectResetSenhaSection() {
   async function ler(forcar) {
     if (!forcar && lidoEm && Date.now() - lidoEm < VALIDADE) return estado;
     const raw = cliente();
-    if (!raw) { estado = lerCache(); return estado; }
+    if (!raw || !raw.auth || typeof raw.auth.getSession !== 'function') { estado = lerCache(); return estado; }
     try {
+      // Não consultar cfg como anon: além de falhar por privilégios, gera logs repetidos.
+      const { data: sessionData, error: sessionError } = await raw.auth.getSession();
+      if (sessionError) throw sessionError;
+      if (!sessionData || !sessionData.session) { estado = lerCache(); return estado; }
       const { data, error } = await raw.from('cfg').select('data').eq('id', ID).maybeSingle();
       if (error) throw error;
       estado = normalizar(data && data.data);
