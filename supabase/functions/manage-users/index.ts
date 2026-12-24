@@ -345,11 +345,22 @@ Deno.serve(async(req:Request)=>{
      return {...item,professorId:null,professorNome:"Sem professor",nomeExcel:"Sem professor"};
     });
    }
+   // Nunca criar um tombstone sem prova de que o ID existe numa referência histórica.
+   if(planificationReferences===0)return response(404,{error:"Não foi encontrada qualquer referência histórica deste professor. Nada foi alterado."});
    if(Array.isArray(next.forcaTrabalho))next.forcaTrabalho=next.forcaTrabalho.filter((r:any)=>!r||String(r.operacionalProfessorId||"")!==teacherId);
    if(next.dtm&&typeof next.dtm==="object"&&!Array.isArray(next.dtm))for(const key of Object.keys(next.dtm))if(String(next.dtm[key])===teacherId)next.dtm[key]=null;
    const updatedAt=new Date().toISOString();
-   const {error:saveError}=await db.from("teachers").upsert({id:"main",data:next,updated_at:updatedAt},{onConflict:"id"});if(saveError)throw saveError;
-   return response(200,{roster:next,updated_at:updatedAt,reconciledTeacherId:teacherId,planificationReferences});
+   // Compare-and-swap atómico: só grava se a versão lida ainda for a versão actual.
+   // O filtro pela versão impede que uma leitura concorrente seja sobrescrita.
+   const {data:saved,error:saveError}=await db.from("teachers")
+    .update({data:next,updated_at:updatedAt})
+    .eq("id","main")
+    .eq("updated_at",old.updated_at)
+    .select("updated_at")
+    .maybeSingle();
+   if(saveError)throw saveError;
+   if(!saved)return response(409,{error:"A lista central foi alterada durante a regularização. Actualize a lista e tente novamente. Nada foi alterado."});
+   return response(200,{roster:next,updated_at:saved.updated_at,reconciledTeacherId:teacherId,planificationReferences});
   }
   if(action==="delete_teacher"){
    if(!isVip)return response(403,{error:"Apenas o Administrador VIP pode eliminar professores."});
