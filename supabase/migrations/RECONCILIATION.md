@@ -192,9 +192,9 @@ A varredura identificou que a comparação baseada apenas nas atribuições inte
 
 Foram acrescentadas três migrações exclusivas do Control Plane do gestor:
 
-- `20261224170000_sge_database_manager_control_plane.sql`: cria as tabelas de configuração OAuth, estados PKCE, ligações, projectos geridos, trabalhos de transferência e auditoria. Todas têm RLS activo; `anon` e `authenticated` não recebem privilégios de leitura/escrita. Os segredos são guardados no Supabase Vault através de funções `SECURITY DEFINER` executáveis apenas por `service_role`.
-- `20261224171000_sge_database_manager_sequence_privileges.sql`: revoga explicitamente de `anon` e `authenticated` os privilégios da sequência de auditoria.
-- `20261224172000_sge_database_manager_schema_status.sql`: separa a saúde do projecto Supabase do estado de instalação/validação do esquema SGE.
+- `20261224201136_sge_database_manager_control_plane.sql`: cria as tabelas de configuração OAuth, estados PKCE, ligações, projectos geridos, trabalhos de transferência e auditoria. Todas têm RLS activo; `anon` e `authenticated` não recebem privilégios de leitura/escrita. Os segredos são guardados no Supabase Vault através de funções `SECURITY DEFINER` executáveis apenas por `service_role`.
+- `20261224201146_sge_database_manager_sequence_privileges.sql`: revoga explicitamente de `anon` e `authenticated` os privilégios da sequência de auditoria.
+- `20261224201247_sge_database_manager_schema_status.sql`: separa a saúde do projecto Supabase do estado de instalação/validação do esquema SGE.
 
 As três migrações foram aplicadas no projecto experimental `usddnemqmjnfpmmekiym`, nunca na MCN. Verificações SQL reais confirmaram RLS nas seis tabelas, ausência de SELECT para `anon` e `authenticated`, acesso de leitura para `service_role`, e execução das três funções Vault apenas por `service_role`. A sequência de auditoria também ficou sem privilégios de uso para os papéis de cliente.
 
@@ -216,7 +216,7 @@ As três migrações foram aplicadas no projecto experimental `usddnemqmjnfpmmek
 
 ### RPC de transferência selectiva (2026-12-24)
 
-Migração adicional: `20261224173000_sge_selective_database_transfer_rpc.sql`.
+Migração adicional: `20261224202955_sge_selective_database_transfer_rpc.sql`.
 
 - Cria `public.sge_transfer_rows`, `SECURITY DEFINER`, owner `postgres`, `search_path = ''`.
 - Exige `auth.uid()` e `private.is_admin_vip()`; execução concedida apenas a `authenticated`. `anon` e `service_role` não têm EXECUTE.
