@@ -95,6 +95,19 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION public.sge_check_log_operation(p_operation text)
+RETURNS void
+LANGUAGE plpgsql SECURITY INVOKER
+SET search_path = ''
+AS $function$
+BEGIN
+  IF p_operation NOT IN ('notes_write','data_sync_write','manual_notes_sync','minipauta_sync','sync_incremental') THEN
+    RAISE EXCEPTION 'Operação de sincronização inválida.' USING ERRCODE = '22023';
+  END IF;
+  PERFORM private.sge_assert_log_operation(p_operation);
+END;
+$function$;
+
 CREATE OR REPLACE FUNCTION private.sge_log_operation_allowed(p_operation text)
 RETURNS boolean
 LANGUAGE plpgsql STABLE SECURITY DEFINER
@@ -702,6 +715,8 @@ GRANT EXECUTE ON FUNCTION private.sge_assert_log_operation(text) TO authenticate
 GRANT EXECUTE ON FUNCTION private.sge_get_log_controls() TO authenticated;
 GRANT EXECUTE ON FUNCTION private.sge_log_operation_allowed(text) TO authenticated;
 GRANT EXECUTE ON FUNCTION private.sge_set_log_control(text,text,boolean,timestamptz,text) TO authenticated;
+REVOKE ALL ON FUNCTION public.sge_check_log_operation(text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.sge_check_log_operation(text) TO authenticated;
 REVOKE ALL ON FUNCTION public.sge_get_log_controls() FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.sge_set_log_control(text,text,boolean,timestamptz,text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.sge_get_log_controls() TO authenticated;
