@@ -506,7 +506,8 @@ async function managementRequest(connection: Json, path: string, init: RequestIn
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
     const message = clean(payload.message || payload.error_description || "A Management API rejeitou o pedido.", 500);
-    fail("Supabase Management API (" + response.status + "): " + message, response.status === 401 ? 401 : response.status === 403 ? 403 : 502);
+    const mappedStatus = response.status === 429 ? 429 : response.status >= 500 ? 502 : response.status;
+    fail("Supabase Management API (" + response.status + "): " + message, mappedStatus);
   }
   return payload;
 }
@@ -739,6 +740,9 @@ async function installSchema(connection: Json, userId: string, projectId: string
     fail("A sequência de migrações não coincide com o manifesto fixado.", 409);
   }
 
+  if (previous.status === "ambiguous") {
+    fail("A última chamada à Management API teve resultado incerto. Não vou repetir esta migração automaticamente; verifica o histórico de migrações do projecto antes de retomar.", 409);
+  }
   const startedAt = Date.parse(String(previous.batch_started_at || ""));
   if (previous.status === "running" && Number.isFinite(startedAt) && Date.now() - startedAt < 4 * 60 * 1000) {
     fail("Já existe um lote de instalação em execução. Aguarda alguns minutos antes de repetir.", 409);
@@ -758,6 +762,7 @@ async function installSchema(connection: Json, userId: string, projectId: string
   const batch = MIGRATION_PATHS.slice(applied.length, applied.length + 3);
   for (const migrationPath of batch) {
     const filename = migrationPath.split("/").pop() || migrationPath;
+    let migrationRequestStarted = false;
     try {
       const rawUrl = "https://raw.githubusercontent.com/macrinos/SistemaDeGestaoNdimbastico/" +
         MIGRATION_SOURCE_COMMIT + "/" + migrationPath;
@@ -769,11 +774,13 @@ async function installSchema(connection: Json, userId: string, projectId: string
       if (!query) throw new Error("A migração " + filename + " não contém SQL executável.");
 
       const idempotencyKey = await sha256Base64Url(record.project_ref + ":" + filename);
+      migrationRequestStarted = true;
       await managementRequest(connection, "/projects/" + encodeURIComponent(record.project_ref) + "/database/migrations", {
         method: "POST",
         headers: { "Idempotency-Key": idempotencyKey },
         body: JSON.stringify({ name: filename.replace(/\.sql$/i, ""), query })
       });
+      migrationRequestStarted = false;
 
       applied.push(migrationPath);
       install.applied = applied;
@@ -782,14 +789,16 @@ async function installSchema(connection: Json, userId: string, projectId: string
       health.schema_install = { ...install };
       await persistSchemaInstall(record.id, health);
     } catch (migrationError) {
+      const errorStatus = Number((migrationError as any)?.status) || 0;
+      const ambiguous = migrationRequestStarted && errorStatus !== 401 && errorStatus !== 403 && errorStatus !== 429;
       install.applied = applied;
-      install.status = "failed";
+      install.status = ambiguous ? "ambiguous" : "failed";
       install.last_error = filename + ": " + clean(migrationError instanceof Error ? migrationError.message : "Falha desconhecida.", 500);
       install.batch_started_at = null;
       health.schema_install = { ...install };
       await persistSchemaInstall(record.id, health);
       return {
-        progress: { applied: applied.length, total: MIGRATION_PATHS.length, done: false, status: "failed", last_error: install.last_error }
+        progress: { applied: applied.length, total: MIGRATION_PATHS.length, done: false, status: install.status, last_error: install.last_error }
       };
     }
   }
