@@ -1,0 +1,38 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const root = path.resolve(__dirname, '..');
+const read = file => fs.readFileSync(path.join(root, file), 'utf8');
+
+test('listener global das Mini-Pautas aguarda sessão autenticada antes de consultar cfg', () => {
+  const source = read('js/app.js');
+  const start = source.indexOf('(function _initBloqueioEdicaoMiniPautas()');
+  const end = source.indexOf('// BLOQUEIO DE DESISTIDOS', start);
+  assert.ok(start >= 0 && end > start, 'bloco do listener global encontrado');
+  const block = source.slice(start, end);
+  const sessionCheck = block.indexOf('await client.auth.getSession()');
+  const remoteListener = block.indexOf('unsubscribe = _onSnap(');
+  assert.ok(sessionCheck >= 0 && remoteListener > sessionCheck, 'a sessão tem de ser confirmada antes do listener remoto');
+  assert.match(block, /client\.auth\.onAuthStateChange/);
+  assert.match(block, /if \(!session\) \{[\s\S]*?listenerStarting = false;\s*return;/);
+  assert.match(block, /if \(typeof unsubscribe === 'function'\)[\s\S]*?unsubscribe = null;/);
+});
+
+test('arranque Supabase não faz uma segunda leitura remota de cfg só para testar conectividade', () => {
+  const source = read('js/supabase-init.js');
+  assert.match(source, /rpc\('sge_get_reset_generation'\)/);
+  assert.doesNotMatch(source, /_testarLigacaoSupabase/);
+  assert.doesNotMatch(source, /from\('cfg'\)\.select\('id'\)\.limit\(1\)/);
+});
+
+test('scripts alterados e Service Worker recebem versões novas de cache', () => {
+  const index = read('index.html');
+  const sw = read('sw.js');
+  assert.match(index, /supabase-init\.js\?v=log-ingest-auth-gate-20261224/);
+  assert.match(index, /app\.js\?v=log-ingest-optimizations-20261224/);
+  assert.match(sw, /SW_VERSION\s*=\s*'[^']*log-ingest-20261224'/);
+});
