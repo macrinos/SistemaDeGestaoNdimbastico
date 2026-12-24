@@ -24,6 +24,7 @@ test('painel VIP só é carregado dentro do Controlo de Acessos', () => {
 
 test('o painel usa RPCs e não escreve directamente nas tabelas de controlo', () => {
   const source = read('js/sge-log-controls.js');
+  const sync = read('js/sge-sync.js');
   assert.match(source, /rpc\('sge_get_log_controls'\)/);
   assert.match(source, /rpc\('sge_set_log_control'/);
   assert.match(source, /manual_notes_sync/);
@@ -34,6 +35,10 @@ test('o painel usa RPCs e não escreve directamente nas tabelas de controlo', ()
   assert.match(source, /Number\.isInteger\(hours\)/);
   assert.match(source, /profile\.key === 'teacher'[\s\S]*teacher_roster_read/);
   assert.match(source, /button type="button"/);
+  const sendStart = sync.indexOf('async function _sendLocalRecords');
+  const preflight = sync.indexOf("sge_check_log_operation", sendStart);
+  const batchRead = sync.indexOf("client.from(table).select('id,data').in('id', ids)", sendStart);
+  assert.ok(sendStart >= 0 && preflight > sendStart && batchRead > preflight, 'preflight antes das leituras de reconciliação');
 });
 
 test('a migração mantém regras privadas e defaults permissivos', () => {
@@ -57,6 +62,8 @@ test('as notas e a sincronização incremental têm enforcement no PostgreSQL', 
   assert.match(sql, /CREATE TRIGGER sge_data_sync_write_guard[\s\S]*ON public\.cfg/);
   assert.match(sql, /CREATE TRIGGER sge_data_sync_write_guard[\s\S]*ON public\.historico/);
   assert.match(sql, /CREATE TRIGGER sge_data_sync_write_guard[\s\S]*ON public\.config/);
+  assert.match(sql, /CREATE OR REPLACE FUNCTION public\.sge_check_log_operation/);
+  assert.match(sql, /GRANT EXECUTE ON FUNCTION public\.sge_check_log_operation\(text\) TO authenticated/);
   assert.match(sql, /p_operation NOT IN[\s\S]*manual_notes_sync[\s\S]*minipauta_sync/);
   assert.match(sql, /set_config\('sge\.log_operation', 'manual_notes_sync'/);
   assert.match(sql, /set_config\('sge\.log_operation', 'minipauta_sync'/);
