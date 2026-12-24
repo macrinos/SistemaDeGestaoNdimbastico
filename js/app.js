@@ -866,19 +866,54 @@ window.addEventListener('focus',()=>{
     else loadUsers();
   }
 });
+function _sgeMergeAuthoritativeTeacherRemovals(localRoster,remoteRoster){
+  const local=localRoster&&typeof localRoster==='object'?JSON.parse(JSON.stringify(localRoster)):null;
+  if(!local||!Array.isArray(local.profs))return remoteRoster;
+  const removedTeacherIds=new Set(
+    (Array.isArray(remoteRoster.removedTeacherIds)?remoteRoster.removedTeacherIds:[])
+      .filter(id=>id!==null&&id!==undefined&&String(id).trim()!=='').map(String)
+  );
+  const removedAccountIds=new Set(
+    (Array.isArray(remoteRoster.removedTeacherAccountIds)?remoteRoster.removedTeacherAccountIds:[])
+      .filter(id=>id!==null&&id!==undefined&&String(id).trim()!=='').map(String)
+  );
+  local.removedTeacherIds=[...removedTeacherIds];
+  local.removedTeacherAccountIds=[...removedAccountIds];
+  local.profs=local.profs.filter(p=>p&&!removedTeacherIds.has(String(p.id))&&!removedAccountIds.has(String(p.authUserId||'')));
+  if(Array.isArray(local.forcaTrabalho))local.forcaTrabalho=local.forcaTrabalho.filter(r=>!removedTeacherIds.has(String(r&&r.operacionalProfessorId||'')));
+  if(local.dtm&&typeof local.dtm==='object'&&!Array.isArray(local.dtm)){
+    for(const key of Object.keys(local.dtm))if(removedTeacherIds.has(String(local.dtm[key])))local.dtm[key]=null;
+  }
+  if(Array.isArray(local.planificacaoDocente)){
+    local.planificacaoDocente=local.planificacaoDocente.map(row=>{
+      if(!row||!removedTeacherIds.has(String(row.professorId)))return row;
+      return {...row,professorId:null,professorNome:'Sem professor',nomeExcel:'Sem professor'};
+    });
+  }
+  const orphanSchedules=(Array.isArray(remoteRoster.hs)?remoteRoster.hs:[]).filter(h=>h&&removedTeacherIds.has(String(h.removedTeacherId||'')));
+  if(orphanSchedules.length){
+    if(!Array.isArray(local.hs))local.hs=[];
+    const key=h=>JSON.stringify([h&&h.removedTeacherId||'',h&&h.disc||'',h&&h.ds||[],h&&h.hor||[],h&&h.hrs||[]]);
+    const seen=new Set(local.hs.map(key));
+    orphanSchedules.forEach(h=>{const k=key(h);if(!seen.has(k)){seen.add(k);local.hs.push(h);}});
+  }
+  return local;
+}
 async function _sgeGetTeacherRoster(force) {
-  if (_sgeTeacherRosterCache && Date.now()-_sgeTeacherRosterCacheAt < 30000) return _sgeTeacherRosterCache;
+  if (!force && _sgeTeacherRosterCache && Date.now()-_sgeTeacherRosterCacheAt < 30000) return _sgeTeacherRosterCache;
   // Leitura local primeiro: o módulo Gestão de Professores e o sistema principal
   // partilham a origem e a chave de armazenamento. Não consultar a rede ao abrir UI.
   let localRoster=null;
-  try {
-    const local=JSON.parse(localStorage.getItem('rh_prof_v2_rqmkhnzuovpcgrsbbcdm')||'null');
-    if(local&&Array.isArray(local.profs)&&local.dtm&&typeof local.dtm==='object'&&!Array.isArray(local.dtm))localRoster=local;
-  } catch(_) {}
-  if(localRoster){
-    const rosterRaw=JSON.stringify(localRoster);
-    if(rosterRaw!==_sgeTeacherDashboardStatsSourceRaw)_sgeTeacherDashboardStatsDirty=true;
-    _sgeTeacherRosterCache=localRoster;_sgeTeacherRosterCacheAt=Date.now();return localRoster;
+  if(!force){
+    try {
+      const local=JSON.parse(localStorage.getItem('rh_prof_v2_rqmkhnzuovpcgrsbbcdm')||'null');
+      if(local&&Array.isArray(local.profs)&&local.dtm&&typeof local.dtm==='object'&&!Array.isArray(local.dtm))localRoster=local;
+    } catch(_) {}
+    if(localRoster){
+      const rosterRaw=JSON.stringify(localRoster);
+      if(rosterRaw!==_sgeTeacherDashboardStatsSourceRaw)_sgeTeacherDashboardStatsDirty=true;
+      _sgeTeacherRosterCache=localRoster;_sgeTeacherRosterCacheAt=Date.now();return localRoster;
+    }
   }
   if(!force)return null;
   const client = window._SB && window._SB._client;
@@ -886,16 +921,29 @@ async function _sgeGetTeacherRoster(force) {
   const {data,error} = await client.functions.invoke('manage-users',{body:{action:'get_teacher_roster'}});
   if (error) throw new Error(error.message || 'Não foi possível obter a lista central de professores.');
   if (data && data.error) throw new Error(data.error);
-  const roster = data && data.roster && Array.isArray(data.roster.profs) ? data.roster : null;
-  if (roster) {
-    const rosterRaw = JSON.stringify(roster);
-    if (rosterRaw !== _sgeTeacherDashboardStatsSourceRaw) _sgeTeacherDashboardStatsDirty = true;
-    _sgeTeacherRosterCache=roster; _sgeTeacherRosterCacheAt=Date.now();
-    // Cache local partilhada com o módulo Gestão de Professores e disponível offline.
-    try { localStorage.setItem('rh_prof_v2_rqmkhnzuovpcgrsbbcdm', JSON.stringify(roster)); }
-    catch(error) { console.warn('[SGE] Não foi possível guardar o roster local:', error); }
+  const remoteRoster = data && data.roster && Array.isArray(data.roster.profs) ? data.roster : null;
+  window._sgeTeacherRosterUpdatedAt = data && data.updated_at ? data.updated_at : null;
+  if (remoteRoster) {
+    let effectiveRoster=remoteRoster, pending=false, localDirty=false, localRoster=null;
+    try {
+      pending=localStorage.getItem('rh_prof_v2_pending_rqmkhnzuovpcgrsbbcdm')==='1';
+      localDirty=localStorage.getItem('rh_prof_v2_local_dirty_rqmkhnzuovpcgrsbbcdm')==='1';
+      localRoster=JSON.parse(localStorage.getItem('rh_prof_v2_rqmkhnzuovpcgrsbbcdm')||'null');
+    } catch(_) {}
+    if(pending||localDirty){
+      // Preserva todas as alterações locais pendentes; só aplica tombstones e
+      // horários órfãos que já foram confirmados pelo servidor.
+      effectiveRoster=_sgeMergeAuthoritativeTeacherRemovals(localRoster,remoteRoster);
+    }
+    const rosterRaw=JSON.stringify(effectiveRoster);
+    if(rosterRaw!==_sgeTeacherDashboardStatsSourceRaw)_sgeTeacherDashboardStatsDirty=true;
+    _sgeTeacherRosterCache=effectiveRoster;_sgeTeacherRosterCacheAt=Date.now();
+    try{localStorage.setItem('rh_prof_v2_rqmkhnzuovpcgrsbbcdm',JSON.stringify(effectiveRoster));}
+    catch(error){console.warn('[SGE] Não foi possível guardar o roster local:',error);}
+    if(typeof _sgeApplyLocalTeacherRosterDirectors==='function')_sgeApplyLocalTeacherRosterDirectors();
+    return effectiveRoster;
   }
-  return roster;
+  return null;
 }
 window.sgeCacheTeacherRosterOffline = function() { return _sgeGetTeacherRoster(true); };
 function _sgeActiveTeacherRoster(roster){
@@ -1090,10 +1138,55 @@ function _sgeOpenTeacherDetail(p) {
     box.innerHTML=status.length?'<table class="tbl"><thead><tr><th>Classe / Turma</th><th>Disciplina</th><th>Estado</th><th>Trimestres com notas</th><th>Alunos com notas</th></tr></thead><tbody>'+status.map(x=>'<tr><td>'+escHTML(x.classeLabel+' · '+x.turma)+'</td><td>'+escHTML(x.disciplina)+'</td><td>'+(x.lancamentoIdentificado?'<span style="color:#16a34a;font-weight:700">✓ Lançamento identificado</span>':'<span style="color:#d97706">Sem lançamento</span>')+'</td><td>'+(x.trimestres.length?x.trimestres.map(q=>q+'º trimestre ('+x.contagemTrimestres[q]+'/'+x.total+')').join(' · '):'—')+'</td><td>'+x.comNotas+'/'+x.total+'</td></tr>').join('')+'</tbody></table>':'Não foi possível identificar as turmas deste professor.';
   }).catch(e=>{const box=mo.querySelector('#teacher-launch-status');if(box)box.textContent='Não foi possível verificar as mini-pautas: '+e.message;});
 }
-async function loadDefProfDiscs() {
+async function _sgeReconcileDeletedTeacherReferences(teacherId){
+  if(!currentUser||currentUser.isVip!==true)throw new Error('Apenas o Administrador VIP pode regularizar referências de professores eliminados.');
+  const pending=localStorage.getItem('rh_prof_v2_pending_rqmkhnzuovpcgrsbbcdm')==='1';
+  const localDirty=localStorage.getItem('rh_prof_v2_local_dirty_rqmkhnzuovpcgrsbbcdm')==='1';
+  if(pending||localDirty)throw new Error('Existem alterações locais por sincronizar. Sincronize-as antes de regularizar referências antigas.');
+  const roster=await _sgeGetTeacherRoster(true);
+  const expectedUpdatedAt=window._sgeTeacherRosterUpdatedAt;
+  if(!roster||!expectedUpdatedAt)throw new Error('Não foi possível validar a versão central do roster.');
+  const generation=Number(window._SGE_RESET_GENERATION);
+  if(!Number.isSafeInteger(generation)||generation<0)throw new Error('Geração de segurança indisponível. Recarregue a aplicação.');
+  const client=window._SB&&window._SB._client;
+  if(!client||!client.functions)throw new Error('Cliente Supabase indisponível.');
+  const headers={...(client.functions.headers||{}),'x-client-info':'sge-main/1 sge-generation='+generation,'x-sge-generation':String(generation)};
+  const result=await client.functions.invoke('manage-users',{body:{action:'reconcile_deleted_teacher',teacherId:String(teacherId),expectedUpdatedAt},headers});
+  if(result.error)throw new Error(result.error.message||'Não foi possível regularizar a referência.');
+  if(result.data&&result.data.error)throw new Error(result.data.error);
+  const updated=result.data&&result.data.roster;
+  if(!updated||!Array.isArray(updated.profs))throw new Error('O servidor não devolveu um roster válido.');
+  window._sgeTeacherRosterUpdatedAt=result.data.updated_at||null;
+  _sgeTeacherRosterCache=updated;_sgeTeacherRosterCacheAt=Date.now();
+  localStorage.setItem('rh_prof_v2_rqmkhnzuovpcgrsbbcdm',JSON.stringify(updated));
+  _sgeApplyLocalTeacherRosterDirectors();
+  toast('Referências antigas regularizadas. Os horários foram preservados como «Sem professor».','success');
+  await loadDefProfDiscs(false);
+  return result.data;
+}
+async function loadDefProfDiscs(forceServer=false) {
   const el=document.getElementById('def-profs-list');if(!el)return;
   const users=await dbAll('users');
-  let roster=null;try{roster=await _sgeGetTeacherRoster(false);}catch(e){console.warn('[SGE] Lista central de professores:',e.message);}
+  const refreshButton=document.getElementById('btn-refresh-profs-discs');
+  if(refreshButton&&currentUser&&currentUser.isVip===true&&!document.getElementById('btn-reconcile-deleted-teacher')){
+    const repairButton=document.createElement('button');
+    repairButton.id='btn-reconcile-deleted-teacher';repairButton.type='button';repairButton.className='btn btn-s btn-sm';
+    repairButton.textContent='🧹 Regularizar referência eliminada';
+    repairButton.style.marginLeft='6px';
+    refreshButton.insertAdjacentElement('afterend',repairButton);
+    repairButton.addEventListener('click',async()=>{
+      const id=window.prompt('Indique o identificador operacional exacto do professor já eliminado (ex.: 59):');
+      if(id===null)return;
+      const teacherId=String(id).trim();
+      if(!teacherId){toast('Indique um identificador operacional.','error');return;}
+      if(!window.confirm('Regularizar o identificador '+teacherId+'? O registo de planificação ficará como «Sem professor» e os dados do horário serão preservados.'))return;
+      repairButton.disabled=true;const label=repairButton.textContent;repairButton.textContent='⏳ A regularizar…';
+      try{await _sgeReconcileDeletedTeacherReferences(teacherId);}
+      catch(error){toast('Não foi possível regularizar: '+error.message,'error');}
+      finally{repairButton.disabled=false;repairButton.textContent=label;}
+    });
+  }
+  let roster=null;try{roster=await _sgeGetTeacherRoster(!!forceServer);}catch(e){console.warn('[SGE] Lista central de professores:',e.message);}
   if(!roster){
     el.innerHTML='<div class="empty">A lista central de professores não está disponível. Actualize a lista na Gestão de Professores.</div>';
     return;
@@ -1112,7 +1205,12 @@ async function loadDefProfDiscs() {
   const turmas=[...new Set(profs.flatMap(p=>(p._assignments||[]).map(x=>x.turma)))].sort(cmp);
   let controls=document.getElementById('discprof-controls');
   if(!controls){controls=document.createElement('div');controls.id='discprof-controls';controls.style.cssText='display:flex;gap:6px;flex-wrap:wrap;margin:8px 0';el.parentNode.insertBefore(controls,el);}
+  const previousFilter=document.getElementById('discprof-filter');
+  const previousFilterFocused=!!previousFilter&&document.activeElement===previousFilter;
+  const previousFilterSelection=previousFilterFocused?{start:previousFilter.selectionStart,end:previousFilter.selectionEnd}:null;
   controls.innerHTML='<input class="fc" id="discprof-filter" placeholder="Pesquisar professor..." style="max-width:190px;padding:6px;font-size:11px">'+select('sort','Ordenar: A–Z',[{v:'alpha',t:'Alfabética'},{v:'class',t:'Classe'},{v:'turma',t:'Turma'},{v:'gender',t:'Género'}])+select('class','Todas as classes',classes.map(x=>({v:x,t:CLASSES_MAP[x]||x})))+select('classroom','Todas as turmas',turmas.map(x=>({v:x,t:x})))+select('gender','Todos os géneros',[{v:'M',t:'Masculino'},{v:'F',t:'Feminino'}])+select('launch','Todos os estados de lançamento',[{v:'lancou',t:'Já lançaram'},{v:'nao-lancou',t:'Ainda não lançaram'}]);
+  const newFilter=controls.querySelector('#discprof-filter');
+  if(previousFilter&&newFilter&&previousFilter!==newFilter)newFilter.replaceWith(previousFilter);
   const filterState=window._sgeDiscProfFilters=window._sgeDiscProfFilters||{};
   const renderVisible=async()=>{
     const visible=_sgeTeacherFilterAndSort(profs,'discprof');
@@ -1133,6 +1231,10 @@ async function loadDefProfDiscs() {
     if(k==='filter')c.oninput=update;
     else c.onchange=update;
   });
+  if(previousFilterFocused){
+    const filter=document.getElementById('discprof-filter');
+    if(filter){filter.focus();if(previousFilterSelection&&typeof filter.setSelectionRange==='function')filter.setSelectionRange(previousFilterSelection.start,previousFilterSelection.end);}
+  }
   await renderVisible();
 }
 
@@ -13852,7 +13954,15 @@ function bindEvents(){
   // Logout
   // Botão actualizar professores nas definições (VIP)
   const btnRefreshProfs = document.getElementById('btn-refresh-profs-discs');
-  if (btnRefreshProfs) btnRefreshProfs.addEventListener('click', loadDefProfDiscs);
+  if (btnRefreshProfs) btnRefreshProfs.addEventListener('click', () => {
+    btnRefreshProfs.disabled = true;
+    const label = btnRefreshProfs.textContent;
+    btnRefreshProfs.textContent = '⏳ A actualizar…';
+    loadDefProfDiscs(true).catch(error => toast('Não foi possível actualizar a lista central: ' + error.message, 'error')).finally(() => {
+      btnRefreshProfs.disabled = false;
+      btnRefreshProfs.textContent = label;
+    });
+  });
   const btnExportLancamentosProfs = document.getElementById('btn-exportar-lancamentos-profs');
   if (btnExportLancamentosProfs) btnExportLancamentosProfs.addEventListener('click', exportarEstadoLancamentosProfessores);
   const btnSalvarDiscsClasse = document.getElementById('btn-salvar-discs-classe');

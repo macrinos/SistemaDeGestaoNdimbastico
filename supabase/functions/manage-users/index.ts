@@ -8,7 +8,31 @@ const labels:Record<string,string>={admin:"Administrador",director:"Director",su
 const url=Deno.env.get("SUPABASE_URL")!, anon=Deno.env.get("SUPABASE_ANON_KEY")!, service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const dbRead=createClient(url,service,{auth:{persistSession:false,autoRefreshToken:false}});
 const str=(v:unknown,n=160)=>String(v??"").trim().slice(0,n);
-function sameTimestamp(a:unknown,b:unknown){const left=Date.parse(String(a??"")),right=Date.parse(String(b??""));return Number.isFinite(left)&&Number.isFinite(right)&&left===right;}
+function sameTimestamp(a:unknown,b:unknown){return typeof a==="string"&&typeof b==="string"&&a===b;}
+function nextTeacherRosterUpdatedAt(previous:unknown){
+ const previousMs=Date.parse(String(previous??"")),now=Date.now();
+ return new Date(Number.isFinite(previousMs)?Math.max(now,previousMs+1):now).toISOString();
+}
+async function saveTeacherRosterVersioned(db:any,roster:any,expectedUpdatedAt:unknown){
+ const updatedAt=nextTeacherRosterUpdatedAt(expectedUpdatedAt);
+ if(expectedUpdatedAt!==null&&expectedUpdatedAt!==undefined&&String(expectedUpdatedAt)!==""){
+  const {data:saved,error}=await db.from("teachers").update({data:roster,updated_at:updatedAt})
+   .eq("id","main").eq("updated_at",String(expectedUpdatedAt)).select("data,updated_at").maybeSingle();
+  if(error)throw error;
+  return saved?{saved,updatedAt:saved.updated_at,conflict:false}:{saved:null,updatedAt:null,conflict:true};
+ }
+ const {data:saved,error}=await db.from("teachers").insert({id:"main",data:roster,updated_at:updatedAt})
+  .select("data,updated_at").maybeSingle();
+ if(error?.code==="23505")return {saved:null,updatedAt:null,conflict:true};
+ if(error)throw error;
+ return saved?{saved,updatedAt:saved.updated_at,conflict:false}:{saved:null,updatedAt:null,conflict:true};
+}
+async function deleteTeacherRosterVersioned(db:any,expectedUpdatedAt:unknown){
+ const {data:deleted,error}=await db.from("teachers").delete().eq("id","main")
+  .eq("updated_at",String(expectedUpdatedAt)).select("id").maybeSingle();
+ if(error)throw error;
+ return {deleted:!!deleted,conflict:!deleted};
+}
 const arr=(v:unknown)=>Array.isArray(v)?[...new Set(v.map(x=>str(x,100)).filter(Boolean))].slice(0,100):[];
 // A conta VIP é uma identidade fixa do sistema; nunca depende de ser o perfil
 // mais antigo, pois datas de criação podem mudar durante recuperações/migrações.
@@ -22,7 +46,7 @@ function isActiveVipProfile(profile:any, callerId:string, callerEmail:unknown){
 }
 function assertAdminActionAccess(profile:any,isVip:boolean,action:string){
  if(!profile||profile.role!=="admin"||profile.status!=="active")throw new Error("Apenas um Administrador activo pode executar esta operação.");
- const vipOnlyActions=new Set(["list","invite","create_user","reconcile_generated_accounts","update","delete","delete_teacher","clear_teacher_schedules","restore_first_access","generate_teacher_accounts"]);
+ const vipOnlyActions=new Set(["list","invite","create_user","reconcile_generated_accounts","update","delete","delete_teacher","clear_teacher_schedules","reconcile_deleted_teacher","restore_first_access","generate_teacher_accounts"]);
  if(vipOnlyActions.has(action)&&!isVip)throw new Error("Apenas o Administrador VIP pode aceder à Gestão de Utilizadores e às operações administrativas.");
  return true;
 }
@@ -105,6 +129,22 @@ async function restoreAccountSnapshots(db:any,snapshots:any[],id:string){
    ?await db.from(item.table).upsert(item.row,{onConflict:item.key})
    :await db.from(item.table).delete().eq(item.key,id);
   if(result.error)failures.push(item.table+": "+result.error.message);
+ }
+ return failures;
+}
+async function rollbackGeneratedAccountChanges(db:any,changes:any[],authAdmin:any){
+ const failures:string[]=[];
+ for(const change of [...changes].reverse()){
+  try{
+   const restored=await restoreAccountSnapshots(db,change.snapshots,change.id);
+   failures.push(...restored.map((failure:string)=>change.id+": "+failure));
+  }catch(error){failures.push(change.id+": reposição: "+(error instanceof Error?error.message:String(error)));}
+  if(change.createdAuth){
+   try{
+    const {error}=await authAdmin.deleteUser(change.id);
+    if(error)failures.push("Auth "+change.id+": "+error.message);
+   }catch(error){failures.push("Auth "+change.id+": "+(error instanceof Error?error.message:String(error)));}
+  }
  }
  return failures;
 }
@@ -323,6 +363,36 @@ Deno.serve(async(req:Request)=>{
    const {data:row,error}=await db.from("teachers").select("data,updated_at").eq("id","main").maybeSingle();if(error)throw error;
    return response(200,{roster:row?.data||null,updated_at:row?.updated_at||null});
   }
+  if(action==="reconcile_deleted_teacher"){
+   if(!isVip)return response(403,{error:"Apenas o Administrador VIP pode regularizar referências de professores eliminados."});
+   const teacherId=str(b.teacherId,100),expectedUpdatedAt=str(b.expectedUpdatedAt,80);
+   if(!teacherId||!expectedUpdatedAt)return response(400,{error:"Identificador do professor ou versão do roster em falta."});
+   const {data:old,error:oldError}=await db.from("teachers").select("data,updated_at").eq("id","main").maybeSingle();if(oldError)throw oldError;
+   if(!old?.data||!Array.isArray(old.data.profs))throw new Error("A lista central de professores não está disponível.");
+   if(!sameTimestamp(old.updated_at,expectedUpdatedAt))return response(409,{error:"A lista central foi alterada noutro dispositivo. Actualize a lista antes de regularizar a referência."});
+   if(old.data.profs.some((t:any)=>t&&String(t.id)===teacherId))return response(409,{error:"O identificador ainda pertence a um professor activo. Nada foi alterado."});
+   const {data:linked,error:linkedError}=await db.from("profiles").select("id,role,teacher_id").eq("teacher_id",teacherId).maybeSingle();
+   if(linkedError)throw linkedError;
+   if(linked)return response(409,{error:"Ainda existe uma conta/perfil associado a este identificador. Nada foi alterado."});
+   const next=JSON.parse(JSON.stringify(old.data));
+   let planificationReferences=0;
+   if(Array.isArray(next.planificacaoDocente)){
+    next.planificacaoDocente=next.planificacaoDocente.map((item:any)=>{
+     if(!item||String(item.professorId)!==teacherId)return item;
+     planificationReferences++;
+     return {...item,professorId:null,professorNome:"Sem professor",nomeExcel:"Sem professor"};
+    });
+   }
+   // Nunca criar um tombstone sem prova de que o ID existe numa referência histórica.
+   if(planificationReferences===0)return response(404,{error:"Não foi encontrada qualquer referência histórica deste professor. Nada foi alterado."});
+   const removed=Array.isArray(next.removedTeacherIds)?next.removedTeacherIds:[];
+   next.removedTeacherIds=[...new Set([...removed.map((id:any)=>str(id,100)).filter(Boolean),teacherId])];
+   if(Array.isArray(next.forcaTrabalho))next.forcaTrabalho=next.forcaTrabalho.filter((r:any)=>!r||String(r.operacionalProfessorId||"")!==teacherId);
+   if(next.dtm&&typeof next.dtm==="object"&&!Array.isArray(next.dtm))for(const key of Object.keys(next.dtm))if(String(next.dtm[key])===teacherId)next.dtm[key]=null;
+   const rosterWrite=await saveTeacherRosterVersioned(db,next,old.updated_at);
+   if(rosterWrite.conflict)return response(409,{error:"A lista central foi alterada durante a regularização. Actualize a lista e tente novamente. Nada foi alterado."});
+   return response(200,{roster:next,updated_at:rosterWrite.updatedAt,reconciledTeacherId:teacherId,planificationReferences});
+  }
   if(action==="delete_teacher"){
    if(!isVip)return response(403,{error:"Apenas o Administrador VIP pode eliminar professores."});
    const teacherId=str(b.teacherId,100),expectedUpdatedAt=str(b.expectedUpdatedAt,80);
@@ -374,8 +444,12 @@ Deno.serve(async(req:Request)=>{
    next.profs=next.profs.filter((t:any)=>!t||String(t.id)!==teacherId);
    next.forcaTrabalho=(Array.isArray(next.forcaTrabalho)?next.forcaTrabalho:[]).filter((r:any)=>!r||String(r.operacionalProfessorId||"")!==teacherId);
    if(next.dtm&&typeof next.dtm==="object")for(const key of Object.keys(next.dtm))if(String(next.dtm[key])===teacherId)next.dtm[key]=null;
-   const updatedAt=new Date().toISOString();
-   const {error:rosterError}=await db.from("teachers").upsert({id:"main",data:next,updated_at:updatedAt},{onConflict:"id"});if(rosterError)throw rosterError;
+   if(Array.isArray(next.planificacaoDocente))next.planificacaoDocente=next.planificacaoDocente.map((item:any)=>
+    item&&String(item.professorId)===teacherId?{...item,professorId:null,professorNome:"Sem professor",nomeExcel:"Sem professor"}:item
+   );
+   const rosterWrite=await saveTeacherRosterVersioned(db,next,old.updated_at);
+   if(rosterWrite.conflict)return response(409,{error:"A lista central foi alterada durante a eliminação. Actualize a lista e tente novamente."});
+   const updatedAt=rosterWrite.updatedAt;
    if(authUserId){
     try{
      for(const item of [snapshots[1],snapshots[0],snapshots[2]]){
@@ -384,8 +458,8 @@ Deno.serve(async(req:Request)=>{
      }
     }catch(error){
      const rollback=await restoreAccountSnapshots(db,snapshots,authUserId);
-     const rosterRollback=await db.from("teachers").upsert({id:"main",data:old.data,updated_at:old.updated_at},{onConflict:"id"});
-     if(rollback.length||rosterRollback.error)throw new Error("A eliminação falhou e a reposição ficou incompleta: "+[...rollback,rosterRollback.error?.message||""].filter(Boolean).join("; "));
+     const rosterRollback=await saveTeacherRosterVersioned(db,old.data,updatedAt);
+     if(rollback.length||rosterRollback.conflict)throw new Error("A reposição da conta foi tentada, mas o roster já foi alterado por outro pedido e não será sobrescrito: "+rollback.join("; "));
      throw error;
     }
     const {error:deleteError}=await db.auth.admin.deleteUser(authUserId);
@@ -393,14 +467,14 @@ Deno.serve(async(req:Request)=>{
      const {data:verifyData,error:verifyError}=await db.auth.admin.getUserById(authUserId);
      if(verifyData?.user){
       const rollback=await restoreAccountSnapshots(db,snapshots,authUserId);
-      const rosterRollback=await db.from("teachers").upsert({id:"main",data:old.data,updated_at:old.updated_at},{onConflict:"id"});
-      if(rollback.length||rosterRollback.error)throw new Error("A eliminação Auth falhou e a reposição ficou incompleta: "+[...rollback,rosterRollback.error?.message||""].filter(Boolean).join("; "));
+      const rosterRollback=await saveTeacherRosterVersioned(db,old.data,updatedAt);
+      if(rollback.length||rosterRollback.conflict)throw new Error("A reposição da conta foi tentada, mas o roster já foi alterado por outro pedido e não será sobrescrito: "+rollback.join("; "));
       throw deleteError;
      }
      if(verifyError&&(verifyError.status!==404&&verifyError.code!=="user_not_found")){
       const rollback=await restoreAccountSnapshots(db,snapshots,authUserId);
-      const rosterRollback=await db.from("teachers").upsert({id:"main",data:old.data,updated_at:old.updated_at},{onConflict:"id"});
-      if(rollback.length||rosterRollback.error)throw new Error("Resultado Auth indeterminado e reposição incompleta: "+[...rollback,rosterRollback.error?.message||""].filter(Boolean).join("; "));
+      const rosterRollback=await saveTeacherRosterVersioned(db,old.data,updatedAt);
+      if(rollback.length||rosterRollback.conflict)throw new Error("A reposição da conta foi tentada, mas o roster já foi alterado por outro pedido e não será sobrescrito: "+rollback.join("; "));
       throw new Error("Não foi possível confirmar a eliminação da conta Auth. O roster e os perfis foram repostos; confirme a conta antes de repetir.");
      }
     }
@@ -424,8 +498,9 @@ Deno.serve(async(req:Request)=>{
    }
    const orphanCount=Array.isArray(next.hs)?next.hs.length:0;
    next.hs=[];
-   const updatedAt=new Date().toISOString();
-   const {error:saveError}=await db.from("teachers").upsert({id:"main",data:next,updated_at:updatedAt},{onConflict:"id"});if(saveError)throw saveError;
+   const rosterWrite=await saveTeacherRosterVersioned(db,next,old.updated_at);
+   if(rosterWrite.conflict)return response(409,{error:"A lista central foi alterada durante a limpeza. Actualize a lista e tente novamente."});
+   const updatedAt=rosterWrite.updatedAt;
    return response(200,{roster:next,updated_at:updatedAt,teachersCleared:cleared,orphanSchedulesCleared:orphanCount});
   }
   if(action==="save_teacher_roster"){
@@ -439,7 +514,10 @@ Deno.serve(async(req:Request)=>{
     ids.add(String(t.id));
    }
    const {data:old,error:oldError}=await db.from("teachers").select("data,updated_at").eq("id","main").maybeSingle();if(oldError)throw oldError;
-   if(old?.data?.profs?.length&&!roster.profs.length&&!b.confirm_empty)return response(409,{error:"A lista recebida está vazia e a lista central contém professores. Confirme explicitamente a sincronização vazia para evitar apagar toda a equipa."});
+   const expectedUpdatedAt=str(b.expectedUpdatedAt,80);
+    if(old&&(!expectedUpdatedAt||!sameTimestamp(old.updated_at,expectedUpdatedAt)))return response(409,{error:"A lista central foi alterada desde a última validação deste dispositivo. Actualize a lista antes de sincronizar; nada foi substituído."});
+    if(!old&&expectedUpdatedAt)return response(409,{error:"A lista central deixou de existir desde a última validação deste dispositivo. Actualize a lista antes de sincronizar."});
+    if(old?.data?.profs?.length&&!roster.profs.length&&!b.confirm_empty)return response(409,{error:"A lista recebida está vazia e a lista central contém professores. Confirme explicitamente a sincronização vazia para evitar apagar toda a equipa."});
    // Os tombstones são exclusivamente geridos pelo servidor; nunca confiar nos enviados pelo browser.
    const removedAccountIds=new Set((Array.isArray(old?.data?.removedTeacherAccountIds)?old.data.removedTeacherAccountIds:[]).map((id:any)=>str(id,80)).filter(Boolean));
    const removedTeacherIds=new Set((Array.isArray(old?.data?.removedTeacherIds)?old.data.removedTeacherIds:[]).map((id:any)=>str(id,100)).filter(Boolean));
@@ -449,6 +527,9 @@ Deno.serve(async(req:Request)=>{
     roster.profs=roster.profs.filter((t:any)=>!removedTeacherIds.has(String(t.id))&&!removedAccountIds.has(String(t.authUserId||"")));
     if(Array.isArray(roster.forcaTrabalho))roster.forcaTrabalho=roster.forcaTrabalho.filter((r:any)=>!removedTeacherIds.has(String(r.operacionalProfessorId||"")));
     if(roster.dtm&&typeof roster.dtm==="object"&&!Array.isArray(roster.dtm))for(const key of Object.keys(roster.dtm))if(removedTeacherIds.has(String(roster.dtm[key])))roster.dtm[key]=null;
+    if(Array.isArray(roster.planificacaoDocente))roster.planificacaoDocente=roster.planificacaoDocente.map((item:any)=>
+     item&&removedTeacherIds.has(String(item.professorId))?{...item,professorId:null,professorNome:"Sem professor",nomeExcel:"Sem professor"}:item
+    );
     const preserved=(Array.isArray(old?.data?.hs)?old.data.hs:[]).filter((h:any)=>h&&removedTeacherIds.has(String(h.removedTeacherId||"")));
     if(preserved.length){
      const incoming=Array.isArray(roster.hs)?roster.hs:[];
@@ -461,16 +542,15 @@ Deno.serve(async(req:Request)=>{
    const incomingRows=roster.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor"));
    assertRosterAccountEmailsStable(previousRows,incomingRows);
    if(!isVip)assertNonVipRosterIntegrity(previousRows,incomingRows);
-   const updatedAt=new Date().toISOString();
-   const {error:saveError}=await db.from("teachers").upsert({id:"main",data:roster,updated_at:updatedAt},{onConflict:"id"});if(saveError)throw saveError;
+   const rosterWrite=await saveTeacherRosterVersioned(db,roster,old?.updated_at??null);
+   if(rosterWrite.conflict)return response(409,{error:"A lista central foi alterada durante a sincronização. Actualize o roster antes de voltar a sincronizar."});
+   const updatedAt=rosterWrite.updatedAt;
    try{
     const result=await syncTeacherRoster(db,roster,false);
     return response(result.failed.length?207:200,{saved:true,updated_at:updatedAt,teachers:roster.profs.length,...result});
    }catch(syncError){
-    const rollback=old
-     ?await db.from("teachers").upsert({id:"main",data:old.data,updated_at:old.updated_at},{onConflict:"id"})
-     :await db.from("teachers").delete().eq("id","main");
-    if(rollback.error)throw new Error("A sincronização falhou e não foi possível repor o roster anterior: "+rollback.error.message);
+    const rollback=old?await saveTeacherRosterVersioned(db,old.data,updatedAt):await deleteTeacherRosterVersioned(db,updatedAt);
+    if(rollback.conflict)throw new Error("A sincronização falhou e o roster foi entretanto alterado por outro pedido. A versão mais recente foi preservada; não foi reposta uma versão antiga.");
     throw syncError;
    }
   }
@@ -481,7 +561,7 @@ Deno.serve(async(req:Request)=>{
    return response(result.failed.length?207:200,result);
   }
   if(action==="reconcile_generated_accounts"){
-   const {data:rosterRow,error:rosterError}=await db.from("teachers").select("data").eq("id","main").maybeSingle();if(rosterError)throw rosterError;
+   const {data:rosterRow,error:rosterError}=await db.from("teachers").select("data,updated_at").eq("id","main").maybeSingle();if(rosterError)throw rosterError;
    const roster=rosterRow?.data;if(!roster||!Array.isArray(roster.profs))throw new Error("A lista da Força de Trabalho não está disponível.");
    const teacherRows=roster.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor"));
    const staffRows=Array.isArray(roster.forcaTrabalho)?roster.forcaTrabalho:[];
@@ -490,6 +570,7 @@ Deno.serve(async(req:Request)=>{
    const authUsers=await listAllAuthUsers(db.auth.admin,1000);
    let reconciledTeachers=0,reconciledStaff=0,skipped=0;
    const failed:any[]=[];
+   const accountChanges:any[]=[];
    for(const authUser of authUsers){
     const meta=authUser.user_metadata||{};
     if(String(meta.sge_password_setup_required)!=="true")continue;
@@ -502,34 +583,48 @@ Deno.serve(async(req:Request)=>{
       if(matches.length!==1)throw new Error("Não existe correspondência única na lista de professores para o identificador "+String(meta.sge_teacher_id)+".");
       const teacher=matches[0],expected=str(teacher.email||teacherIdentity(str(teacher.nome,160)).email,254).toLowerCase();
       if(normalizedPersonName(teacher.nome)!==normalizedPersonName(name)||email!==expected)throw new Error("Nome ou e-mail não corresponde inequivocamente ao registo do professor.");
-      await upsertTeacherProfile(db,teacher,String(authUser.id),email,false);
-      teacher.authUserId=String(authUser.id);teacher.email=email;reconciledTeachers++;
+      const accountId=String(authUser.id),snapshots=await readAccountSnapshots(db,accountId);
+      await upsertTeacherProfile(db,teacher,accountId,email,false);
+      accountChanges.push({id:accountId,snapshots,createdAuth:false});
+      teacher.authUserId=accountId;teacher.email=email;reconciledTeachers++;
      }else if(meta.sge_staff_group){
       const matches=staffRows.filter((t:any)=>String(t.grupo||"")===String(meta.sge_staff_group)&&String(t.categoria||"")===String(meta.sge_staff_category||"")&&normalizedPersonName(t.nome)===normalizedPersonName(name));
       if(matches.length!==1)throw new Error("Não existe correspondência única na lista da Direcção/pessoal administrativo.");
       const staff=matches[0],expected=str(staff.email||teacherIdentity(str(staff.nome,160)).email,254).toLowerCase();
       if(email!==expected)throw new Error("O e-mail Auth não corresponde ao registo do funcionário.");
       const role=staff.grupo==="Direcção do Colégio"?"director":"admin";
-      await upsertStaffProfile(db,staff,String(authUser.id),email,role,false);
-      staff.authUserId=String(authUser.id);staff.email=email;reconciledStaff++;
+      const accountId=String(authUser.id),snapshots=await readAccountSnapshots(db,accountId);
+      await upsertStaffProfile(db,staff,accountId,email,role,false);
+      accountChanges.push({id:accountId,snapshots,createdAuth:false});
+      staff.authUserId=accountId;staff.email=email;reconciledStaff++;
      }else{skipped++;}
     }catch(error){failed.push({name:name||email,email,reason:error instanceof Error?error.message:"Falha na reconciliação."});}
    }
    if(reconciledTeachers||reconciledStaff){
-    const {error:saveError}=await db.from("teachers").upsert({id:"main",data:roster,updated_at:new Date().toISOString()},{onConflict:"id"});
-    if(saveError)throw new Error("Os perfis foram reconciliados, mas não foi possível guardar os vínculos na lista: "+saveError.message);
+    let rosterWrite:any;
+    try{rosterWrite=await saveTeacherRosterVersioned(db,roster,rosterRow.updated_at);}
+    catch(error){
+     const rollbackFailures=await rollbackGeneratedAccountChanges(db,accountChanges,db.auth.admin);
+     if(rollbackFailures.length)return response(500,{error:"A gravação do roster falhou e a reposição dos perfis ficou incompleta.",rollbackFailures});
+     return response(500,{error:error instanceof Error?error.message:"Falha ao guardar o roster. Os perfis foram repostos."});
+    }
+    if(rosterWrite.conflict){
+     const rollbackFailures=await rollbackGeneratedAccountChanges(db,accountChanges,db.auth.admin);
+     if(rollbackFailures.length)return response(500,{error:"O roster mudou durante a operação e a reposição dos perfis ficou incompleta.",rollbackFailures});
+     return response(409,{error:"O roster foi alterado durante a reconciliação. Os perfis foram repostos; actualize a lista e volte a sincronizar."});
+    }
    }
    return response(failed.length?207:200,{reconciledTeachers,reconciledStaff,reconciled:reconciledTeachers+reconciledStaff,skipped,failed,firstAccessRequired:true,passwordsChanged:false});
   }
   if(action==="generate_teacher_accounts"){
-   const {data:row,error:re}=await db.from("teachers").select("data").eq("id","main").maybeSingle();if(re)throw re;
+   const {data:row,error:re}=await db.from("teachers").select("data,updated_at").eq("id","main").maybeSingle();if(re)throw re;
    if(!row?.data||!Array.isArray(row.data.profs))return response(400,{error:"A lista da Força de Trabalho ainda não foi sincronizada. Abra primeiro «Gerir Professores»."});
    const roster=row.data,teachers=roster.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor"));
    const force=Array.isArray(roster.forcaTrabalho)?roster.forcaTrabalho:[],direction=force.filter((t:any)=>t&&t.grupo==="Direcção do Colégio"),administrative=force.filter((t:any)=>t&&t.grupo==="Pessoal administrativo"),staff=[...direction,...administrative];
    if(teachers.length!==72||direction.length!==3||administrative.length!==9)return response(400,{error:"Mapa incompleto ou inconsistente. Esperados: 72 professores frente ao aluno, 3 membros da Direcção e 9 funcionários administrativos. Não foram criadas contas."});
    const allAuthUsers=await listAllAuthUsers(db.auth.admin,1000);
    const authByEmail=new Map(allAuthUsers.map((u:any)=>[String(u.email||"").toLowerCase(),u]));
-   const credentials:any[]=[],skipped:any[]=[],conflicts:any[]=[];
+   const credentials:any[]=[],skipped:any[]=[],conflicts:any[]=[],accountChanges:any[]=[];
    for(const t of teachers){
     const name=str(t.nome,160),teacherId=String(t.id);
     try{
@@ -539,11 +634,18 @@ Deno.serve(async(req:Request)=>{
       const {data:profile,error:pe}=await db.from("profiles").select("id,role,teacher_id,email,full_name").eq("id",authUser.id).maybeSingle();if(pe)throw pe;
       const profileMatches=!!profile&&profile.id===authUser.id&&profile.role==="teacher"&&String(profile.teacher_id||"")===teacherId&&normalizedPersonName(profile.full_name)===normalizedPersonName(name)&&String(profile.email||"").trim().toLowerCase()===email&&String(authUser.email||"").trim().toLowerCase()===email;
       if(!profileMatches){conflicts.push({name,email,reason:"A conta existente não tem perfil, nome, e-mail ou vínculo de professor inequivocamente correspondente. Não foi reutilizada nem alterada."});continue;}
-      authUserId=authUser.id;await upsertTeacherProfile(db,t,authUserId,email,true);t.authUserId=authUserId;t.email=email;skipped.push({name,email,role:"teacher",reason:"A conta já existia; a palavra-passe não foi alterada."});continue;
+      authUserId=authUser.id;
+      const snapshots=await readAccountSnapshots(db,authUserId);
+      await upsertTeacherProfile(db,t,authUserId,email,true);
+      accountChanges.push({id:authUserId,snapshots,createdAuth:false});
+      t.authUserId=authUserId;t.email=email;skipped.push({name,email,role:"teacher",reason:"A conta já existia; a palavra-passe não foi alterada."});continue;
      }
      const {data:created,error:ce}=await db.auth.admin.createUser({email,password:identity.password,email_confirm:true,user_metadata:{full_name:name,sge_teacher_id:teacherId,sge_password_setup_required:true}});
      if(ce||!created.user)throw ce||new Error("O Supabase Auth não devolveu o utilizador criado.");authUserId=created.user.id;
-     try{await upsertTeacherProfile(db,t,authUserId,email);}catch(e){const cleanup=await db.auth.admin.deleteUser(authUserId);if(cleanup.error)throw new Error("Falha ao criar o perfil e não foi possível reverter a conta Auth criada: "+cleanup.error.message);throw e;}
+     let snapshots:any[]=[];
+     try{snapshots=await readAccountSnapshots(db,authUserId);await upsertTeacherProfile(db,t,authUserId,email);}
+     catch(e){const cleanup=await db.auth.admin.deleteUser(authUserId);if(cleanup.error)throw new Error("Falha ao criar o perfil e não foi possível reverter a conta Auth criada: "+cleanup.error.message);throw e;}
+     accountChanges.push({id:authUserId,snapshots,createdAuth:true});
      t.authUserId=authUserId;t.email=email;t.accountCreatedAt=new Date().toISOString();credentials.push({name,email,password:identity.password,teacherId,role:"teacher",cargo:"Professor"});authByEmail.set(email,created.user);
     }catch(e){conflicts.push({name,error:e instanceof Error?e.message:"Falha ao criar conta"});}
    }
@@ -556,16 +658,33 @@ Deno.serve(async(req:Request)=>{
       const {data:profile,error:pe}=await db.from("profiles").select("id,role,teacher_id,full_name,email").eq("id",authUser.id).maybeSingle();if(pe)throw pe;
       const profileMatches=!!profile&&profile.id===authUser.id&&profile.role===role&&profile.teacher_id==null&&normalizedPersonName(profile.full_name)===normalizedPersonName(name)&&String(profile.email||"").trim().toLowerCase()===email&&String(authUser.email||"").trim().toLowerCase()===email;
       if(!profileMatches){conflicts.push({name,email,reason:"A conta existente não tem perfil, nome, e-mail ou vínculo de funcionário inequivocamente correspondente. Não foi reutilizada nem alterada."});continue;}
-      authUserId=authUser.id;await upsertStaffProfile(db,t,authUserId,email,role,true);t.authUserId=authUserId;t.email=email;skipped.push({name,email,role,cargo,reason:"A conta já existia; a palavra-passe não foi alterada."});continue;
+      authUserId=authUser.id;
+      const snapshots=await readAccountSnapshots(db,authUserId);
+      await upsertStaffProfile(db,t,authUserId,email,role,true);
+      accountChanges.push({id:authUserId,snapshots,createdAuth:false});
+      t.authUserId=authUserId;t.email=email;skipped.push({name,email,role,cargo,reason:"A conta já existia; a palavra-passe não foi alterada."});continue;
      }
      const {data:created,error:ce}=await db.auth.admin.createUser({email,password:identity.password,email_confirm:true,user_metadata:{full_name:name,sge_staff_group:t.grupo,sge_staff_category:t.categoria,sge_password_setup_required:true}});
      if(ce||!created.user)throw ce||new Error("O Supabase Auth não devolveu o utilizador criado.");authUserId=created.user.id;
-     try{await upsertStaffProfile(db,t,authUserId,email,role);}catch(e){const cleanup=await db.auth.admin.deleteUser(authUserId);if(cleanup.error)throw new Error("Falha ao criar o perfil e não foi possível reverter a conta Auth criada: "+cleanup.error.message);throw e;}
+     let snapshots:any[]=[];
+     try{snapshots=await readAccountSnapshots(db,authUserId);await upsertStaffProfile(db,t,authUserId,email,role);}
+     catch(e){const cleanup=await db.auth.admin.deleteUser(authUserId);if(cleanup.error)throw new Error("Falha ao criar o perfil e não foi possível reverter a conta Auth criada: "+cleanup.error.message);throw e;}
+     accountChanges.push({id:authUserId,snapshots,createdAuth:true});
      t.authUserId=authUserId;t.email=email;t.accountCreatedAt=new Date().toISOString();credentials.push({name,email,password:identity.password,teacherId:"",role,cargo,grupo:t.grupo});authByEmail.set(email,created.user);
     }catch(e){conflicts.push({name,error:e instanceof Error?e.message:"Falha ao criar conta de funcionário"});}
    }
-   const {error:saveError}=await db.from("teachers").upsert({id:"main",data:roster,updated_at:new Date().toISOString()},{onConflict:"id"});
-   if(saveError)return response(207,{created:credentials.length,createdTeachers:credentials.filter((x:any)=>x.role==="teacher").length,createdStaff:credentials.filter((x:any)=>x.role!=="teacher").length,alreadyExisted:skipped.length,failed:conflicts.length,credentials,skipped,conflicts,rosterSaved:false,rosterSaveError:saveError.message,message:"As contas criadas foram preservadas, mas o vínculo no roster não foi guardado. Repita a geração para reconciliar as contas existentes sem alterar as palavras-passe."});
+   let rosterWrite:any;
+   try{rosterWrite=await saveTeacherRosterVersioned(db,roster,row.updated_at);}
+   catch(error){
+    const rollbackFailures=await rollbackGeneratedAccountChanges(db,accountChanges,db.auth.admin);
+    if(rollbackFailures.length)return response(500,{error:"A gravação do roster falhou e a reposição das contas/perfis ficou incompleta.",rollbackFailures});
+    return response(500,{error:error instanceof Error?error.message:"Falha ao guardar o roster. As alterações às contas/perfis foram repostas."});
+   }
+   if(rosterWrite.conflict){
+    const rollbackFailures=await rollbackGeneratedAccountChanges(db,accountChanges,db.auth.admin);
+    if(rollbackFailures.length)return response(500,{error:"O roster mudou durante a operação e a reposição das contas/perfis ficou incompleta.",rollbackFailures});
+    return response(409,{created:0,createdTeachers:0,createdStaff:0,alreadyExisted:0,failed:conflicts.length,credentials:[],skipped:[],conflicts,rosterSaved:false,rosterSaveError:"O roster foi alterado durante a criação das contas.",message:"As alterações aos perfis foram repostas e as contas Auth novas foram removidas. Actualize a lista e execute novamente."});
+   }
    return response(200,{created:credentials.length,createdTeachers:credentials.filter((x:any)=>x.role==="teacher").length,createdStaff:credentials.filter((x:any)=>x.role!=="teacher").length,alreadyExisted:skipped.length,failed:conflicts.length,credentials,skipped,conflicts,rosterSaved:true});
   }
   if(action==="list"){
