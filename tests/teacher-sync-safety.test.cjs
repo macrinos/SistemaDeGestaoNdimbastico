@@ -258,22 +258,24 @@ test('a aba Professores exclui docentes sem turma e sem horário', () => {
   assert.match(helper, /sem horario/);
 });
 
-test('o sistema principal invalida a cache e actualiza Directores quando o módulo sincroniza noutra janela', () => {
+test('o sistema principal actualiza os mapas locais quando o módulo sincroniza noutra janela', () => {
   const at = app.indexOf("window.addEventListener('storage',event=>");
-  const end = app.indexOf('\nfunction _carregarTab(n)', at);
+  const end = app.indexOf('\\nfunction _carregarTab(n)', at);
   assert.ok(at >= 0 && end > at, 'Listener de alterações do roster não encontrado.');
   const listener = app.slice(at, end);
-  assert.match(listener, /event\.key!=='rh_prof_v2_rqmkhnzuovpcgrsbbcdm'/);
-  assert.match(listener, /_sgeHandleLocalTeacherRosterChange\(\)/);
+  assert.match(listener, /event\\.key!=='rh_prof_v2_rqmkhnzuovpcgrsbbcdm'/);
+  assert.match(listener, /_sgeHandleLocalTeacherRosterChange\\(\\)/);
   const refreshAt = app.indexOf('function _sgeHandleLocalTeacherRosterChange()');
-  const refreshEnd = app.indexOf("\nwindow.addEventListener('storage'", refreshAt);
+  const refreshEnd = app.indexOf("\\nwindow.addEventListener('storage'", refreshAt);
   assert.ok(refreshAt >= 0 && refreshEnd > refreshAt);
   const refresh = app.slice(refreshAt, refreshEnd);
   assert.match(refresh, /_sgeTeacherRosterCache=null;_sgeTeacherRosterCacheAt=0/);
   assert.match(refresh, /_sgeTeacherDashboardStatsDirty=true/);
-  assert.match(refresh, /_sgeApplyLocalTeacherRosterDirectors\(\)/);
-  assert.match(refresh, /if\(changed&&document\.getElementById\('d-dt-list'\)/);
-  assert.match(refresh, /Promise\.resolve\(renderDT\(\)\)/);
-  assert.doesNotMatch(refresh, /functions\.invoke|\.from\(/,
-    'A propagação entre janelas não deve iniciar consultas ao Supabase.');
+  assert.match(refresh, /_sgeApplyLocalTeacherRosterDirectors\\(\\)/);
+  assert.match(refresh, /loadDefProfDiscs\\(false\\)/);
+  assert.match(refresh, /Promise\\.resolve\\(renderDT\\(\\)\\)/);
+  assert.match(refresh, /loadJurisConselho\\(\\)/);
+  assert.match(refresh, /_sgeLoadTeacherDashboardStats\\(\\)/);
+  assert.doesNotMatch(refresh, /functions\\.invoke|\\.from\\(/,
+    'A propagação entre janelas não deve iniciar consultas Supabase.');
 });
