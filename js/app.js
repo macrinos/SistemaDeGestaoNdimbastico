@@ -9754,6 +9754,7 @@ async function loadBol(){
 
 // ========== TERMOS ==========
 async function loadTermos(){
+  _terAidAtivo = null; // Não reutilizar um aluno de uma filtragem anterior.
   // Verificar permissão
   if (currentUser && currentUser.role === 'teacher') {
     toast('Acesso negado. Apenas administradores podem acessar Termos de Frequência.', 'error');
