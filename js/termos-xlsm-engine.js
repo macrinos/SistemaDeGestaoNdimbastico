@@ -21,8 +21,8 @@
     if(!window.JSZip)err('JSZip não está carregado. Actualize a página e tente novamente.');
     const res=await fetch(URL_MODELO,{cache:'no-store',credentials:'same-origin'});if(!res.ok)err('Não foi possível carregar modelo/Modelo de Termos.xlsm ('+res.status+').');
     const zip=await JSZip.loadAsync(await res.arrayBuffer(),{checkCRC32:true});
-    const [w,r,t,ss]=await Promise.all(['xl/workbook.xml','xl/_rels/workbook.xml.rels','[Content_Types].xml','xl/sharedStrings.xml'].map(async p=>{const f=zip.file(p);if(!f)err('Falta '+p+' no modelo.');return f.async('text');}));
-    const wd=xml(w),rd=xml(r),td=xml(t),sd=xml(ss),strings=all(sd,'si').map(x=>all(x,'t').map(t=>t.textContent||'').join(''));
+    const [w,r,t]=await Promise.all(['xl/workbook.xml','xl/_rels/workbook.xml.rels','[Content_Types].xml'].map(async p=>{const f=zip.file(p);if(!f)err('Falta '+p+' no modelo.');return f.async('text');}));
+    const wd=xml(w),rd=xml(r),td=xml(t),sf=zip.file('xl/sharedStrings.xml'),sd=sf?xml(await sf.async('text')):xml('<sst xmlns=\"'+NS+'\"/>'),strings=all(sd,'si').map(x=>all(x,'t').map(t=>t.textContent||'').join(''));
     const sheets=new Map();for(const e of sheetEntries(wd,rd)){const f=zip.file(e.path);if(!f)err('Falta a folha '+e.name+' no modelo.');sheets.set(e.name,{...e,doc:xml(await f.async('text'))});}
     const vf=zip.file('xl/vbaProject.bin');return{zip,wd,rd,td,strings,sheets,vba:vf?await vf.async('uint8array'):null};
   }
