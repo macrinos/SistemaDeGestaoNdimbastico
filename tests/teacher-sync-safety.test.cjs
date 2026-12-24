@@ -219,3 +219,30 @@ test('o rollback continua a compensação dos restantes registos se uma compensa
   assert.match(fn, /catch\(error\)/);
   assert.match(fn, /return failures/);
 });
+
+test('a aba Professores ignora a cache local ao actualizar a lista central', () => {
+  const rosterAt = app.indexOf('async function _sgeGetTeacherRoster(force)');
+  const rosterEnd = app.indexOf('window.sgeCacheTeacherRosterOffline', rosterAt);
+  assert.ok(rosterAt >= 0 && rosterEnd > rosterAt);
+  const getter = app.slice(rosterAt, rosterEnd);
+  assert.match(getter, /if \(!force && _sgeTeacherRosterCache/);
+  assert.match(getter, /if\(!force\)\{/);
+  assert.match(app, /async function loadDefProfDiscs\(forceServer=true\)/);
+  assert.match(app, /addEventListener\('click', \(\) => loadDefProfDiscs\(true\)\)/);
+});
+
+test('a regularização histórica exige VIP, versão exacta, ausência de conta ligada e gravação CAS', () => {
+  assert.match(edge, /"reconcile_deleted_teacher"/);
+  const at = edge.indexOf('if(action==="reconcile_deleted_teacher")');
+  const end = edge.indexOf('if(action==="delete_teacher")', at);
+  assert.ok(at >= 0 && end > at);
+  const action = edge.slice(at, end);
+  assert.match(action, /if\(!isVip\)/);
+  assert.match(action, /sameTimestamp\(old\.updated_at,expectedUpdatedAt\)/);
+  assert.match(action, /\.eq\("teacher_id",teacherId\)/);
+  assert.match(action, /professorNome:"Sem professor",nomeExcel:"Sem professor"/);
+  assert.match(action, /removedTeacherIds=\[\.\.\.new Set/);
+  assert.match(action, /\.eq\("updated_at",old\.updated_at\)\.select\("updated_at"\)\.maybeSingle\(\)/);
+  assert.match(app, /_sgeReconcileDeletedTeacherReferences/);
+  assert.match(app, /btn-reconcile-deleted-teacher/);
+});
