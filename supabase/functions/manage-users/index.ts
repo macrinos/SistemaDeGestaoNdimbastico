@@ -22,7 +22,7 @@ function isActiveVipProfile(profile:any, callerId:string, callerEmail:unknown){
 }
 function assertAdminActionAccess(profile:any,isVip:boolean,action:string){
  if(!profile||profile.role!=="admin"||profile.status!=="active")throw new Error("Apenas um Administrador activo pode executar esta operação.");
- const vipOnlyActions=new Set(["list","invite","create_user","reconcile_generated_accounts","update","delete","delete_teacher","clear_teacher_schedules","reconcile_deleted_teacher","restore_first_access","generate_teacher_accounts"]);
+ const vipOnlyActions=new Set(["list","invite","create_user","reconcile_generated_accounts","update","delete","delete_teacher","clear_teacher_schedules","reconcile_deleted_teacher","restore_first_access","generate_teacher_accounts","sync_teachers"]);
  if(vipOnlyActions.has(action)&&!isVip)throw new Error("Apenas o Administrador VIP pode aceder à Gestão de Utilizadores e às operações administrativas.");
  return true;
 }
@@ -44,6 +44,18 @@ function assertNonVipRosterIntegrity(previousRows:any[],incomingRows:any[]){
   if(!next.authUserId)continue;
   const previousRow=previousById.get(String(next.id));
   if(!previousRow||String(previousRow.authUserId||"")!==String(next.authUserId))throw new Error("Apenas o Administrador VIP pode associar contas existentes a professores.");
+ }
+}
+function assertNonVipTeacherAssignmentsStable(previousRows:any[],incomingRows:any[]){
+ const incomingById=new Map<string,any>(incomingRows.map((t:any):[string,any]=>[String(t.id),t]));
+ for(const previousRow of previousRows){
+  if(!previousRow.authUserId)continue;
+  const next=incomingById.get(String(previousRow.id));
+  if(!next)continue;
+  const before=teacherAssignments(previousRow).assignments.map((x:any)=>JSON.stringify(x)).sort();
+  const after=teacherAssignments(next).assignments.map((x:any)=>JSON.stringify(x)).sort();
+  if(JSON.stringify(before)!==JSON.stringify(after))
+   throw new Error("Apenas o Administrador VIP pode alterar as atribuições de turma e disciplina dos professores com conta ligada.");
  }
 }
 function assertRosterAccountEmailsStable(previousRows:any[],incomingRows:any[]){
@@ -509,11 +521,16 @@ Deno.serve(async(req:Request)=>{
    const previousRows=Array.isArray(old?.data?.profs)?old.data.profs.filter((t:any)=>t&&(!t.func||String(t.func).trim().toLowerCase()==="professor")):[];
    const incomingRows=roster.profs.filter((t:any)=>t&&(!t.func||String(t.func).trim().toLowerCase()==="professor"));
    assertRosterAccountEmailsStable(previousRows,incomingRows);
-   if(!isVip)assertNonVipRosterIntegrity(previousRows,incomingRows);
+   if(!isVip){
+    assertNonVipRosterIntegrity(previousRows,incomingRows);
+    assertNonVipTeacherAssignmentsStable(previousRows,incomingRows);
+   }
    const updatedAt=new Date().toISOString();
    const {error:saveError}=await db.from("teachers").upsert({id:"main",data:roster,updated_at:updatedAt},{onConflict:"id"});if(saveError)throw saveError;
    try{
-    const result=await syncTeacherRoster(db,roster,false);
+    const result=isVip
+     ?await syncTeacherRoster(db,roster,false)
+     :{synced:0,removed:0,preservedUnmatched:0,failed:[],profileSyncSkipped:true};
     return response(result.failed.length?207:200,{saved:true,updated_at:updatedAt,teachers:roster.profs.length,...result});
    }catch(syncError){
     const rollback=old
