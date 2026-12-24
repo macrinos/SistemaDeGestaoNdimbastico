@@ -2353,8 +2353,9 @@ async function flushSyncQueue(silent, incluirHistorico) {
       }
       if (permissionError) blockedCollections.add(collection);
     };
+    await preflight('notes_write', 'notas');
     await preflight('audit_log_write', 'historico');
-    const dataCollections = [...new Set(paraEnviar.filter(item => item.col !== 'historico').map(item => item.col))];
+    const dataCollections = [...new Set(paraEnviar.filter(item => item.col !== 'notas' && item.col !== 'historico').map(item => item.col))];
     if (dataCollections.length) {
       let permissionError = null;
       try {
