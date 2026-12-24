@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const html = fs.readFileSync(path.join(__dirname, '..', 'Sistema_Gestao_Professores (11).html'), 'utf8');
+const app = fs.readFileSync(path.join(__dirname, '..', 'js', 'app.js'), 'utf8');
 const authConfig = html.match(/auth:\{[^}]+\}/);
 assert.ok(authConfig, 'Configuração de autenticação Supabase não encontrada.');
 
@@ -72,7 +73,7 @@ test('a eliminação preserva o horário como Sem professor e remove referência
   assert.match(source, /nome:"Sem professor"/);
   assert.match(source, /next\.profs=next\.profs\.filter/);
   assert.match(source, /next\.forcaTrabalho=.*operacionalProfessorId/);
-  assert.match(source, /delete next\.dtm\[key\]/);
+  assert.match(source, /next\.dtm\[key\]=null/);
 });
 
 test('a limpeza global remove horários atribuídos e horários sem professor sem eliminar docentes', () => {
@@ -92,4 +93,24 @@ test('os dois botões estão disponíveis nas abas correctas e exigem operação
   assert.match(html, /window\.__SGE_DELETE_TEACHER/);
   assert.match(html, /window\.__SGE_CLEAR_TEACHER_SCHEDULES/);
   assert.match(html, /Existem alterações locais por sincronizar/);
+});
+
+test('a pesquisa de professores filtra sem recarregar nem recriar o campo a cada letra', () => {
+  const at = app.indexOf('async function loadDefProfDiscs()');
+  const end = app.indexOf('/**\n * Exporta o estado dos lançamentos por professor', at);
+  assert.ok(at >= 0 && end > at, 'loadDefProfDiscs() não encontrada.');
+  const fn = app.slice(at, end);
+  assert.match(fn, /const renderVisible=async\(\)=>/);
+  assert.match(fn, /if\(k==='filter'\)c\.oninput=update/);
+  assert.match(fn, /filterState\[k\]=c\.value;renderVisible\(\)/);
+  assert.doesNotMatch(fn, /c\.onchange=c\.oninput=.*loadDefProfDiscs\(\)/);
+});
+
+test('o sistema principal não recupera professores eliminados a partir de contas locais e identifica horários órfãos', () => {
+  assert.match(app, /if\(!roster\)profs=accountUsers\.map/);
+  assert.match(app, /if\(!professores\.length && !roster\)/);
+  assert.match(app, /Array\.isArray\(roster\.hs\)/);
+  assert.match(app, /nome:'Sem professor'/);
+  assert.match(app, /Professor: Sem professor/);
+  assert.match(app, /prof\?prof\.nome:'Sem professor'/);
 });
