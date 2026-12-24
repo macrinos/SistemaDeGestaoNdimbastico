@@ -139,6 +139,7 @@ const _MCN_DEFAULT_CFG = {
   label: 'SGE Escolar',
   projectId: _MCN_PROJECT_ID,
   status: 'ready',
+  validationLevel: 'authenticated',
   checkedAt: Date.now()
 };
 
@@ -181,6 +182,7 @@ function _normalizarProjectConfig(raw) {
     supabaseServiceRoleKey: '',
     label: label || projectId,
     status: raw.status === 'ready' ? 'ready' : 'unknown',
+    validationLevel: raw.validationLevel === 'authenticated' ? 'authenticated' : 'rpc',
     checkedAt: Number.isFinite(Number(raw.checkedAt)) ? Number(raw.checkedAt) : 0
   };
 }
@@ -207,6 +209,7 @@ function _writeProjectRegistry(items) {
     supabaseAnonKey: item.supabaseAnonKey,
     label: item.label,
     status: item.status === 'ready' ? 'ready' : 'unknown',
+    validationLevel: item.validationLevel === 'authenticated' ? 'authenticated' : 'rpc',
     checkedAt: Number(item.checkedAt) || 0
   }));
   localStorage.setItem(_PROJECTS_KEY, JSON.stringify(safe));
@@ -307,7 +310,7 @@ window._writeCfgAllLayers = function(cfgObj) {
 };
 
 window.SGEProjectRegistry = {
-  list: () => _readProjectRegistry().map(item => ({ projectId: item.projectId, label: item.label, supabaseUrl: item.supabaseUrl, status: item.status, checkedAt: item.checkedAt })),
+  list: () => _readProjectRegistry().map(item => ({ projectId: item.projectId, label: item.label, supabaseUrl: item.supabaseUrl, status: item.status, validationLevel: item.validationLevel, checkedAt: item.checkedAt })),
   getConfig: projectId => {
     const cfg = _readProjectRegistry().find(item => item.projectId === String(projectId));
     return cfg ? {
@@ -320,7 +323,7 @@ window.SGEProjectRegistry = {
   },
   getActive: () => {
     const cfg = window._readStoredCfg();
-    return cfg ? { projectId: cfg.projectId, label: cfg.label, supabaseUrl: cfg.supabaseUrl, status: cfg.status, checkedAt: cfg.checkedAt } : null;
+    return cfg ? { projectId: cfg.projectId, label: cfg.label, supabaseUrl: cfg.supabaseUrl, status: cfg.status, validationLevel: cfg.validationLevel, checkedAt: cfg.checkedAt } : null;
   },
   register: input => {
     const cfg = _normalizarProjectConfig(input);
@@ -331,7 +334,7 @@ window.SGEProjectRegistry = {
     next.push(cfg);
     _writeProjectRegistry(next);
     window._SGE_PROJECTS = next;
-    return { projectId: cfg.projectId, label: cfg.label, supabaseUrl: cfg.supabaseUrl, status: cfg.status, checkedAt: cfg.checkedAt };
+    return { projectId: cfg.projectId, label: cfg.label, supabaseUrl: cfg.supabaseUrl, status: cfg.status, validationLevel: cfg.validationLevel, checkedAt: cfg.checkedAt };
   },
   validate: async projectId => {
     const projects = _readProjectRegistry();
@@ -339,7 +342,12 @@ window.SGEProjectRegistry = {
     if (!cfg) throw new Error('O projecto seleccionado não está registado neste dispositivo.');
     if (!window.supabase || typeof window.supabase.createClient !== 'function') throw new Error('O SDK Supabase ainda não está disponível.');
     const probe = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, {
-      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+      auth: {
+        persistSession: true,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+        storageKey: 'sb-' + cfg.projectId + '-auth-token'
+      },
       global: { headers: { 'x-client-info': 'sge-database-manager/1' } }
     });
     try {
@@ -349,27 +357,49 @@ window.SGEProjectRegistry = {
       if ((typeof value !== 'number' && typeof value !== 'string') || !/^\d+$/.test(String(value)) || !Number.isSafeInteger(Number(value))) {
         throw new Error('O projecto não devolveu uma geração de segurança válida.');
       }
-      const cfgProbe = await probe.from('cfg').select('id').limit(1);
-      if (cfgProbe.error) throw new Error('A tabela de configuração SGE não está acessível: ' + cfgProbe.error.message);
+
+      const sessionResult = await probe.auth.getSession();
+      const session = sessionResult.data && sessionResult.data.session;
+      let validationLevel = 'rpc';
+      if (session) {
+        const userResult = await probe.auth.getUser(session.access_token);
+        const user = userResult.data && userResult.data.user;
+        if (userResult.error || !user || String(user.email || '').trim().toLowerCase() !== 'macrinondimba@gmail.com') {
+          throw new Error('A sessão guardada neste projecto não pertence ao Administrador VIP.');
+        }
+        const profileResult = await probe.from('profiles').select('id,email,role,status').eq('id', user.id).maybeSingle();
+        const profile = profileResult.data;
+        if (profileResult.error || !profile || profile.role !== 'admin' || profile.status !== 'active' ||
+            String(profile.email || '').trim().toLowerCase() !== 'macrinondimba@gmail.com') {
+          throw new Error('O perfil VIP deste projecto não está activo.');
+        }
+        const cfgProbe = await probe.from('cfg').select('id').limit(1);
+        if (cfgProbe.error) throw new Error('A tabela cfg não está acessível com a sessão VIP: ' + cfgProbe.error.message);
+        validationLevel = 'authenticated';
+      }
+
       cfg.status = 'ready';
+      cfg.validationLevel = validationLevel;
       cfg.checkedAt = Date.now();
       _writeProjectRegistry(projects);
       window._SGE_PROJECTS = projects;
-      return { projectId: cfg.projectId, label: cfg.label, status: cfg.status, generation: Number(value) };
+      return { projectId: cfg.projectId, label: cfg.label, status: cfg.status, validationLevel, generation: Number(value) };
     } catch (error) {
       cfg.status = 'unknown';
+      cfg.validationLevel = 'rpc';
       cfg.checkedAt = Date.now();
       _writeProjectRegistry(projects);
       window._SGE_PROJECTS = projects;
       throw error;
     } finally {
+      try { probe.auth.stopAutoRefresh(); } catch (_) {}
       try { probe.removeAllChannels(); } catch (_) {}
     }
   },
   activate: projectId => {
     const cfg = _readProjectRegistry().find(item => item.projectId === String(projectId));
     if (!cfg) throw new Error('O projecto seleccionado não está registado neste dispositivo.');
-    if (cfg.status !== 'ready') throw new Error('Valida primeiro a ligação e a estrutura SGE deste projecto.');
+    if (cfg.status !== 'ready') throw new Error('Valida primeiro a RPC base do SGE deste projecto.');
     localStorage.setItem(_ACTIVE_PROJECT_KEY, cfg.projectId);
     localStorage.setItem(_SCHOOL_KEY, cfg.projectId);
     window._SGE_ACTIVE_CFG = cfg;
