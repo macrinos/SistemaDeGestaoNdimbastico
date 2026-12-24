@@ -208,3 +208,59 @@ test('o cursor incremental não salta eventos quando atinge o limite de 50.000',
   assert.match(read('js/app.js'), /change-log-backlog[\s\S]*pressione ☁️ Sync novamente/);
   assert.match(read('js/mobile.js'), /change-log-backlog[\s\S]*pressione Sync novamente/);
 });
+
+
+test('Realtime aplica eventos nas caches dos listeners sem reler colecções em cada alteração', () => {
+  const source = read('js/supabase-init.js');
+  const start = source.indexOf('async function _notifyAll(eventType, newRow, oldRow)');
+  const end = source.indexOf('function _connect()', start);
+  assert.ok(start >= 0 && end > start, 'dispatcher Realtime encontrado');
+  const dispatcher = source.slice(start, end);
+  assert.doesNotMatch(dispatcher, /getDocs\(ref\)/);
+  assert.match(dispatcher, /listener\.pendingEvents\.push/);
+  assert.match(source, /listener\.rows = new Map\(/);
+  assert.match(source, /_applyRealtimeEvent\(listener, eventType, newRow, oldRow\)/);
+});
+
+test('Realtime distingue inserção, actualização, saída de filtro e eliminação usando a cache', () => {
+  const source = read('js/supabase-init.js');
+  const start = source.indexOf('async function _applyRealtimeEvent(');
+  const end = source.indexOf('async function _notifyAll(', start);
+  assert.ok(start >= 0 && end > start, 'aplicador incremental encontrado');
+  const body = source.slice(start, end);
+  assert.match(body, /type: previous \? 'modified' : 'added'/);
+  assert.match(body, /type: 'removed'/);
+  assert.match(body, /listener\.rows\.delete\(id\)/);
+  assert.match(body, /_rowMatchesListener\(newRow, listener\.ref\)/);
+});
+
+test('Realtime preserva semântica de queries ordenadas/limitadas e eventos durante fetch inicial', () => {
+  const source = read('js/supabase-init.js');
+  assert.match(source, /if \(listener\.ref\.limitN \|\| listener\.ref\.orderByField\)/);
+  assert.match(source, /Registar antes da leitura inicial/);
+  assert.match(source, /const pending = listener\.pendingEvents\.splice\(0\)/);
+  assert.match(source, /listener\.ready = true/);
+});
+
+
+test('Realtime serializa refreshes por listener para impedir snapshots fora de ordem', () => {
+  const source = read('js/supabase-init.js');
+  assert.match(source, /eventQueue: Promise\.resolve\(\)/);
+  assert.match(source, /listener\.eventQueue = listener\.eventQueue[\s\S]*?\.then\(\(\) => _applyRealtimeEvent\(listener, eventType, newRow, oldRow\)\)/);
+  assert.match(source, /await listener\.eventQueue/);
+});
+
+
+test('Realtime refresh em queries ordenadas preserva a ordem e emite diferenças reais', () => {
+  const source = read('js/supabase-init.js');
+  const start = source.indexOf('async function _refreshRealtimeListener(');
+  const end = source.indexOf('async function _applyRealtimeEvent(', start);
+  const body = source.slice(start, end);
+  assert.match(source, /function _makeRealtimeSnapshot\(rows, changes, ref\)/);
+  assert.match(source, /ref && ref\.orderByField\s*\?\s*\[\.\.\.rows\]/);
+  assert.match(body, /type: 'added'/);
+  assert.match(body, /type: 'modified'/);
+  assert.match(body, /type: 'removed'/);
+  assert.match(body, /if \(!nextRows\.has\(id\)\)/);
+  assert.match(body, /_makeRealtimeSnapshot\(rows, changes, listener\.ref\)/);
+});
