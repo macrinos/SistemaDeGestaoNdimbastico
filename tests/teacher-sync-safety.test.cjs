@@ -133,8 +133,11 @@ test('os horários órfãos usam a disciplina guardada quando as células não a
 });
 
 test('o sistema principal não recupera professores eliminados a partir de contas locais e identifica horários órfãos', () => {
-  assert.match(app, /if\(!roster\)profs=accountUsers\.map/);
-  assert.match(app, /if\(!professores\.length && !roster\)/);
+  assert.doesNotMatch(app, /if\(!roster\)profs=accountUsers\.map/);
+  assert.doesNotMatch(app, /if\(!professores\.length && !roster\)/);
+  assert.match(app, /A lista central de professores não está disponível/);
+  assert.match(app, /const professores=roster\?rosterTeachers\.map/);
+  assert.match(app, /if\(!roster\)return false/);
   assert.match(app, /removedTeacherAccountIds/);
   assert.match(app, /matches\.length===1&&\(!matches\[0\]\.authUserId\|\|String\(matches\[0\]\.authUserId\)===String\(u\.id\)\)/);
   assert.match(app, /Array\.isArray\(roster\.hs\)/);
