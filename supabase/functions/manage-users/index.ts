@@ -22,7 +22,7 @@ function isActiveVipProfile(profile:any, callerId:string, callerEmail:unknown){
 }
 function assertAdminActionAccess(profile:any,isVip:boolean,action:string){
  if(!profile||profile.role!=="admin"||profile.status!=="active")throw new Error("Apenas um Administrador activo pode executar esta operação.");
- const vipOnlyActions=new Set(["list","invite","create_user","reconcile_generated_accounts","update","delete","delete_teacher","clear_teacher_schedules","restore_first_access","generate_teacher_accounts"]);
+ const vipOnlyActions=new Set(["list","invite","create_user","reconcile_generated_accounts","update","delete","delete_teacher","clear_teacher_schedules","reconcile_deleted_teacher","restore_first_access","generate_teacher_accounts"]);
  if(vipOnlyActions.has(action)&&!isVip)throw new Error("Apenas o Administrador VIP pode aceder à Gestão de Utilizadores e às operações administrativas.");
  return true;
 }
