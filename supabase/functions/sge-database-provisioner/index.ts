@@ -23,6 +23,93 @@ const admin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
   auth: { persistSession: false, autoRefreshToken: false }
 });
 
+const MIGRATION_SOURCE_COMMIT = "d336b8dded7eaf86f602e9440ff21e2d1ca65ca7";
+const MIGRATION_PATHS = [
+  "supabase/migrations/20261220000841_mcn_rebuild_01_academic_history_tables.sql",
+  "supabase/migrations/20261220000848_mcn_rebuild_02_academic_year_and_core_tables.sql",
+  "supabase/migrations/20261220000857_mcn_rebuild_03_operational_and_application_tables.sql",
+  "supabase/migrations/20261220000915_mcn_rebuild_04_primary_and_unique_constraints.sql",
+  "supabase/migrations/20261220000931_mcn_rebuild_05_check_constraints.sql",
+  "supabase/migrations/20261220000943_mcn_rebuild_06_foreign_key_constraints.sql",
+  "supabase/migrations/20261220001006_mcn_rebuild_07_extensions_and_secondary_indexes.sql",
+  "supabase/migrations/20261220001030_mcn_functions_private_01.sql",
+  "supabase/migrations/20261220001045_mcn_functions_private_02_security_helpers.sql",
+  "supabase/migrations/20261220001052_mcn_functions_private_03.sql",
+  "supabase/migrations/20261220001054_mcn_functions_private_04.sql",
+  "supabase/migrations/20261220001056_mcn_functions_private_05.sql",
+  "supabase/migrations/20261220001059_mcn_functions_private_06.sql",
+  "supabase/migrations/20261220001102_mcn_functions_private_07.sql",
+  "supabase/migrations/20261220001114_mcn_functions_public_01.sql",
+  "supabase/migrations/20261220001117_mcn_functions_public_02.sql",
+  "supabase/migrations/20261220001119_mcn_functions_public_03.sql",
+  "supabase/migrations/20261220001121_mcn_functions_public_04.sql",
+  "supabase/migrations/20261220001123_mcn_functions_public_05.sql",
+  "supabase/migrations/20261220001126_mcn_functions_public_06.sql",
+  "supabase/migrations/20261220001128_mcn_functions_public_07.sql",
+  "supabase/migrations/20261220001130_mcn_functions_public_08.sql",
+  "supabase/migrations/20261220001133_mcn_functions_public_09.sql",
+  "supabase/migrations/20261220001136_mcn_functions_public_10.sql",
+  "supabase/migrations/20261220001143_mcn_functions_public_11.sql",
+  "supabase/migrations/20261220001145_mcn_functions_public_12.sql",
+  "supabase/migrations/20261220001147_mcn_functions_public_13.sql",
+  "supabase/migrations/20261220001149_mcn_functions_public_14.sql",
+  "supabase/migrations/20261220001151_mcn_functions_public_15.sql",
+  "supabase/migrations/20261220001153_mcn_functions_public_16.sql",
+  "supabase/migrations/20261220001155_mcn_functions_public_17.sql",
+  "supabase/migrations/20261220001158_mcn_functions_public_18.sql",
+  "supabase/migrations/20261220001200_mcn_functions_public_19.sql",
+  "supabase/migrations/20261220001202_mcn_functions_public_20.sql",
+  "supabase/migrations/20261220001217_mcn_rebuild_08_private_council_decisions_schema.sql",
+  "supabase/migrations/20261220001223_mcn_functions_public_21.sql",
+  "supabase/migrations/20261220001224_mcn_functions_public_22.sql",
+  "supabase/migrations/20261220001227_mcn_functions_public_23.sql",
+  "supabase/migrations/20261220001229_mcn_functions_public_24.sql",
+  "supabase/migrations/20261220001231_mcn_functions_public_25.sql",
+  "supabase/migrations/20261220001233_mcn_functions_public_26.sql",
+  "supabase/migrations/20261220001236_mcn_functions_public_27.sql",
+  "supabase/migrations/20261220001238_mcn_functions_public_28.sql",
+  "supabase/migrations/20261220001256_mcn_rebuild_09_triggers_public_and_auth.sql",
+  "supabase/migrations/20261220001318_mcn_rebuild_10_rls_policies_public_and_private.sql",
+  "supabase/migrations/20261220001349_mcn_rebuild_11_function_execute_privileges.sql",
+  "supabase/migrations/20261220001405_mcn_rebuild_12_exact_function_acl_reconciliation.sql",
+  "supabase/migrations/20261220001443_mcn_rebuild_13_restrict_private_trigger_function_execution.sql",
+  "supabase/migrations/20261220001458_mcn_rebuild_14_exact_table_privilege_reconciliation.sql",
+  "supabase/migrations/20261220001519_mcn_rebuild_15_exact_identity_sequence_privileges.sql",
+  "supabase/migrations/20261220001557_mcn_rebuild_16_restore_anon_audit_sequence_update.sql",
+  "supabase/migrations/20261220103052_enable_sge_realtime_publication.sql",
+  "supabase/migrations/20261221094229_validate_current_student_identity.sql",
+  "supabase/migrations/20261221210157_bloqueio_notas_professores.sql",
+  "supabase/migrations/20261222031937_sge_incremental_sync_change_log.sql",
+  "supabase/migrations/20261222040729_academic_history_validate_current_student_name.sql",
+  "supabase/migrations/20261222050915_20261223010000_academic_year_archive_storage.sql",
+  "supabase/migrations/20261222050916_20261223020000_academic_year_restore_transaction.sql",
+  "supabase/migrations/20261222050917_20261223030000_academic_year_preventive_recovery.sql",
+  "supabase/migrations/20261222175442_sge_minipauta_scoped_note_sync.sql",
+  "supabase/migrations/20261222181606_sge_note_field_level_sync_and_least_privilege.sql",
+  "supabase/migrations/20261222181755_sge_note_sync_input_validation.sql",
+  "supabase/migrations/20261222183303_sge_minipauta_partial_field_sync.sql",
+  "supabase/migrations/20261222183705_sge_minipauta_server_timestamp_partial_updates.sql",
+  "supabase/migrations/20261222192932_school_insignia_storage_policies.sql",
+  "supabase/migrations/20261222203221_sge_flexible_note_permissions_and_audit.sql",
+  "supabase/migrations/20261223070000_sge_note_sync_v3_hardening.sql",
+  "supabase/migrations/20261223130000_sge_minipautas_global_edit_lock.sql",
+  "supabase/migrations/20261223130745_sge_supabase_read_optimization.sql",
+  "supabase/migrations/20261223131022_remove_unused_academic_history_enrollments_student_idx.sql",
+  "supabase/migrations/20261223131125_optimize_sge_sync_change_watermark.sql",
+  "supabase/migrations/20261223131914_remove_unselective_notas_year_index.sql",
+  "supabase/migrations/20261223131951_academic_year_local_zip_only.sql",
+  "supabase/migrations/20261223132039_restore_notes_year_id_index_after_rls_plan_check.sql",
+  "supabase/migrations/20261223132058_notes_year_expression_stats_without_index.sql",
+  "supabase/migrations/20261224120000_sge_public_rls_and_client_privilege_hardening.sql",
+  "supabase/migrations/20261224140000_sge_vip_database_authorization_hardening.sql",
+  "supabase/migrations/20261224141000_sge_vip_profile_scope_guard.sql",
+  "supabase/migrations/20261224201136_sge_database_manager_control_plane.sql",
+  "supabase/migrations/20261224201146_sge_database_manager_sequence_privileges.sql",
+  "supabase/migrations/20261224201247_sge_database_manager_schema_status.sql",
+  "supabase/migrations/20261224202955_sge_selective_database_transfer_rpc.sql",
+  "supabase/migrations/20261224211820_sge_database_manager_delete_secret.sql"
+];
+
 type Json = Record<string, any>;
 
 function corsHeaders(req: Request) {
@@ -602,6 +689,128 @@ async function refreshProject(connection: Json, userId: string, projectId: strin
   };
 }
 
+function stripOuterTransaction(sql: string) {
+  const lines = sql.replace(/^\uFEFF/, "").split(/\r?\n/);
+  const firstSql = lines.findIndex(line => {
+    const value = line.trim();
+    return value && !value.startsWith("--");
+  });
+  if (firstSql >= 0 && /^begin\s*;$/i.test(lines[firstSql].trim())) lines.splice(firstSql, 1);
+  let lastSql = -1;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const value = lines[i].trim();
+    if (value && !value.startsWith("--")) { lastSql = i; break; }
+  }
+  if (lastSql >= 0 && /^commit\s*;$/i.test(lines[lastSql].trim())) lines.splice(lastSql, 1);
+  return lines.join("\n").trim();
+}
+
+async function persistSchemaInstall(projectId: string, health: Json) {
+  const { error } = await admin.from("sge_managed_projects")
+    .update({ health, updated_at: new Date().toISOString() })
+    .eq("id", projectId);
+  if (error) throw error;
+}
+
+async function installSchema(connection: Json, userId: string, projectId: string) {
+  requireScopes(connection, ["projects:read", "database:write"]);
+  const { data: record, error } = await admin.from("sge_managed_projects")
+    .select("*").eq("id", projectId).eq("owner_user_id", userId)
+    .eq("connection_id", connection.id).maybeSingle();
+  if (error) throw error;
+  if (!record) fail("Projecto gerido não encontrado.", 404);
+  if (record.status !== "active") fail("O projecto ainda não está ACTIVE_HEALTHY. Verifica primeiro o estado da plataforma.", 409);
+
+  const health: Json = record.health && typeof record.health === "object" ? { ...record.health } : {};
+  if (health.schema_status === "installed") {
+    return { progress: { applied: MIGRATION_PATHS.length, total: MIGRATION_PATHS.length, done: true, status: "completed" } };
+  }
+
+  const previous: Json = health.schema_install && typeof health.schema_install === "object" ? health.schema_install : {};
+  if (previous.commit && previous.commit !== MIGRATION_SOURCE_COMMIT && Array.isArray(previous.applied) && previous.applied.length) {
+    fail("A versão do manifesto mudou depois do início da instalação. É necessária revisão antes de continuar.", 409);
+  }
+  const applied: string[] = Array.isArray(previous.applied) ? previous.applied.filter((value: unknown) => typeof value === "string") : [];
+  if (applied.some(path => !MIGRATION_PATHS.includes(path))) fail("O progresso de migração contém referências inválidas.", 409);
+  if (applied.length > 0 && MIGRATION_PATHS.slice(0, applied.length).some((path, index) => applied[index] !== path)) {
+    fail("A sequência de migrações não coincide com o manifesto fixado.", 409);
+  }
+
+  const startedAt = Date.parse(String(previous.batch_started_at || ""));
+  if (previous.status === "running" && Number.isFinite(startedAt) && Date.now() - startedAt < 4 * 60 * 1000) {
+    fail("Já existe um lote de instalação em execução. Aguarda alguns minutos antes de repetir.", 409);
+  }
+
+  const install: Json = {
+    commit: MIGRATION_SOURCE_COMMIT,
+    total: MIGRATION_PATHS.length,
+    applied,
+    status: "running",
+    batch_started_at: new Date().toISOString(),
+    last_error: null
+  };
+  health.schema_install = install;
+  await persistSchemaInstall(record.id, health);
+
+  const batch = MIGRATION_PATHS.slice(applied.length, applied.length + 3);
+  for (const migrationPath of batch) {
+    const filename = migrationPath.split("/").pop() || migrationPath;
+    try {
+      const rawUrl = "https://raw.githubusercontent.com/macrinos/SistemaDeGestaoNdimbastico/" +
+        MIGRATION_SOURCE_COMMIT + "/" + migrationPath;
+      const response = await fetch(rawUrl, { headers: { "Accept": "text/plain" } });
+      if (!response.ok) throw new Error("Não foi possível obter " + filename + " do repositório fixado (HTTP " + response.status + ").");
+      const originalSql = await response.text();
+      if (!originalSql.trim()) throw new Error("A migração " + filename + " está vazia.");
+      const query = stripOuterTransaction(originalSql);
+      if (!query) throw new Error("A migração " + filename + " não contém SQL executável.");
+
+      const idempotencyKey = await sha256Base64Url(record.project_ref + ":" + filename);
+      await managementRequest(connection, "/projects/" + encodeURIComponent(record.project_ref) + "/database/migrations", {
+        method: "POST",
+        headers: { "Idempotency-Key": idempotencyKey },
+        body: JSON.stringify({ name: filename.replace(/\.sql$/i, ""), query })
+      });
+
+      applied.push(migrationPath);
+      install.applied = applied;
+      install.status = "running";
+      install.batch_started_at = new Date().toISOString();
+      health.schema_install = { ...install };
+      await persistSchemaInstall(record.id, health);
+    } catch (migrationError) {
+      install.applied = applied;
+      install.status = "failed";
+      install.last_error = filename + ": " + clean(migrationError instanceof Error ? migrationError.message : "Falha desconhecida.", 500);
+      install.batch_started_at = null;
+      health.schema_install = { ...install };
+      await persistSchemaInstall(record.id, health);
+      return {
+        progress: { applied: applied.length, total: MIGRATION_PATHS.length, done: false, status: "failed", last_error: install.last_error }
+      };
+    }
+  }
+
+  const done = applied.length === MIGRATION_PATHS.length;
+  install.status = done ? "completed" : "pending";
+  install.batch_started_at = null;
+  install.last_error = null;
+  health.schema_install = { ...install };
+  health.schema_status = done ? "installed" : "installing";
+  health.provisioning_status = done ? "database_ready" : "installing_database";
+  await persistSchemaInstall(record.id, health);
+
+  return {
+    progress: {
+      applied: applied.length,
+      total: MIGRATION_PATHS.length,
+      done,
+      status: install.status,
+      next_batch_size: Math.min(3, MIGRATION_PATHS.length - applied.length)
+    }
+  };
+}
+
 async function getStatus(userId: string) {
   const config = await getConfig();
   const [connections, projects] = await Promise.all([
@@ -661,6 +870,9 @@ Deno.serve(async (req: Request) => {
     }
     if (action === "refresh_project") {
       return json(req, 200, await refreshProject(connection, user.id, clean(body.project_id, 80)));
+    }
+    if (action === "install_schema") {
+      return json(req, 200, await installSchema(connection, user.id, clean(body.project_id, 80)));
     }
 
     return json(req, 400, { error: "Acção desconhecida." });
