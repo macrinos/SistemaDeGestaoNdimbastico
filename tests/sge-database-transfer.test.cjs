@@ -75,3 +75,106 @@ test('bloqueia transferência quando o projecto activo tem alterações pendente
   const pending = await window.SGEDatabaseTransfer.hasPendingLocalChanges('source-project');
   assert.equal(pending, true);
 });
+
+
+test('pré-visualiza e transfere Histórico Escolar usando VIP e sem escrever na origem', async () => {
+  const writes = [];
+  const VIP = 'macrinondimba@gmail.com';
+  const window = {
+    addEventListener() {},
+    _SGE_ACTIVE_CFG: { projectId: 'source' },
+    SGESync: { temAlteracoesPendentes: async () => false },
+    _sgeProjectStorageKeyForProject: (base, id) => base + '_' + id,
+    _sgeIndexedDbNameForProject: id => 'SGEv4_' + id,
+    SGEProjectRegistry: {
+      getConfig(id) {
+        return { projectId: id, label: id.toUpperCase(), supabaseUrl: 'https://' + id + '.supabase.co', supabaseAnonKey: 'sb_publishable_' + id, status: 'ready' };
+      },
+      list() {
+        return [{ projectId: 'source', label: 'SOURCE', status: 'ready' }, { projectId: 'target', label: 'TARGET', status: 'ready' }];
+      }
+    },
+    supabase: {
+      createClient(url) {
+        const isSource = url.includes('source');
+        const userId = isSource ? 'source-vip-id' : 'target-vip-id';
+        return {
+          auth: {
+            getSession: async () => ({ data: { session: { access_token: 'test-session' } }, error: null }),
+            getUser: async () => ({ data: { user: { id: userId, email: VIP } }, error: null }),
+            stopAutoRefresh() {}
+          },
+          rpc: async () => ({ data: 0, error: null }),
+          removeAllChannels() {},
+          from(table) {
+            if (table === 'profiles') {
+              return { select() { return { eq() { return { maybeSingle: async () => ({ data: { id: userId, email: VIP, role: 'admin', status: 'active' }, error: null }) }; } }; } };
+            }
+            return {
+              select(columns, options) {
+                if (options && options.head) return Promise.resolve({ count: 1, error: null });
+                return {
+                  order() { return this; },
+                  range: async start => {
+                    if (start !== 0) return { data: [], error: null };
+                    const row = { id: table + '_row' };
+                    if (table === 'academic_history_students') row.created_by = userId;
+                    if (table === 'academic_history_imports') {
+                      row.created_by = userId;
+                      row.committed_by = 'another-user-id';
+                    }
+                    return { data: [row], error: null };
+                  }
+                };
+              },
+              upsert: async rows => {
+                if (isSource) throw new Error('A origem nunca pode receber escritas.');
+                writes.push({ table, rows });
+                return { error: null };
+              }
+            };
+          }
+        };
+      }
+    }
+  };
+  const document = { readyState: 'loading', getElementById() { return null; } };
+  const localStorage = { getItem() { return null; }, key() { return null; }, get length() { return 0; } };
+  const fakeDb = {
+    objectStoreNames: { contains() { return true; } },
+    transaction(name) {
+      return { objectStore() { return { getAll() {
+        const request = {};
+        Promise.resolve().then(() => { request.result = []; request.onsuccess(); });
+        return request;
+      } }; } };
+    },
+    close() {}
+  };
+  const indexedDB = {
+    open() {
+      const request = { result: fakeDb };
+      Promise.resolve().then(() => request.onsuccess());
+      return request;
+    }
+  };
+  window.indexedDB = indexedDB;
+  const context = { window, document, localStorage, indexedDB, console, Set, Array, Object, String, Number, Error, Promise };
+  vm.createContext(context);
+  vm.runInContext(source, context);
+
+  const api = window.SGEDatabaseTransfer;
+  const preview = await api.preview('source', 'target', ['history']);
+  assert.equal(preview.totalSource, 9);
+  assert.equal(preview.totalTarget, 9);
+
+  const result = await api.transfer('source', 'target', ['history'], 'skip');
+  assert.equal(result.processed, 9);
+  assert.equal(result.report.length, 9);
+  assert.equal(writes.length, 9);
+  const studentRow = writes.find(item => item.table === 'academic_history_students').rows[0];
+  const importRow = writes.find(item => item.table === 'academic_history_imports').rows[0];
+  assert.equal(studentRow.created_by, 'target-vip-id');
+  assert.equal(importRow.created_by, 'target-vip-id');
+  assert.equal(importRow.committed_by, null);
+});
