@@ -113,6 +113,8 @@ test('as abas que usam Directores de Turma actualizam os nomes a partir do roste
   assert.match(app, /function _sgeApplyLocalTeacherRosterDirectors\(\)/);
   assert.match(app, /_sgeApplyLocalTeacherRosterDirectors\(\);/);
   assert.match(app, /nome:prof\?prof\.nome:'Sem professor'/);
+  assert.ok(app.includes("key.match(/^([789])ª?\\s*(?:Classe\\s*)?([A-R])$/i)"));
+  assert.ok(app.includes("key.match(/^([12])º?\\s*Ano\\s*EJA\\s*-?\\s*([A-R])$/i)"));
   assert.match(app, /if\(rosterRaw !== _sgeTeacherDashboardStatsSourceRaw\)[\s\S]*?_sgeApplyLocalTeacherRosterDirectors\(\)/);
 });
 
