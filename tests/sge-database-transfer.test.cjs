@@ -104,7 +104,18 @@ test('pré-visualiza e transfere Histórico Escolar usando VIP e sem escrever na
             getUser: async () => ({ data: { user: { id: userId, email: VIP } }, error: null }),
             stopAutoRefresh() {}
           },
-          rpc: async () => ({ data: 0, error: null }),
+          rpc: async (name, args) => {
+            if (name === 'sge_get_reset_generation') return { data: 0, error: null };
+            if (name === 'sge_transfer_rows') {
+              if (args.p_table_name === '__sge_capability_probe__') {
+                return { data: null, error: { message: 'Tabela não autorizada para transferência selectiva.' } };
+              }
+              if (isSource) throw new Error('A origem nunca pode receber escritas.');
+              writes.push({ table: args.p_table_name, rows: args.p_rows, mode: args.p_conflict_mode });
+              return { data: { affected_rows: args.p_rows.length }, error: null };
+            }
+            throw new Error('RPC inesperada: ' + name);
+          },
           removeAllChannels() {},
           from(table) {
             if (table === 'profiles') {
@@ -127,11 +138,7 @@ test('pré-visualiza e transfere Histórico Escolar usando VIP e sem escrever na
                   }
                 };
               },
-              upsert: async rows => {
-                if (isSource) throw new Error('A origem nunca pode receber escritas.');
-                writes.push({ table, rows });
-                return { error: null };
-              }
+              upsert: async () => { throw new Error('A transferência deve usar a RPC VIP, não upsert directo.'); }
             };
           }
         };
