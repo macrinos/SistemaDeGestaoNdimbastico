@@ -1838,29 +1838,7 @@
       return (ordem.indexOf(a) < 0 ? 99 : ordem.indexOf(a)) - (ordem.indexOf(b) < 0 ? 99 : ordem.indexOf(b));
     });
 
-    // Validar no servidor antes das leituras de reconciliação de qualquer
-    // lote que não seja de notas. Se estiver bloqueado, a fila local mantém-se
-    // intacta e não se fazem GETs remotos desnecessários.
-    const dataWriteTables = tabelas.filter(table => table !== 'notas');
-    let dataSyncWriteBlocked = false;
-    if (dataWriteTables.length) {
-      const pendingCount = dataWriteTables.reduce((total, table) => total + grouped.get(table).size, 0);
-      if (!client || typeof client.rpc !== 'function') {
-        dataSyncWriteBlocked = true;
-        falhas.push({ table: 'data_sync_write', count: pendingCount, error: new Error('Verificação de permissões de sincronização indisponível.') });
-      } else {
-        const { error: permissionError } = await client.rpc('sge_check_log_operation', {
-          p_operation: 'data_sync_write'
-        });
-        if (permissionError) {
-          dataSyncWriteBlocked = true;
-          falhas.push({ table: 'data_sync_write', count: pendingCount, error: permissionError });
-        }
-      }
-    }
-
     for (const table of tabelas) {
-      if (dataSyncWriteBlocked && table !== 'notas') continue;
       const batchItems = [...grouped.get(table).values()];
       for (let offset = 0; offset < batchItems.length; offset += 200) {
         const prioridadeNotas = !!(options && options.priorityNotes && table === 'notas');
@@ -2863,9 +2841,34 @@
       porTabela.get(item.table).push(item);
     }
 
+    // Autorizar antes da leitura de reconciliação. Os tombstones bloqueados
+    // permanecem na IndexedDB e não geram tentativas periódicas enquanto
+    // o Admin VIP mantiver a operação desactivada.
+    const blockedTables = new Set();
+    const client = fb.db && fb.db._supabaseClient;
+    const checkDeletePermission = async (operation, tables) => {
+      if (!tables.length) return;
+      const pendingCount = tables.reduce((total, table) => total + porTabela.get(table).length, 0);
+      let permissionError = null;
+      if (!client || typeof client.rpc !== 'function') {
+        permissionError = new Error('Verificação de permissões de eliminações indisponível.');
+      } else {
+        const result = await client.rpc('sge_check_log_operation', { p_operation: operation });
+        permissionError = result && result.error;
+      }
+      if (permissionError) {
+        tables.forEach(table => blockedTables.add(table));
+        falhas += pendingCount;
+        console.warn('[SGE-SYNC] Eliminações mantidas localmente; operação bloqueada ou sem autorização:', operation);
+      }
+    };
+    await checkDeletePermission('notes_write', porTabela.has('notas') ? ['notas'] : []);
+    await checkDeletePermission('data_sync_write', [...porTabela.keys()].filter(table => table !== 'notas'));
+
     // Uma leitura por lote e uma eliminação em batch por tabela, em vez de
     // getDoc + DELETE individuais para cada tombstone offline.
     for (const [table, items] of porTabela) {
+      if (blockedTables.has(table)) continue;
       for (let offset = 0; offset < items.length; offset += 100) {
         const lote = items.slice(offset, offset + 100);
         try {
@@ -2929,7 +2932,7 @@
     }
     if (conflitos) console.warn('[SGE-SYNC] Eliminações canceladas para preservar versões remotas mais recentes:', conflitos);
     if (enviados) console.log('[SGE-SYNC] Eliminações offline reconciliadas:', enviados);
-    if (falhas && _isOnline()) {
+    if (falhas && !blockedTables.size && _isOnline()) {
       clearTimeout(_deleteFlushTimer);
       _deleteFlushTimer = setTimeout(() => _flushPendingDeletes(), 20000);
     }
