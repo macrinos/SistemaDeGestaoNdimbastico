@@ -495,8 +495,8 @@
         const report = await transfer(source.value, target.value, cats, modeValue, progress => {
           setMessage('A transferir ' + progress.table + ' (' + progress.tableIndex + '/' + progress.tableCount + ') — ' + progress.processed + ' registos processados…');
         });
-        setMessage('Transferência concluída: ' + report.processed + ' registos processados.\n' +
-          report.report.map(item => item.table + ': ' + item.processed).join('\n') + '\n' + report.actorMapping + '\nDepois da transferência, sincroniza manualmente o projecto de destino para actualizar a cache local.');
+        setMessage('Transferência concluída: ' + report.processed + ' registos submetidos; ' + report.affected + ' aplicados.\n' +
+          report.report.map(item => item.table + ': ' + item.processed + ' submetidos / ' + item.affected + ' aplicados').join('\n') + '\n' + report.actorMapping + '\nDepois da transferência, sincroniza manualmente o projecto de destino para actualizar a cache local.');
         previewSignature = '';
       } catch (error) {
         const completed = Array.isArray(error.completedTables) && error.completedTables.length
