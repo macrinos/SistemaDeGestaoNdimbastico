@@ -66,7 +66,7 @@ test('as operações administrativas aceitam timestamps equivalentes e rejeitam 
   assert.equal(sameTimestamp('2026-12-23T21:41:17.353Z', '2026-12-23T21:41:18.353+00:00'), false);
   const source = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts'), 'utf8');
   assert.match(source, /function sameTimestamp\(a:unknown,b:unknown\)/);
-  assert.equal((source.match(/if\(!sameTimestamp\(old\.updated_at,expectedUpdatedAt\)\)/g) || []).length, 2);
+  assert.equal((source.match(/if\(!sameTimestamp\(old\.updated_at,expectedUpdatedAt\)\)/g) || []).length, 3);
 });
 
 test('a eliminação preserva o horário como Sem professor e remove referências operacionais', () => {
@@ -123,7 +123,7 @@ test('as abas que usam Directores de Turma actualizam os nomes a partir do roste
   assert.match(app, /nome:prof\?prof\.nome:'Sem professor'/);
   assert.ok(app.includes("key.match(/^([789])ª?\\s*(?:Classe\\s*)?([A-R])$/i)"));
   assert.ok(app.includes("key.match(/^([12])º?\\s*Ano\\s*EJA\\s*-?\\s*([A-R])$/i)"));
-  assert.match(app, /if\(rosterRaw !== _sgeTeacherDashboardStatsSourceRaw\)[\s\S]*?_sgeApplyLocalTeacherRosterDirectors\(\)/);
+  assert.match(app, /if\s*\(rosterRaw !== _sgeTeacherDashboardStatsSourceRaw\)[\s\S]*?_sgeApplyLocalTeacherRosterDirectors\(\)/);
 });
 
 test('a lista de júris exclui contas de professores eliminadas e fora do roster operacional', () => {
