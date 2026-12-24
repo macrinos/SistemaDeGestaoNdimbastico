@@ -25,7 +25,8 @@ const ALL_BTNS = [
   {id:'btn-imp-excel',      label:'Importar Alunos (Excel)'},
   {id:'btn-paste-lista',    label:'Colar Lista de Alunos'},
   {id:'btn-exp-excel',      label:'Exportar Excel (Lista Alunos)'},
-  {id:'btn-exp-excel-ter',  label:'Exportar Excel (Termo de Frequência)'},
+  {id:'btn-exp-excel-ter',  label:'Exportar Termo'},
+  {id:'btn-exp-excel-ter-all', label:'Exportar todos os termos'},
   {id:'btn-exp-excel-pg',   label:'Exportar Excel (Pauta Geral)'},
   {id:'btn-gerar-pauta-xlsm',label:'Gerar Pauta XLSM (modelo oficial)'},
   {id:'btn-exp-excel-pt',   label:'Exportar Excel (Pauta Trimestral)'},
@@ -5198,6 +5199,7 @@ function _sgeHistoricStatusLabel(status,classCode) {
     : {aprovado:'Transita',reprovado:'Não Transita',recurso:'Em Recurso',transferido:'Transferido/a',desistente:'Desistente',anulado:'Anulado',por_apurar:'Por Apurar'};
   return labels[String(status || '').toLowerCase()] || 'Por Apurar';
 }
+window._sgeHistoricStatusLabel = _sgeHistoricStatusLabel;
 
 function sitBadge(s) {
   if(!s) return '';
@@ -9752,6 +9754,7 @@ async function loadBol(){
 
 // ========== TERMOS ==========
 async function loadTermos(){
+  _terAidAtivo = null; // Não reutilizar um aluno de uma filtragem anterior.
   // Verificar permissão
   if (currentUser && currentUser.role === 'teacher') {
     toast('Acesso negado. Apenas administradores podem acessar Termos de Frequência.', 'error');
@@ -14904,7 +14907,17 @@ ${riscoHTML}
   if (btnPrintTer) btnPrintTer.addEventListener('click',()=>printArea('ter-print-area'));
 
   const btnExpExcelTer = document.getElementById('btn-exp-excel-ter');
-  if (btnExpExcelTer) btnExpExcelTer.addEventListener('click', ()=>{ if(window.SGEPrint78&&window.SGEPrint78.exportExcel) window.SGEPrint78.exportExcel('ter-print-area'); else exportarExcelTermo(); });
+  if (btnExpExcelTer) btnExpExcelTer.addEventListener('click', () => {
+    const exporter = window.SGETermosXLSM;
+    if (exporter && typeof exporter.exportSelected === 'function') exporter.exportSelected(_terAidAtivo);
+    else (window.toast || function(){})('O exportador XLSM dos Termos ainda não está carregado. Tente novamente.', 'error');
+  });
+  const btnExpExcelTerAll = document.getElementById('btn-exp-excel-ter-all');
+  if (btnExpExcelTerAll) btnExpExcelTerAll.addEventListener('click', () => {
+    const exporter = window.SGETermosXLSM;
+    if (exporter && typeof exporter.exportAll === 'function') exporter.exportAll();
+    else (window.toast || function(){})('O exportador XLSM dos Termos ainda não está carregado. Tente novamente.', 'error');
+  });
 
   // Cartão (custom print)
   const cartSearch = document.getElementById('cart-search');
@@ -15240,7 +15253,7 @@ async function loadControlTab() {
   const gB = document.getElementById('controlo-btns-grid');
   if (gB) {
     gB.innerHTML = ALL_BTNS.map(b => {
-      const checked = permBtns.includes(b.id) ? 'checked' : '';
+      const checked = (permBtns.includes(b.id) || (b.id === 'btn-exp-excel-ter-all' && permBtns.includes('btn-exp-excel-ter'))) ? 'checked' : '';
       return `<label style="display:flex;align-items:center;gap:8px;background:var(--bg2);padding:10px 12px;border-radius:8px;cursor:pointer;user-select:none">
         <input type="checkbox" class="btn-cb" data-btn="${b.id}" ${checked} style="width:16px;height:16px;cursor:pointer">
         <span style="font-size:13px">${b.label}</span>
@@ -15572,7 +15585,7 @@ function aplicarPermissoesParaProfessor() {
   ALL_BTNS.forEach(b => {
     const el = document.getElementById(b.id);
     if (!el) return;
-    const permitido = permBtns.includes(b.id);
+    const permitido = permBtns.includes(b.id) || (b.id === 'btn-exp-excel-ter-all' && permBtns.includes('btn-exp-excel-ter'));
     el.style.display = permitido ? '' : 'none';
     el.disabled = !permitido;
     el.title = permitido ? '' : 'Acesso restrito pelo administrador';

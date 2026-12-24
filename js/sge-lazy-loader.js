@@ -142,10 +142,23 @@
       .catch(showLoadError);
   }, true);
 
+  // Os Termos usam o modelo XLSM oficial; carregar dependências apenas quando o utilizador exporta.
+  document.addEventListener('click', event => {
+    const target = event.target && event.target.closest ? event.target : null;
+    const button = target && target.closest('#btn-exp-excel-ter, #btn-exp-excel-ter-all');
+    if (!button || loadedFeatures.has('termos-xlsm')) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const historyModules = HISTORY.filter(src => !src.startsWith('http://') && !src.startsWith('https://'));
+    loadFeature('termos-xlsm', [...historyModules, ...JSZIP_LIB, 'js/termos-xlsm-engine.js?v=20261224-template-v2'])
+      .then(() => { if (button.isConnected) button.click(); })
+      .catch(showLoadError);
+  }, true);
+
   // Operações Excel aguardam a biblioteca mesmo que o carregamento opcional da secção ainda esteja em curso.
   document.addEventListener('click', event => {
     const target = event.target && event.target.closest ? event.target : null;
-    const button = target && target.closest('#btn-imp-excel, #btn-exp-excel, #btn-relatorio-anomalias, #btn-exp-dados-excel, #btn-exp-excel-pt, #btn-exp-excel-pg, #btn-exp-excel-ter, #btn-exp-excel-cert, #btn-exp-excel-est, #btn-export-hist, #btn-exp-conf-docx, #ah-import-btn, #ah-generate-report');
+    const button = target && target.closest('#btn-imp-excel, #btn-exp-excel, #btn-relatorio-anomalias, #btn-exp-dados-excel, #btn-exp-excel-pt, #btn-exp-excel-pg, #btn-exp-excel-cert, #btn-exp-excel-est, #btn-export-hist, #btn-exp-conf-docx, #ah-import-btn, #ah-generate-report');
     if (!button) return;
     const withZip = button.id === 'btn-exp-conf-docx';
     const feature = withZip ? 'spreadsheet-docx-action' : 'spreadsheet-action';
