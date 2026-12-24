@@ -99,7 +99,7 @@ CREATE OR REPLACE FUNCTION private.sge_log_operation_allowed(p_operation text)
 RETURNS boolean
 LANGUAGE plpgsql STABLE SECURITY DEFINER
 SET search_path = ''
-AS $
+AS $function$
 DECLARE
   v_profile public.profiles%ROWTYPE;
   v_profile_key text;
@@ -128,7 +128,7 @@ BEGIN
   IF NOT FOUND THEN RETURN true; END IF;
   RETURN v_rule.enabled OR (v_rule.blocked_until IS NOT NULL AND v_rule.blocked_until <= now());
 END;
-$;
+$function$;
 
 CREATE OR REPLACE FUNCTION public.sge_sync_change_watermark()
 RETURNS bigint
@@ -208,7 +208,7 @@ BEGIN
     RAISE EXCEPTION 'Apenas o Administrador VIP pode alterar o Controlo de Consumo de Logs.' USING ERRCODE = '42501';
   END IF;
   IF p_profile NOT IN ('teacher','admin_non_vip')
-     OR p_operation NOT IN ('*','notes_write','teacher_roster_read','teacher_roster_write','teacher_sync')
+     OR p_operation NOT IN ('*','notes_write','teacher_roster_read','teacher_roster_write','teacher_sync','sync_incremental')
      OR p_enabled IS NULL THEN
     RAISE EXCEPTION 'Configuração de controlo inválida.';
   END IF;
