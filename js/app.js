@@ -5394,6 +5394,9 @@ function showTab(name){
 let _sgeLazyTabRequest = 0;
 function onLoad(n) {
   if (!currentUser) return;
+  if (n === 'controlo' && window.SGELogControls && typeof window.SGELogControls.load === 'function') {
+    window.SGELogControls.load();
+  }
   const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
   if (isAdmin && !isVip && ['definicoes','users','controlo','historico'].includes(n)) return;
   if (n === 'certificados' && !isAdmin) return;
