@@ -4,7 +4,7 @@ CREATE SCHEMA IF NOT EXISTS private;
 
 CREATE TABLE IF NOT EXISTS public.sge_log_control_rules (
   profile_key text NOT NULL CHECK (profile_key IN ('teacher','admin_non_vip')),
-  operation_key text NOT NULL CHECK (operation_key IN ('*','notes_write','data_sync_write','audit_log_write','manual_notes_sync','minipauta_sync','teacher_roster_read','teacher_roster_write','teacher_sync','sync_incremental','academic_history_write','audit_log_write')),
+  operation_key text NOT NULL CHECK (operation_key IN ('*','notes_write','data_sync_write','audit_log_write','manual_notes_sync','minipauta_sync','teacher_roster_read','teacher_roster_write','teacher_sync','sync_incremental','academic_history_write')),
   enabled boolean NOT NULL DEFAULT true,
   blocked_until timestamptz,
   reason text NOT NULL DEFAULT '',
@@ -105,7 +105,7 @@ LANGUAGE plpgsql SECURITY INVOKER
 SET search_path = ''
 AS $function$
 BEGIN
-  IF p_operation NOT IN ('notes_write','data_sync_write','manual_notes_sync','minipauta_sync','sync_incremental','academic_history_write') THEN
+  IF p_operation NOT IN ('notes_write','data_sync_write','audit_log_write','manual_notes_sync','minipauta_sync','sync_incremental','academic_history_write') THEN
     RAISE EXCEPTION 'Operação de sincronização inválida.' USING ERRCODE = '22023';
   END IF;
   PERFORM private.sge_assert_log_operation(p_operation);
@@ -226,7 +226,7 @@ BEGIN
     RAISE EXCEPTION 'Apenas o Administrador VIP pode alterar o Controlo de Consumo de Logs.' USING ERRCODE = '42501';
   END IF;
   IF p_profile NOT IN ('teacher','admin_non_vip')
-     OR p_operation NOT IN ('*','notes_write','data_sync_write','manual_notes_sync','minipauta_sync','teacher_roster_read','teacher_roster_write','teacher_sync','sync_incremental','academic_history_write')
+     OR p_operation NOT IN ('*','notes_write','data_sync_write','audit_log_write','manual_notes_sync','minipauta_sync','teacher_roster_read','teacher_roster_write','teacher_sync','sync_incremental','academic_history_write')
      OR p_enabled IS NULL THEN
     RAISE EXCEPTION 'Configuração de controlo inválida.';
   END IF;
