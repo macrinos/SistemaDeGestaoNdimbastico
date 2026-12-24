@@ -318,7 +318,8 @@ window.SGEProjectRegistry = {
       label: cfg.label,
       supabaseUrl: cfg.supabaseUrl,
       supabaseAnonKey: cfg.supabaseAnonKey,
-      status: cfg.status
+      status: cfg.status,
+      validationLevel: cfg.validationLevel
     } : null;
   },
   getActive: () => {
