@@ -17,7 +17,7 @@ Data da preparação: 2026-12-24
   - `20261224140000_sge_vip_database_authorization_hardening.sql`
   - `20261224141000_sge_vip_profile_scope_guard.sql`
 
-Resultado inicial: 76 ficheiros SQL no nível principal de `supabase/migrations`. Foram depois acrescentadas duas migrações de hardening VIP, totalizando 78 ficheiros activos.
+Resultado inicial: 76 ficheiros SQL no nível principal de `supabase/migrations`. Foram depois acrescentadas duas migrações de hardening VIP e três migrações do gestor de bases de dados, totalizando 81 ficheiros activos.
 
 ## Correspondência com a main
 
@@ -136,7 +136,8 @@ A branch continua isolada. A `main` permanece no commit `d9c86c7c3f2dee0a2f8181f
 | Migrações posteriores recuperadas | 22 |
 | Migrações adicionais da main | 2 |
 | Migrações adicionais de hardening | 3 |
-| **Migrações activas** | **78** |
+| Migrações do gestor de bases de dados | 3 |
+| **Migrações activas** | **81** |
 | Ficheiros originais preservados no arquivo | 86 |
 
 
@@ -185,3 +186,36 @@ A comparação do conteúdo implantado com a branch confirmou a presença desta 
 ### Fecho da comparação de horários para administradores não VIP (2026-12-24)
 
 A varredura identificou que a comparação baseada apenas nas atribuições interpretadas podia não detectar alterações a células de horário num formato não reconhecido pelo interpretador. A função `assertNonVipTeacherAssignmentsStable()` passou também a comparar integralmente os valores originais de `hor` e `hrs`, além das disciplinas, atribuições interpretadas, turno e metadados de turma. Assim, alterações a horários não reconhecidos são igualmente bloqueadas para administradores não VIP. A alteração foi aplicada apenas à branch experimental; a validação HTTP com sessões reais continua pendente.
+
+
+## Gestor de bases de dados Supabase (2026-12-24)
+
+Foram acrescentadas três migrações exclusivas do Control Plane do gestor:
+
+- `20261224170000_sge_database_manager_control_plane.sql`: cria as tabelas de configuração OAuth, estados PKCE, ligações, projectos geridos, trabalhos de transferência e auditoria. Todas têm RLS activo; `anon` e `authenticated` não recebem privilégios de leitura/escrita. Os segredos são guardados no Supabase Vault através de funções `SECURITY DEFINER` executáveis apenas por `service_role`.
+- `20261224171000_sge_database_manager_sequence_privileges.sql`: revoga explicitamente de `anon` e `authenticated` os privilégios da sequência de auditoria.
+- `20261224172000_sge_database_manager_schema_status.sql`: separa a saúde do projecto Supabase do estado de instalação/validação do esquema SGE.
+
+As três migrações foram aplicadas no projecto experimental `usddnemqmjnfpmmekiym`, nunca na MCN. Verificações SQL reais confirmaram RLS nas seis tabelas, ausência de SELECT para `anon` e `authenticated`, acesso de leitura para `service_role`, e execução das três funções Vault apenas por `service_role`. A sequência de auditoria também ficou sem privilégios de uso para os papéis de cliente.
+
+## Primeira etapa do gestor na aplicação
+
+- Foi criada a interface VIP `Definições → Sistema → Gestão de Bases de Dados Supabase`.
+- É possível registar localmente projectos existentes usando URL e chave pública publishable/anon; chaves `sb_secret_` e JWT `service_role` são rejeitadas.
+- Antes de alternar, o gestor exige validação da RPC `sge_get_reset_generation` e da tabela `cfg`.
+- O cliente Supabase usa uma chave de armazenamento Auth própria por projecto.
+- A IndexedDB mantém o nome original da MCN e usa uma base separada para cada projecto adicional.
+- Os cursores de sincronização, caches de perfil, permissões e filas locais são separados por projecto. A fila pendente da origem não é enviada para o destino; permanece guardada na IndexedDB da origem.
+- A alternância notifica os outros separadores e reinicia a aplicação. Remover uma ligação não apaga a IndexedDB nem o projecto remoto.
+- A branch foi alinhada, ao nível dos ficheiros de aplicação afectados, com as versões actuais da `main`; não foi feito merge nem alteração na `main`.
+
+### Limites ainda não concluídos
+
+A interface actual cobre o registo e alternância entre projectos SGE já preparados. O provisionamento automático via Supabase Management API/OAuth e a transferência selectiva de dados ainda não estão ligados à interface nem certificados. A criação de um projecto remoto não deve ser considerada concluída até o provisionador também instalar todas as migrações activas, Edge Functions, configuração Auth, Storage e Realtime, e validar o resultado. Não existe ainda OAuth App registada para o SGE.
+
+### Testes desta etapa
+
+- Verificação sintáctica executada em JavaScript para `supabase-init.js`, `app.js`, `sge-auth.js`, `sge-sync.js`, `sge-user-admin.js`, `sge-database-manager.js`, Service Worker e ficheiro de testes.
+- Harness comportamental executado no runtime V8: 15 verificações passaram, incluindo preservação da IndexedDB MCN, isolamento por projecto, rejeição de chaves secret/service_role, exigência de validação SGE, alternância de ida/volta e preservação de cache ao remover uma ligação.
+- As verificações não equivalem a testes Node/PowerShell nem a testes no browser. A aplicação ainda não foi testada visualmente com duas bases reais.
+- Não foi criado nem implantado um novo Edge Function de gestão: a tentativa de criar o ficheiro da função foi bloqueada pelas verificações de segurança da ferramenta. Não declarar OAuth, provisionamento ou transferência como implementados.
