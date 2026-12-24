@@ -198,7 +198,7 @@
     window.dispatchEvent(new CustomEvent('sge-db-manager-rendered'));
 
     const roadmap = el('div','alert a-wa');
-    roadmap.textContent = 'Provisionamento automático de projectos (organização, região e computação) e transferência selectiva de dados ainda dependem da integração segura com a Supabase Management API. Não estão activos nesta etapa; não é feita qualquer cópia ou eliminação de dados.';
+    roadmap.textContent = 'O registo e a alternância entre projectos existentes estão disponíveis. A transferência selectiva já está disponível para as categorias apresentadas abaixo, usando sessões VIP e RLS. O provisionamento automático de novos projectos ainda depende da integração OAuth segura com a Supabase Management API; a instalação automática do esquema SGE também está pendente.';
     root.appendChild(roadmap);
 
     const message = el('div','alert a-in');
