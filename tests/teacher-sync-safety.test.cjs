@@ -6,6 +6,7 @@ const path = require('node:path');
 
 const html = fs.readFileSync(path.join(__dirname, '..', 'Sistema_Gestao_Professores (11).html'), 'utf8');
 const app = fs.readFileSync(path.join(__dirname, '..', 'js', 'app.js'), 'utf8');
+const edge = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts'), 'utf8');
 const authConfig = html.match(/auth:\{[^}]+\}/);
 assert.ok(authConfig, 'Configuração de autenticação Supabase não encontrada.');
 
@@ -106,6 +107,27 @@ test('a pesquisa de professores filtra sem recarregar nem recriar o campo a cada
   assert.match(fn, /if\(k==='filter'\)c\.oninput=update/);
   assert.match(fn, /filterState\[k\]=c\.value;renderVisible\(\)/);
   assert.doesNotMatch(fn, /c\.onchange=c\.oninput=.*loadDefProfDiscs\(\)/);
+});
+
+test('as abas que usam Directores de Turma actualizam os nomes a partir do roster local', () => {
+  assert.match(app, /function _sgeApplyLocalTeacherRosterDirectors\(\)/);
+  assert.match(app, /_sgeApplyLocalTeacherRosterDirectors\(\);/);
+  assert.match(app, /nome:prof\?prof\.nome:'Sem professor'/);
+  assert.match(app, /if\(rosterRaw !== _sgeTeacherDashboardStatsSourceRaw\)[\s\S]*?_sgeApplyLocalTeacherRosterDirectors\(\)/);
+});
+
+test('a lista de júris exclui contas de professores eliminadas e fora do roster operacional', () => {
+  const at = app.indexOf('async function loadJurisConselho()');
+  const end = app.indexOf('async function _guardarJuriProf', at);
+  assert.ok(at >= 0 && end > at, 'loadJurisConselho() não encontrada.');
+  const fn = app.slice(at, end);
+  assert.match(fn, /removedIds\.has\(String\(u\.id\)\)/);
+  assert.match(fn, /matches\.length===1/);
+});
+
+test('os horários órfãos usam a disciplina guardada quando as células não a repetem', () => {
+  assert.match(app, /String\(t&&t\.disc\|\|'\'\)\.split\(\/\[;,\]\//);
+  assert.match(edge, /ds:Array\.isArray\(nextTeacher\.ds\)\?nextTeacher\.ds\.filter\(Boolean\):\[\]/);
 });
 
 test('o sistema principal não recupera professores eliminados a partir de contas locais e identifica horários órfãos', () => {
