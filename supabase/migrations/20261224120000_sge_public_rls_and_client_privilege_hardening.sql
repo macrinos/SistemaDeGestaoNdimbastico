@@ -3,6 +3,24 @@
 
 BEGIN;
 
+-- The ALL TABLES revokes below require ownership or membership in the owner.
+-- Fail with a clear message before touching any ACL if public objects are
+-- owned by a role other than the migration role.
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1
+    FROM pg_catalog.pg_class AS c
+    JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public'
+      AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+      AND c.relowner <> 'postgres'::regrole
+  ) THEN
+    RAISE EXCEPTION 'Public tables/views must be owned by postgres before privilege hardening';
+  END IF;
+END;
+$$;
+
 -- Keep only the DML privileges required by the SGE on API client roles.
 REVOKE TRUNCATE, REFERENCES, TRIGGER
   ON ALL TABLES IN SCHEMA public
@@ -78,6 +96,21 @@ $$;
 
 -- Protect future public tables. Only postgres may create them: the migration
 -- role cannot safely change supabase_admin's default ACLs.
+DO $$
+DECLARE
+  v_existing_function_owner oid;
+BEGIN
+  SELECT p.proowner
+    INTO v_existing_function_owner
+  FROM pg_catalog.pg_proc AS p
+  WHERE p.oid = pg_catalog.to_regprocedure('public.rls_auto_enable()');
+
+  IF FOUND AND v_existing_function_owner <> 'postgres'::regrole THEN
+    RAISE EXCEPTION 'Existing public.rls_auto_enable() is not owned by postgres';
+  END IF;
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION public.rls_auto_enable()
 RETURNS event_trigger
 LANGUAGE plpgsql
@@ -127,14 +160,16 @@ DECLARE
   v_existing_function oid;
   v_existing_tags text[];
   v_existing_event text;
+  v_existing_owner oid;
 BEGIN
-  SELECT evtfoid, evttags, evtevent
-    INTO v_existing_function, v_existing_tags, v_existing_event
+  SELECT evtfoid, evttags, evtevent, evtowner
+    INTO v_existing_function, v_existing_tags, v_existing_event, v_existing_owner
   FROM pg_catalog.pg_event_trigger
   WHERE evtname = 'ensure_rls';
 
   IF FOUND THEN
     IF v_existing_function <> v_function
+       OR v_existing_owner <> 'postgres'::regrole
        OR v_existing_event IS DISTINCT FROM 'ddl_command_end'
        OR v_existing_tags IS DISTINCT FROM ARRAY['CREATE TABLE', 'CREATE TABLE AS', 'SELECT INTO']::text[] THEN
       RAISE EXCEPTION 'Event trigger ensure_rls already exists with an unexpected definition';
