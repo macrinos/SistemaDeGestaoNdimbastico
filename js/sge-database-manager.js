@@ -139,8 +139,15 @@
     });
     try {
       const sessionResult = await client.auth.getSession();
-      const session = sessionResult.data && sessionResult.data.session;
-      if (sessionResult.error || !session) throw new Error('Inicia sessão como Administrador VIP no projecto SGE activo.');
+      let session = sessionResult.data && sessionResult.data.session;
+      if (sessionResult.error || !session) throw new Error('Inicia sessão como Administrador VIP na base central MCN.');
+      if (session.expires_at && Number(session.expires_at) * 1000 <= Date.now() + 60_000) {
+        const refreshed = await client.auth.refreshSession();
+        if (refreshed.error || !refreshed.data || !refreshed.data.session) {
+          throw new Error('A sessão VIP da MCN expirou. Inicia sessão novamente na base central.');
+        }
+        session = refreshed.data.session;
+      }
       const response = await fetch(cfg.supabaseUrl.replace(/\/+$/, '') + '/functions/v1/sge-database-provisioner', {
         method: 'POST',
         headers: {
