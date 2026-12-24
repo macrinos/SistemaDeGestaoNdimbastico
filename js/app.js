@@ -5350,10 +5350,10 @@ function _sgeApplyTeacherRosterDirectors(roster){
  const automaticos=[];
  Object.entries(roster.dtm).forEach(([label,profId])=>{
   const key=String(label||'').trim();
-  let m=key.match(/^([789])ª?\\s*(?:Classe\\s*)?([A-R])$/i);
+  let m=key.match(/^([789])ª?\s*(?:Classe\s*)?([A-R])$/i);
   let classe=m?m[1]:null,turma=m?m[2].toUpperCase():null;
   if(!m){
-   m=key.match(/^([12])º?\\s*Ano\\s*EJA\\s*-?\\s*([A-R])$/i);
+   m=key.match(/^([12])º?\s*Ano\s*EJA\s*-?\s*([A-R])$/i);
    if(m){classe='EJA'+m[1];turma=m[2].toUpperCase();}
   }
   if(!classe||!turma)return;
