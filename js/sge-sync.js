@@ -1863,6 +1863,7 @@
         falhas.push({ table: operation, count: pendingCount, error: permissionError });
       }
     };
+    await checkWritePermission('manual_notes_sync', tabelas.includes('notas') ? ['notas'] : []);
     await checkWritePermission('data_sync_write', dataWriteTables);
     await checkWritePermission('audit_log_write', auditWriteTables);
 
