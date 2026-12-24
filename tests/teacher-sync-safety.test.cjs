@@ -264,9 +264,16 @@ test('o sistema principal invalida a cache e actualiza Directores quando o módu
   assert.ok(at >= 0 && end > at, 'Listener de alterações do roster não encontrado.');
   const listener = app.slice(at, end);
   assert.match(listener, /event\.key!=='rh_prof_v2_rqmkhnzuovpcgrsbbcdm'/);
-  assert.match(listener, /_sgeTeacherRosterCache=null;_sgeTeacherRosterCacheAt=0/);
-  assert.match(listener, /_sgeTeacherDashboardStatsDirty=true/);
-  assert.match(listener, /_sgeApplyLocalTeacherRosterDirectors\(\)/);
-  assert.doesNotMatch(listener, /functions\.invoke|\.from\(/,
+  assert.match(listener, /_sgeHandleLocalTeacherRosterChange\(\)/);
+  const refreshAt = app.indexOf('function _sgeHandleLocalTeacherRosterChange()');
+  const refreshEnd = app.indexOf("\nwindow.addEventListener('storage'", refreshAt);
+  assert.ok(refreshAt >= 0 && refreshEnd > refreshAt);
+  const refresh = app.slice(refreshAt, refreshEnd);
+  assert.match(refresh, /_sgeTeacherRosterCache=null;_sgeTeacherRosterCacheAt=0/);
+  assert.match(refresh, /_sgeTeacherDashboardStatsDirty=true/);
+  assert.match(refresh, /_sgeApplyLocalTeacherRosterDirectors\(\)/);
+  assert.match(refresh, /if\(changed&&document\.getElementById\('d-dt-list'\)/);
+  assert.match(refresh, /Promise\.resolve\(renderDT\(\)\)/);
+  assert.doesNotMatch(refresh, /functions\.invoke|\.from\(/,
     'A propagação entre janelas não deve iniciar consultas ao Supabase.');
 });
