@@ -47,3 +47,14 @@ test('painel de professores reutiliza a cache de 10 segundos do bloqueio de nota
   assert.match(block, /await ler\\(false\\)/);
   assert.doesNotMatch(block, /await ler\\(true\\)/);
 });
+
+test('bloqueio de notas não consulta cfg sem sessão autenticada', () => {
+  const source = read('js/app.js');
+  const start = source.indexOf('async function ler(forcar)');
+  const end = source.indexOf('async function gravar(novo)', start);
+  assert.ok(start >= 0 && end > start, 'função de leitura do bloqueio encontrada');
+  const block = source.slice(start, end);
+  assert.match(block, /raw\.auth\.getSession\(\)/);
+  assert.match(block, /if \(!sessionData \|\| !sessionData\.session\) \{ estado = lerCache\(\); return estado; \}/);
+  assert.ok(block.indexOf('raw.auth.getSession()') < block.indexOf("raw.from('cfg')"));
+});
