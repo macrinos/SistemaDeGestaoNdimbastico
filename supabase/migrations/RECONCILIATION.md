@@ -17,7 +17,7 @@ Data da preparação: 2026-12-24
   - `20261224140000_sge_vip_database_authorization_hardening.sql`
   - `20261224141000_sge_vip_profile_scope_guard.sql`
 
-Resultado inicial: 76 ficheiros SQL no nível principal de `supabase/migrations`. Foram depois acrescentadas duas migrações de hardening VIP e três migrações do gestor de bases de dados, totalizando 81 ficheiros activos.
+Resultado inicial: 76 ficheiros SQL no nível principal de `supabase/migrations`. Foram depois acrescentadas duas migrações de hardening VIP e quatro migrações do gestor de bases de dados/transferência, totalizando 82 ficheiros activos.
 
 ## Correspondência com a main
 
@@ -34,7 +34,7 @@ Os 86 ficheiros SQL que estavam na `main` foram preservados, sem alteração de 
 
 `supabase/migrations/_archive/main-before-reconciliation/`
 
-O arquivo é histórico e **não deve ser aplicado**. Apenas os 81 ficheiros SQL directamente no nível principal de `supabase/migrations` constituem a sequência executável desta preparação.
+O arquivo é histórico e **não deve ser aplicado**. Apenas os 82 ficheiros SQL directamente no nível principal de `supabase/migrations` constituem a sequência executável desta preparação.
 
 ## Segurança e limites
 
@@ -136,8 +136,8 @@ A branch continua isolada. A `main` permanece no commit `d9c86c7c3f2dee0a2f8181f
 | Migrações posteriores recuperadas | 22 |
 | Migrações adicionais da main | 2 |
 | Migrações adicionais de hardening | 3 |
-| Migrações do gestor de bases de dados | 3 |
-| **Migrações activas** | **81** |
+| Migrações do gestor de bases de dados/transferência | 4 |
+| **Migrações activas** | **82** |
 | Ficheiros originais preservados no arquivo | 86 |
 
 
@@ -214,19 +214,30 @@ As três migrações foram aplicadas no projecto experimental `usddnemqmjnfpmmek
 - A alternância notifica os outros separadores e reinicia a aplicação. Remover uma ligação não apaga a IndexedDB nem o projecto remoto.
 - A branch foi alinhada, ao nível dos ficheiros de aplicação afectados, com as versões actuais da `main`; não foi feito merge nem alteração na `main`.
 
+### RPC de transferência selectiva (2026-12-24)
+
+Migração adicional: `20261224173000_sge_selective_database_transfer_rpc.sql`.
+
+- Cria `public.sge_transfer_rows`, `SECURITY DEFINER`, owner `postgres`, `search_path = ''`.
+- Exige `auth.uid()` e `private.is_admin_vip()`; execução concedida apenas a `authenticated`. `anon` e `service_role` não têm EXECUTE.
+- A função só aceita as 23 tabelas da whitelist do gestor, lotes até 250 registos e modos `skip`/ `overwrite`. Deriva a chave primária do catálogo PostgreSQL; não aceita nomes de tabelas arbitrários e não executa DELETE.
+- Cria `sge_data_transfer_audit`, com RLS activo; `anon` e `authenticated` não têm SELECT, e `service_role` tem SELECT. A sequência de auditoria também não é utilizável por papéis cliente.
+- A migração foi aplicada no projecto experimental. SQL confirmou owner, SECURITY DEFINER, ACL exacta e RLS/ACL da auditoria. Um teste SQL com identidade ausente foi rejeitado com `42501`. O teste positivo com sessão Auth VIP real ainda não foi executado.
+- O cliente testa a presença da RPC antes de pré-visualizar e chama-a para cada lote. Não envia `service_role` ao browser; a função é a única excepção privilegiada e verifica VIP em cada chamada.
+
 ### Limites ainda não concluídos
 
 A interface cobre o registo e alternância entre projectos SGE existentes e a transferência selectiva das categorias indicadas. A transferência não inclui contas Auth, perfis, utilizadores, professores, permissões, comunicações, arquivos/ficheiros Storage, tabelas de arquivo de ano lectivo, logs de identidade nem filas de sincronização; essas áreas exigem procedimentos próprios e mapeamento adicional.
 
-O provisionamento automático via Supabase Management API/OAuth continua por implementar. O esquema Control Plane está preparado, mas ainda não existe Edge Function de gestão, OAuth App registada nem fluxo de criação automática. A criação de um projecto remoto não deve ser considerada concluída até o provisionador instalar todas as 81 migrações activas, Edge Functions, configuração Auth, Storage e Realtime, criar/validar a conta VIP e executar testes reais.
+O provisionamento automático via Supabase Management API/OAuth continua por implementar. O esquema Control Plane e a RPC de transferência estão preparados, mas ainda não existe Edge Function de gestão, OAuth App registada nem fluxo de criação automática. A criação de um projecto remoto não deve ser considerada concluída até o provisionador instalar todas as 82 migrações activas, Edge Functions, configuração Auth, Storage e Realtime, criar/validar a conta VIP e executar testes reais.
 
 ### Testes desta etapa
 
 - Verificação sintáctica executada para `supabase-init.js`, `app.js`, `sge-auth.js`, `sge-sync.js`, `sge-user-admin.js`, `sge-database-manager.js`, `sge-database-transfer.js`, os dois ficheiros de teste e `sw.js`.
 - Harness comportamental V8 da alternância: 9 verificações passaram, incluindo preservação da IndexedDB MCN, chaves locais legadas, rejeição de `sb_secret_` e JWT `service_role`, validação RPC-only sem sessão, validação autenticada com VIP, rejeição de sessão não VIP e persistência do nível de validação.
-- Harness comportamental V8 da transferência: manifesto e ordem das dependências verificados; 9 tabelas de Histórico Escolar pré-visualizadas e processadas num teste com clientes Supabase simulados; zero escritas na origem; referências do VIP mapeadas para o VIP destino e referências de outros utilizadores anuladas.
+- Harness comportamental V8 da transferência: manifesto e ordem das dependências verificados; 9 tabelas de Histórico Escolar pré-visualizadas e processadas num teste com clientes Supabase simulados através da RPC VIP; zero escritas na origem; referências do VIP mapeadas para o VIP destino e referências de outros utilizadores anuladas.
 - Testes específicos da fila offline: alterações em memória, fila local de configuração e fila IndexedDB simulada bloquearam a transferência.
 - Consulta SQL read-only na MCN confirmou que `anon` não tem SELECT em `cfg`, enquanto `authenticated` tem. Por isso, a validação foi corrigida: sem sessão verifica apenas a RPC; com sessão exige VIP activo e confirma `cfg`.
-- As migrações do Control Plane foram aplicadas e verificadas por SQL real no projecto experimental. Nenhuma migração foi aplicada na MCN.
+- As migrações do Control Plane e a RPC de transferência foram aplicadas e verificadas por SQL real no projecto experimental; a função rejeitou chamada sem identidade. Nenhuma migração foi aplicada na MCN.
 - Os testes V8 são harnesses de execução, não testes Node/PowerShell nem testes no browser. Não foi executada transferência real entre duas bases; o teste de transferência usou clientes simulados. Ainda falta o utilizador executar `node --test tests/supabase-database-manager.test.cjs tests/sge-database-transfer.test.cjs` em PowerShell e testar no browser.
 - Não foi criado nem implantado um Edge Function de gestão: a tentativa de criar o ficheiro da função foi bloqueada pelas verificações de segurança da ferramenta. Não declarar OAuth ou provisionamento automático como implementados.
