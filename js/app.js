@@ -1098,7 +1098,8 @@ async function loadDefProfDiscs() {
     el.innerHTML='<div class="empty">A lista central de professores não está disponível. Actualize a lista na Gestão de Professores.</div>';
     return;
   }
-  const accountUsers=users.filter(u=>u.role==='teacher'&&u.status==='approved');
+  const removedAccountIds=new Set((Array.isArray(roster.removedTeacherAccountIds)?roster.removedTeacherAccountIds:[]).map(String));
+  const accountUsers=users.filter(u=>u.role==='teacher'&&u.status==='approved'&&!removedAccountIds.has(String(u.id)));
   let profs=_sgeActiveTeacherRoster(roster).map(p=>{
     const assignments=_sgeTeacherAssignments(p),disciplines=[...new Set(assignments.map(x=>x.disciplina).filter(Boolean))];
     const classes=[...new Set(assignments.map(x=>x.classe))],turmas=[...new Set(assignments.map(x=>x.turma))];
@@ -1164,10 +1165,10 @@ async function exportarEstadoLancamentosProfessores() {
     try { roster = await _sgeGetTeacherRoster(false); }
     catch (error) { console.warn('[SGE] Não foi possível ler o cadastro central de professores:', error); }
 
-    const accountUsers = (Array.isArray(users) ? users : [])
-      .filter(user => user && user.role === 'teacher' && user.status === 'approved');
-
     if (!roster) throw new Error('A lista central de professores não está disponível. A exportação foi bloqueada para evitar incluir contas antigas.');
+    const removedAccountIds=new Set((Array.isArray(roster.removedTeacherAccountIds)?roster.removedTeacherAccountIds:[]).map(String));
+    const accountUsers = (Array.isArray(users) ? users : [])
+      .filter(user => user && user.role === 'teacher' && user.status === 'approved' && !removedAccountIds.has(String(user.id)));
     let professores = _sgeActiveTeacherRoster(roster)
       .map(prof => {
         const assignments = _sgeTeacherAssignments(prof);
