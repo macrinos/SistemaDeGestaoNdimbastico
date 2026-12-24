@@ -14,8 +14,10 @@ Data da preparação: 2026-12-24
   - `20261223130000_sge_minipautas_global_edit_lock.sql`
 - Foi acrescentada uma migração de hardening para reproduzir a protecção RLS da MCN e remover privilégios DDL/destrutivos dos papéis de cliente:
   - `20261224120000_sge_public_rls_and_client_privilege_hardening.sql`
+  - `20261224140000_sge_vip_database_authorization_hardening.sql`
+  - `20261224141000_sge_vip_profile_scope_guard.sql`
 
-Resultado: 76 ficheiros SQL no nível principal de `supabase/migrations`.
+Resultado inicial: 76 ficheiros SQL no nível principal de `supabase/migrations`. Foram depois acrescentadas duas migrações de hardening VIP, totalizando 78 ficheiros activos.
 
 ## Correspondência com a main
 
@@ -113,6 +115,23 @@ A validação estática das Edge Functions e a correspondência do código impla
 | Migrações-base recuperadas | 51 |
 | Migrações posteriores recuperadas | 22 |
 | Migrações adicionais da main | 2 |
-| Migração de hardening adicional | 1 |
-| **Migrações activas** | **76** |
+| Migrações adicionais de hardening | 3 |
+| **Migrações activas** | **78** |
 | Ficheiros originais preservados no arquivo | 86 |
+
+
+## Hardening adicional de autorização VIP (2026-12-24)
+
+Foram acrescentadas duas migrações após a validação de segurança do projecto experimental:
+
+- `20261224140000_sge_vip_database_authorization_hardening.sql`:
+  - cria `private.is_admin_vip()`, que exige simultaneamente o UUID autenticado do perfil, `role='admin'`, `status='active'` e o e-mail VIP fixo;
+  - restringe INSERT de perfis, escrita de `teacher_permissions`, `teachers` e `users` ao VIP;
+  - mantém as leituras administrativas existentes e a actualização dos próprios campos não privilegiados;
+  - reforça `private.protect_profile_privileges()` para impedir que administradores normais alterem privilégios de outros perfis ou os seus próprios campos privilegiados.
+- `20261224141000_sge_vip_profile_scope_guard.sql`:
+  - estende a protecção do trigger aos campos `disciplinas` e `teacher_id`, evitando auto-alteração de âmbito/atribuições por utilizadores não VIP.
+
+As duas migrações foram aplicadas no projecto experimental `usddnemqmjnfpmmekiym`, sem aplicação na MCN. Consultas de verificação confirmaram as políticas VIP, o proprietário `postgres` das funções, execução de `is_admin_vip()` por `authenticated` e negação a `anon`, e a presença do trigger na tabela `profiles`. Sem sessão, `is_admin()` e `is_admin_vip()` devolvem `false`.
+
+Limite dos testes: o projecto experimental não tem contas Auth, pelo que não foram executados testes dinâmicos com sessões reais de Administrador VIP e não VIP. Os avisos SECURITY DEFINER anteriores permanecem, sem relação directa com as duas novas migrações. A validação de Auth/Edge Functions por HTTP continua pendente.
