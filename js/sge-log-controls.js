@@ -2,7 +2,9 @@
   'use strict';
   const OPERATIONS = [
     { key: '*', label: 'Todas as operações', detail: 'Regra geral do perfil' },
-    { key: 'notes_write', label: 'Gravar / sincronizar notas', detail: 'Inclui notas e Mini-Pautas' },
+    { key: 'manual_notes_sync', label: 'Sincronização manual de notas', detail: 'RPC sge_sync_note_fields' },
+    { key: 'minipauta_sync', label: 'Sincronização Mini-Pautas', detail: 'RPC sge_sync_minipauta_notes' },
+    { key: 'notes_write', label: 'Outras gravações directas de notas', detail: 'Protecção de segurança para escritas fora das RPCs habituais' },
     { key: 'teacher_roster_read', label: 'Consultar Força de Trabalho', detail: 'Leitura do roster central' },
     { key: 'teacher_roster_write', label: 'Guardar Força de Trabalho', detail: 'Guardar alterações no roster' },
     { key: 'teacher_sync', label: 'Sincronizar professores', detail: 'Sincronização de contas e perfis' },
