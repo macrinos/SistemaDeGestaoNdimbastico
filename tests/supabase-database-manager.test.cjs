@@ -130,9 +130,12 @@ test('regressa à MCN sem apagar os dados locais do projecto secundário', async
   });
   await window.SGEProjectRegistry.validate(project.projectId);
   window.SGEProjectRegistry.activate(project.projectId);
+  const cacheKey = window._sgeProjectStorageKey('sge_sync_cursor_notas');
+  localStorage.setItem(cacheKey, '42');
   window.SGEProjectRegistry.activate('rqmkhnzuovpcgrsbbcdm');
 
   assert.equal(window._sgeIndexedDbName(), 'SGEv4_MCN_rqmkhnzuovpcgrsbbcdm');
   assert.ok(localStorage.getItem('sge_database_projects_v1'));
   assert.equal(window.SGEProjectRegistry.remove(project.projectId), true);
+  assert.equal(localStorage.getItem(cacheKey), '42');
 });
