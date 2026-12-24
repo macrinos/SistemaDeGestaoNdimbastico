@@ -147,3 +147,10 @@ test('project creation uses the current region_selection field and not deprecate
   assert.match(managerSource, /api_gateway_keys_secret_read/);
   assert.match(managerSource, /database_migrations_write/);
 });
+
+test('the reset generation row is seeded by the final migration', () => {
+  assert.match(functionSource, /20261224214028_sge_seed_reset_generation_state\.sql/);
+  assert.match(functionSource, /sge_system_reset_state \(id, generation\)/);
+  assert.match(functionSource, /set_config\('sge\.allow_reset', 'on', true\)/);
+  assert.match(functionSource, /values \(true, 0\)\s+on conflict \(id\) do nothing/i);
+});
