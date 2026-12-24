@@ -31,6 +31,8 @@ function assertNonVipRosterIntegrity(previousRows:any[],incomingRows:any[]){
  const incoming=new Set(incomingRows.map((t:any)=>String(t.id)));
  const removed=[...previous].filter(id=>!incoming.has(id));
  if(removed.length)throw new Error("Apenas o Administrador VIP pode remover professores ou contas da lista operacional.");
+ const added=[...incoming].filter(id=>!previous.has(id));
+ if(added.length)throw new Error("Apenas o Administrador VIP pode adicionar professores à lista operacional.");
  const incomingById=new Map<string,any>(incomingRows.map((t:any):[string,any]=>[String(t.id),t]));
  const previousById=new Map<string,any>(previousRows.map((t:any):[string,any]=>[String(t.id),t]));
  for(const previousRow of previousRows){
