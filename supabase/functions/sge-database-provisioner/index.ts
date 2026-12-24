@@ -158,7 +158,7 @@ async function sha256Base64Url(value: string) {
 }
 
 function functionCallbackUrl() {
-  return SUPABASE_URL.replace(/\/+$/, "") + "/functions/v1/" + FUNCTION_NAME + "?action=callback";
+  return SUPABASE_URL.replace(/\/+$/, "") + "/functions/v1/" + FUNCTION_NAME;
 }
 
 function safeReturnOrigin(value: unknown) {
@@ -1168,7 +1168,7 @@ Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders(req) });
 
   const url = new URL(req.url);
-  if (req.method === "GET" && url.searchParams.get("action") === "callback") {
+  if (req.method === "GET" && (url.searchParams.has("code") || url.searchParams.has("error"))) {
     try { return await handleOAuthCallback(req); }
     catch (_) { return new Response("Não foi possível concluir a ligação OAuth. Volta ao SGE e tenta novamente.", { status: 500 }); }
   }
