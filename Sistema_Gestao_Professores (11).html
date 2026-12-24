@@ -271,10 +271,21 @@ function formacaoAplicarFT(r,p){
  });
  p.espMed=p.fm[1]||p.espMed||'';p.espFac=p.fs[1]||p.espFac||'';
 }
+function forcaActualizarPlanificacaoFormacao(r,p){
+ if(!r||!p)return;
+ const id=String(p.id),snapshot=JSON.parse(JSON.stringify(formacaoFTGarantir(r)));
+ const updatePlan=row=>{
+  if(!row||String(row.professorId||'')!==id)return;
+  row.formacao=JSON.parse(JSON.stringify(snapshot));
+ };
+ if(Array.isArray(DB.planificacaoDocente))DB.planificacaoDocente.forEach(updatePlan);
+ if(p.planificacaoImportada)updatePlan(p.planificacaoImportada);
+}
 function formacaoFTSet(r,nivel,campo,valor){
  const f=formacaoFTGarantir(r);f[nivel][campo]=valor;
  const p=(DB.profs||[]).find(x=>String(x.id)===String(r.operacionalProfessorId||''));
- if(p){formacaoDefinir(p,nivel,campo,valor);save();}
+ if(p){formacaoDefinir(p,nivel,campo,valor);forcaActualizarPlanificacaoFormacao(r,p);}
+ save();
 }
 function formacaoValor(p,nivel,campo){formacaoGarantir(p);const a={medio:p.fm,superior:p.fs,mestrado:p.ms}[nivel];return a[{habilitacoes:0,especialidade:1,instituicao:2}[campo]]||'';}
 function formacaoDefinir(p,nivel,campo,valor){formacaoGarantir(p);const a={medio:p.fm,superior:p.fs,mestrado:p.ms}[nivel],i={habilitacoes:0,especialidade:1,instituicao:2}[campo];a[i]=valor;if(nivel==='medio'&&campo==='especialidade')p.espMed=valor;if(nivel==='superior'&&campo==='especialidade')p.espFac=valor;}
@@ -294,7 +305,7 @@ function forcaSet(r,key,value){
   if(Array.isArray(DB.planificacaoDocente))DB.planificacaoDocente.forEach(updatePlan);
   if(p.planificacaoImportada)updatePlan(p.planificacaoImportada);
  }
- if(key==='instituicaoMedia'){formacaoGarantir(p);p.fm[2]=value;const f=formacaoFTGarantir(r);f.medio.instituicao=value;}
+ if(key==='instituicaoMedia'){formacaoGarantir(p);p.fm[2]=value;const f=formacaoFTGarantir(r);f.medio.instituicao=value;forcaActualizarPlanificacaoFormacao(r,p);}
 }
 
 function forcaNovo(){
