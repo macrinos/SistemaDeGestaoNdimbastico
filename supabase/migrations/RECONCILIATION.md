@@ -71,6 +71,41 @@ A instalação revelou três dependências que não estavam completamente repres
 - Não foram criados utilizadores, alunos, professores nem dados escolares no projecto de teste.
 - Não foi aplicada qualquer alteração na MCN, nem feita qualquer alteração na `main`, merge ou deploy de produção.
 
+
+## Validação complementar de Auth e Edge Functions
+
+### Edge Functions
+
+- Foram consultadas as versões efectivamente implantadas de `manage-users` e `reset-system`.
+- Os conteúdos implantados de ambos os `index.ts` coincidem byte a byte com os ficheiros da branch neste commit; o `deno.json` de `manage-users` também coincide.
+- Ambas estão `ACTIVE`, versão 1, com `verify_jwt=true`.
+- Foram executadas verificações estáticas automatizadas sobre o código implantado:
+  - método HTTP limitado a POST (com OPTIONS para CORS);
+  - validação da sessão com `auth.getUser(token)`;
+  - exigência de perfil administrativo activo;
+  - lista explícita de acções reservadas ao VIP em `manage-users`;
+  - validação de geração nas operações mutáveis;
+  - identidade VIP e perfil activo no reset;
+  - confirmação literal `RESETAR` validada antes da chamada RPC;
+  - RPC de reset, remoção de outras contas Auth e limpeza do bucket de arquivos;
+  - preservação explícita do bucket `school-assets`;
+  - nenhuma variável personalizada: apenas `SUPABASE_URL`, `SUPABASE_ANON_KEY` e `SUPABASE_SERVICE_ROLE_KEY`.
+- Todas as verificações estáticas acima passaram.
+- A função `sge_execute_system_reset(uuid)` é `SECURITY DEFINER`, propriedade de `postgres`, e não concede `EXECUTE` a `anon` nem a `authenticated`; a Edge Function usa a chave de serviço no servidor. A função de leitura `sge_get_reset_generation()` continua executável por `anon` e `authenticated`, conforme o comportamento observado na MCN.
+- Não foram enviados pedidos HTTP às Edge Functions: as ferramentas disponíveis nesta sessão permitem consultar e implantar código, mas não invocar endpoints. Os logs consultados não apresentaram uma fonte de logs de Edge Functions nem registos de invocação. Portanto, respostas HTTP, JWT inválido/ausente e fluxos autenticados não estão certificados por teste de execução.
+- Não foi invocado `reset-system`: a operação é destrutiva (apaga dados escolares, contas Auth não VIP e objectos do arquivo). Não seria seguro usá-la como teste.
+
+### Auth
+
+- O projecto de teste está vazio em Auth: 0 utilizadores, 0 identidades, 0 sessões e 0 linhas em `auth.instances`.
+- As definições de plataforma do Auth (signup, confirmação de email, provedores, URL/redirects, SMTP, expiração JWT/OTP, MFA e limites) não são representadas pelas migrações SQL.
+- A documentação actual do Supabase indica que essas definições são obtidas pela Management API em `GET /v1/projects/{ref}/config/auth`. As ferramentas Supabase disponíveis nesta sessão não expõem essa operação de leitura nem permitem chamadas HTTP genéricas. Por isso, não foi possível comparar a configuração Auth da MCN com a do projecto de teste. Nenhuma configuração Auth foi alterada.
+- Para provisionamento automático completo, o gestor deverá obter e aplicar essa configuração através da Management API com permissões de leitura/escrita Auth, protegendo e omitindo sempre segredos SMTP e de fornecedores nos relatórios.
+
+### Estado desta fase
+
+A validação estática das Edge Functions e a correspondência do código implantado com a branch passaram. A validação dinâmica dos endpoints e a equivalência das definições de Auth continuam pendentes por limitação de acesso às operações de Management API/HTTP. Não declarar esta fase como certificação integral de Auth/Edge Functions até esses testes serem executados num ambiente autenticado controlado.
+
 ## Contagens esperadas
 
 | Elemento | Quantidade |
