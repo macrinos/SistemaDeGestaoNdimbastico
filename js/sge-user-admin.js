@@ -14,7 +14,7 @@
   let cache = [], loading = false, credentialMap = [];
   function applyTeacherRosterNames(){
     try{
-      const roster=JSON.parse(localStorage.getItem('rh_prof_v2_rqmkhnzuovpcgrsbbcdm')||'null');
+      const roster=JSON.parse(localStorage.getItem(window._sgeProjectStorageKey('rh_prof_v2'))||'null');
       const teachers=Array.isArray(roster&&roster.profs)?roster.profs:[];
       const byAuthId=new Map();
       teachers.forEach(function(teacher){
