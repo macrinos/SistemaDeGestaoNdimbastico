@@ -35,8 +35,12 @@
     const head = el('div', 'flex aic jb wrap gap');
     const title = el('strong', '', project.label || project.projectId);
     head.appendChild(title);
-    const badge = el('span', 'badge ' + (project.projectId === activeId ? 'badge-success' : 'badge-secondary'),
-      project.projectId === activeId ? 'ACTIVO' : project.status === 'ready' ? 'VALIDADO' : 'POR VALIDAR');
+    const stateLabel = project.projectId === activeId
+      ? (project.validationLevel === 'authenticated' ? 'ACTIVO' : 'ACTIVO · RPC')
+      : project.status === 'ready'
+        ? (project.validationLevel === 'authenticated' ? 'VALIDADO' : 'RPC OK · LOGIN VIP')
+        : 'POR VALIDAR';
+    const badge = el('span', 'badge ' + (project.projectId === activeId ? 'badge-success' : 'badge-secondary'), stateLabel);
     head.appendChild(badge);
     row.appendChild(head);
     row.appendChild(el('div', 'mt', project.projectId + ' · ' + project.supabaseUrl));
@@ -47,7 +51,7 @@
       validate.disabled = true;
       validate.textContent = 'A validar…';
       try {
-        await window.SGEProjectRegistry.validate(project.projectId);
+        const validation = await window.SGEProjectRegistry.validate(project.projectId);
         render();
         status(root, validation.validationLevel === 'authenticated'
           ? 'Sessão VIP e tabela cfg confirmadas: ' + project.label
