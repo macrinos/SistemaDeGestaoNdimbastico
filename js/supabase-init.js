@@ -310,6 +310,7 @@ window._writeCfgAllLayers = function(cfgObj) {
 };
 
 window.SGEProjectRegistry = {
+  getControlPlaneConfig: () => ({ ..._MCN_DEFAULT_CFG }),
   list: () => _readProjectRegistry().map(item => ({ projectId: item.projectId, label: item.label, supabaseUrl: item.supabaseUrl, status: item.status, validationLevel: item.validationLevel, checkedAt: item.checkedAt })),
   getConfig: projectId => {
     const cfg = _readProjectRegistry().find(item => item.projectId === String(projectId));
