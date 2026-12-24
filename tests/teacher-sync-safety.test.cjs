@@ -246,3 +246,14 @@ test('a regularização histórica exige VIP, versão exacta, ausência de conta
   assert.match(app, /_sgeReconcileDeletedTeacherReferences/);
   assert.match(app, /btn-reconcile-deleted-teacher/);
 });
+
+test('a aba Professores exclui docentes sem turma e sem horário', () => {
+  const at = app.indexOf('function _sgeTeacherHasClassOrSchedule(p, assignments)');
+  const end = app.indexOf('function _sgeTeacherFilterAndSort', at);
+  assert.ok(at >= 0 && end > at, 'Filtro de turma/horário não encontrado.');
+  const helper = app.slice(at, end);
+  assert.match(app, /\.filter\(p=>_sgeTeacherHasClassOrSchedule\(p,p\._assignments\)\)/);
+  assert.match(helper, /const hasTurma=/);
+  assert.match(helper, /const hasSchedule=/);
+  assert.match(helper, /sem horario/);
+});
