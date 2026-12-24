@@ -12,8 +12,10 @@ Data da preparação: 2026-12-24
 - As duas migrações presentes na `main` mas ausentes do histórico MCN são acrescentadas no fim:
   - `20261223070000_sge_note_sync_v3_hardening.sql`
   - `20261223130000_sge_minipautas_global_edit_lock.sql`
+- Foi acrescentada uma migração de hardening para reproduzir a protecção RLS da MCN e remover privilégios DDL/destrutivos dos papéis de cliente:
+  - `20261224120000_sge_public_rls_and_client_privilege_hardening.sql`
 
-Resultado: 75 ficheiros SQL no nível principal de `supabase/migrations`.
+Resultado: 76 ficheiros SQL no nível principal de `supabase/migrations`.
 
 ## Correspondência com a main
 
@@ -23,6 +25,7 @@ Resultado: 75 ficheiros SQL no nível principal de `supabase/migrations`.
   - `sge_flexible_note_permissions_and_audit`
   - `20261223140000_academic_year_local_zip_only`
 - Duas migrações da `main` ainda não aplicadas na MCN são acrescentadas após as 73 migrações recuperadas.
+- A migração de hardening final activa RLS em todas as tabelas públicas existentes e instala um event trigger para tabelas públicas futuras. Também revoga `TRUNCATE`, `REFERENCES` e `TRIGGER` de `anon` e `authenticated`, incluindo os privilégios por omissão dos proprietários `postgres` e `supabase_admin`.
 
 ## Arquivo
 
@@ -30,7 +33,7 @@ Os 86 ficheiros SQL que estavam na `main` foram preservados, sem alteração de 
 
 `supabase/migrations/_archive/main-before-reconciliation/`
 
-O arquivo é histórico e **não deve ser aplicado**. Apenas os 75 ficheiros SQL directamente no nível principal de `supabase/migrations` constituem a sequência executável desta preparação.
+O arquivo é histórico e **não deve ser aplicado**. Apenas os 76 ficheiros SQL directamente no nível principal de `supabase/migrations` constituem a sequência executável desta preparação.
 
 ## Segurança e limites
 
@@ -38,6 +41,7 @@ O arquivo é histórico e **não deve ser aplicado**. Apenas os 75 ficheiros SQL
 - Não aplicar esta sequência sobre a MCN existente nem sobre uma base de dados com dados.
 - Não executar `supabase db reset` para preparar uma base de dados com dados.
 - A sequência SQL não transfere dados escolares nem substitui a configuração de Auth, Storage, Edge Functions, secrets ou serviços Realtime; esses elementos exigem provisionamento próprio.
+- A migração de hardening exige os papéis Supabase `postgres` e `supabase_admin`, e permissão para criar event triggers.
 - O SQL das migrações foi recuperado do histórico remoto; não foi executado novamente nesta operação.
 - Não foi criada nem aplicada qualquer migração na MCN.
 - A validação integral por instalação num projecto descartável continua pendente.
@@ -49,5 +53,6 @@ O arquivo é histórico e **não deve ser aplicado**. Apenas os 75 ficheiros SQL
 | Migrações-base recuperadas | 51 |
 | Migrações posteriores recuperadas | 22 |
 | Migrações adicionais da main | 2 |
-| **Migrações activas** | **75** |
+| Migração de hardening adicional | 1 |
+| **Migrações activas** | **76** |
 | Ficheiros originais preservados no arquivo | 86 |
