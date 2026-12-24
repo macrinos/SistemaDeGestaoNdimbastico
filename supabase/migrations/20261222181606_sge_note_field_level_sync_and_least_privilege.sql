@@ -1,5 +1,4 @@
--- Least-privilege note access and field-level note synchronization.
--- The client keeps SELECT/INSERT/UPDATE/DELETE; RLS continues to scope rows.
+
 REVOKE TRUNCATE, REFERENCES, TRIGGER ON TABLE public.notas FROM authenticated;
 REVOKE ALL ON TABLE public.notas FROM anon;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.notas TO authenticated;

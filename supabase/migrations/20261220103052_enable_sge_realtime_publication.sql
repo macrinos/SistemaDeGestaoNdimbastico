@@ -1,5 +1,3 @@
--- Activa Postgres Changes nas tabelas operacionais consumidas pelo SGE.
--- Idempotente: só adiciona tabelas existentes que ainda não pertencem à publicação.
 DO $$
 DECLARE
   v_table text;
