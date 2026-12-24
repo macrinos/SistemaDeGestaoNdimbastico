@@ -540,7 +540,56 @@
             card.appendChild(deployFunctions);
           } else if (project.status === 'active' && project.health && project.health.schema_status === 'installed' &&
                      project.health.functions_status === 'installed' && project.health.provisioning_status !== 'ready') {
-            card.appendChild(el('p', 'text-muted mt', 'Esquema e Edge Functions SGE instalados. A configuração Auth, criação da conta VIP, Storage e Realtime ainda está pendente; o registo permanece bloqueado.'));
+            card.appendChild(el('p', 'text-muted mt', 'Esquema e Edge Functions SGE instalados. Configura Auth e valida a conta VIP para concluir o provisionamento.'));
+            const authForm = el('form', 'card');
+            authForm.style.cssText = 'padding:12px;margin-top:10px';
+            authForm.appendChild(el('strong', '', 'Configurar Auth e Administrador VIP'));
+            authForm.appendChild(el('p', 'text-muted mt', 'Se a conta VIP ainda não existir neste projecto, será criada com a palavra-passe indicada. Se já existir, a palavra-passe não será alterada: introduz a palavra-passe actual. O SGE não guarda esta palavra-passe.'));
+            const vipPassword = el('input', 'fc');
+            vipPassword.type = 'password';
+            vipPassword.minLength = 12;
+            vipPassword.maxLength = 128;
+            vipPassword.autocomplete = 'new-password';
+            vipPassword.required = true;
+            vipPassword.placeholder = 'Palavra-passe VIP (mínimo 12 caracteres)';
+            authForm.appendChild(field('Palavra-passe', 'sge-new-vip-password-' + project.id, vipPassword));
+            const vipPasswordConfirm = el('input', 'fc');
+            vipPasswordConfirm.type = 'password';
+            vipPasswordConfirm.minLength = 12;
+            vipPasswordConfirm.maxLength = 128;
+            vipPasswordConfirm.autocomplete = 'new-password';
+            vipPasswordConfirm.required = true;
+            vipPasswordConfirm.placeholder = 'Confirmar palavra-passe';
+            authForm.appendChild(field('Confirmar palavra-passe', 'sge-new-vip-password-confirm-' + project.id, vipPasswordConfirm));
+            const setupAuth = el('button', 'btn btn-p btn-sm mt', 'Validar Auth e concluir provisionamento');
+            setupAuth.type = 'submit';
+            authForm.appendChild(setupAuth);
+            authForm.addEventListener('submit', async event => {
+              event.preventDefault();
+              if (vipPassword.value.length < 12 || vipPassword.value !== vipPasswordConfirm.value) {
+                show('Confirma que as duas palavras-passe coincidem e têm pelo menos 12 caracteres.', 'error');
+                return;
+              }
+              if (!confirm('Configurar Auth, criar/verificar o Administrador VIP e testar o acesso a cfg e manage-users? A palavra-passe não será guardada pelo SGE.')) return;
+              setupAuth.disabled = true;
+              try {
+                const result = await provisionerCall('install_auth_vip', {
+                  connection_id: project.connection_id,
+                  project_id: project.id,
+                  vip_password: vipPassword.value
+                });
+                vipPassword.value = '';
+                vipPasswordConfirm.value = '';
+                show('Provisionamento concluído: perfil VIP activo, login, leitura de cfg, manage-users, Storage e Realtime verificados.', 'success');
+                await loadStatus();
+              } catch (error) {
+                show(error.message || String(error), 'error');
+                try { await loadStatus(); } catch (_) {}
+              } finally {
+                setupAuth.disabled = false;
+              }
+            });
+            card.appendChild(authForm);
           } else if (project.status === 'active' && project.health && project.provisioning_status === 'ready' && project.publishable_key) {
             const register = el('button', 'btn btn-p btn-sm mt', 'Registar no SGE');
             register.type = 'button';
