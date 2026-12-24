@@ -329,6 +329,12 @@ test('editar dados na Força de Trabalho propaga os campos gerais e os três ní
   sandbox.setForca(row, 'especialidade', 'Matemática');
   sandbox.setForca(row, 'instituicao', 'Instituto Actualizado');
   sandbox.setForca(row, 'observacoes', 'Dados revistos');
+  sandbox.setForca(row, 'agente', '123456');
+  sandbox.setForca(row, 'segurançaSocial', '987654');
+  sandbox.setForca(row, 'categoria', 'Professor de 1.ª');
+  sandbox.setForca(row, 'nascimento', '1980-01-02');
+  sandbox.setForca(row, 'inicioFuncoes', '2010-09-01');
+  sandbox.setForca(row, 'sexo', 'F');
   for (const [nivel, campo, valor] of [
     ['medio', 'habilitacoes', 'Ensino Médio'],
     ['medio', 'especialidade', 'Matemática'],
@@ -341,6 +347,12 @@ test('editar dados na Força de Trabalho propaga os campos gerais e os três ní
     ['mestrado', 'instituicao', 'Universidade B']
   ]) sandbox.setFormacao(row, nivel, campo, valor);
   assert.equal(profile.nome, 'Nome Actualizado');
+  assert.equal(profile.ag, '123456');
+  assert.equal(profile.ss, '987654');
+  assert.equal(profile.cat, 'Professor de 1.ª');
+  assert.equal(profile.nascimento, '1980-01-02');
+  assert.equal(profile.inicio, '2010-09-01');
+  assert.equal(profile.sexo, 'F');
   assert.equal(plan.professorNome, 'Nome Actualizado');
   assert.equal(plan.nomeExcel, 'Nome Actualizado');
   assert.equal(plan.habilitacoes, 'Licenciatura');
