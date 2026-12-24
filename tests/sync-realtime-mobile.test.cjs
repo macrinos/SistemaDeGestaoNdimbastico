@@ -249,3 +249,18 @@ test('Realtime serializa refreshes por listener para impedir snapshots fora de o
   assert.match(source, /listener\.eventQueue = listener\.eventQueue[\s\S]*?\.then\(\(\) => _applyRealtimeEvent\(listener, eventType, newRow, oldRow\)\)/);
   assert.match(source, /await listener\.eventQueue/);
 });
+
+
+test('Realtime refresh em queries ordenadas preserva a ordem e emite diferenças reais', () => {
+  const source = read('js/supabase-init.js');
+  const start = source.indexOf('async function _refreshRealtimeListener(');
+  const end = source.indexOf('async function _applyRealtimeEvent(', start);
+  const body = source.slice(start, end);
+  assert.match(source, /function _makeRealtimeSnapshot\(rows, changes, ref\)/);
+  assert.match(source, /ref && ref\.orderByField\s*\?\s*\[\.\.\.rows\]/);
+  assert.match(body, /type: 'added'/);
+  assert.match(body, /type: 'modified'/);
+  assert.match(body, /type: 'removed'/);
+  assert.match(body, /if \(!nextRows\.has\(id\)\)/);
+  assert.match(body, /_makeRealtimeSnapshot\(rows, changes, listener\.ref\)/);
+});
