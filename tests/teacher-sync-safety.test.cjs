@@ -257,3 +257,16 @@ test('a aba Professores exclui docentes sem turma e sem horário', () => {
   assert.match(helper, /const hasSchedule=/);
   assert.match(helper, /sem horario/);
 });
+
+test('o sistema principal invalida a cache e actualiza Directores quando o módulo sincroniza noutra janela', () => {
+  const at = app.indexOf("window.addEventListener('storage',event=>");
+  const end = app.indexOf('\\nfunction _carregarTab(n)', at);
+  assert.ok(at >= 0 && end > at, 'Listener de alterações do roster não encontrado.');
+  const listener = app.slice(at, end);
+  assert.match(listener, /event\\.key!=='rh_prof_v2_rqmkhnzuovpcgrsbbcdm'/);
+  assert.match(listener, /_sgeTeacherRosterCache=null;_sgeTeacherRosterCacheAt=0/);
+  assert.match(listener, /_sgeTeacherDashboardStatsDirty=true/);
+  assert.match(listener, /_sgeApplyLocalTeacherRosterDirectors\\(\\)/);
+  assert.doesNotMatch(listener, /functions\\.invoke|\.from\\(/,
+    'A propagação entre janelas não deve iniciar consultas ao Supabase.');
+});
