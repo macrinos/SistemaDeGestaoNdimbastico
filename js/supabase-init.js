@@ -647,7 +647,12 @@ function _muxGetOrCreate(col) {
   _tableMux[col] = entry;
 
   function _makeRealtimeSnapshot(rows, changes) {
-    const docs = rows.map(row => {
+    const orderedRows = [...rows].sort((a, b) => {
+      const left = String(a && a.id || '');
+      const right = String(b && b.id || '');
+      return left < right ? -1 : left > right ? 1 : 0;
+    });
+    const docs = orderedRows.map(row => {
       const data = _sbRowToDoc(row);
       return { id: data.id, data: () => data, exists: () => true };
     });
