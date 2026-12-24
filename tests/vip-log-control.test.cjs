@@ -25,6 +25,7 @@ test('painel VIP só é carregado dentro do Controlo de Acessos', () => {
 test('o painel usa RPCs e não escreve directamente nas tabelas de controlo', () => {
   const source = read('js/sge-log-controls.js');
   const sync = read('js/sge-sync.js');
+  const app = read('js/app.js');
   assert.match(source, /rpc\('sge_get_log_controls'\)/);
   assert.match(source, /rpc\('sge_set_log_control'/);
   assert.match(source, /manual_notes_sync/);
@@ -46,6 +47,11 @@ test('o painel usa RPCs e não escreve directamente nas tabelas de controlo', ()
   assert.ok(deleteStart >= 0 && deletePreflight > deleteStart && deleteRead > deletePreflight, 'preflight antes das leituras de eliminações');
   assert.match(sync, /if \(blockedTables\.has\(table\)\) continue/);
   assert.match(sync, /if \(falhas && !blockedTables\.size && _isOnline\(\)\)/);
+  const legacyFlushStart = app.indexOf('async function flushSyncQueue');
+  const legacyPreflight = app.indexOf('sge_check_log_operation', legacyFlushStart);
+  const legacyRead = app.indexOf('SB.getDoc(ref)', legacyFlushStart);
+  assert.ok(legacyFlushStart >= 0 && legacyPreflight > legacyFlushStart && legacyRead > legacyPreflight, 'preflight antes das leituras da fila legada');
+  assert.match(app, /As alterações continuam guardadas localmente/);
 });
 
 test('a migração mantém regras privadas e defaults permissivos', () => {
