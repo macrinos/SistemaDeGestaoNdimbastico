@@ -4120,6 +4120,7 @@ async function loadUsers() {
   try{_rosterForUsers=await _sgeGetTeacherRoster(false);}catch(e){console.warn('[SGE] Pesquisa de professores indisponível:',e.message);}
   if(_rosterForUsers){
     const removedIds=new Set((Array.isArray(_rosterForUsers.removedTeacherAccountIds)?_rosterForUsers.removedTeacherAccountIds:[]).map(String));
+    pending=pending.filter(u=>u.role!=='teacher'||!removedIds.has(String(u.id)));
     const rosterTeachers=(_rosterForUsers.profs||[]).filter(p=>p&&(!p.func||/professor/i.test(p.func)));
     approved=approved.filter(u=>{
       if(u.role!=='teacher')return true;
