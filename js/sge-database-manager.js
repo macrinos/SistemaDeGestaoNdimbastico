@@ -123,10 +123,12 @@
   }
 
   async function provisionerCall(action, payload) {
-    const active = window.SGEProjectRegistry && window.SGEProjectRegistry.getActive();
-    if (!active) throw new Error('Não existe projecto SGE activo.');
-    const cfg = window.SGEProjectRegistry.getConfig(active.projectId);
-    if (!cfg || cfg.status !== 'ready') throw new Error('Valida primeiro a ligação ao projecto SGE activo.');
+    const cfg = window.SGEProjectRegistry && window.SGEProjectRegistry.getControlPlaneConfig
+      ? window.SGEProjectRegistry.getControlPlaneConfig()
+      : null;
+    if (!cfg || !cfg.projectId || !cfg.supabaseUrl || !cfg.supabaseAnonKey) {
+      throw new Error('A ligação central do Control Plane ainda não está configurada.');
+    }
     const client = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, {
       auth: {
         persistSession: true,
@@ -165,7 +167,8 @@
     panel.appendChild(el('h4', '', 'Provisionamento automático de projectos Supabase'));
     panel.appendChild(el('p', 'text-muted', 'Cria projectos dentro das organizações autorizadas na tua conta Supabase. O SGE usa OAuth 2.0 + PKCE; os tokens e passwords ficam no servidor, protegidos pelo Vault.'));
 
-    const callback = (window._SGE_ACTIVE_CFG?.supabaseUrl || '').replace(/\/+$/, '') +
+    const controlPlane = window.SGEProjectRegistry.getControlPlaneConfig();
+    const callback = (controlPlane.supabaseUrl || '').replace(/\/+$/, '') +
       '/functions/v1/sge-database-provisioner?action=callback';
     const callbackBox = el('div', 'alert a-in');
     callbackBox.appendChild(el('strong', '', 'URL de retorno OAuth (registar exactamente na Supabase)'));
