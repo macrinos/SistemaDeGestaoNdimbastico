@@ -203,6 +203,9 @@
     for (let i=0;i<12;i++) out[colLetters(3+i)+'14']=names[i] || '';
     return out;
   }
+  function quarterlyStatusFromNegatives(count, negativePortuguese, negativeMathematics) {
+    return count >= 3 || (negativePortuguese && negativeMathematics) ? 'Não Apto/a' : 'Apto/a';
+  }
   function groupOverrides(group, tri, notes, offset, includeSignatures, school) {
     const out=headerOverrides(group,tri,window.S?.ano||'',school);
     const disciplines=group.disciplinas.slice(0,12);
@@ -211,19 +214,22 @@
       const row=18+i,isDrop=typeof window._sgeAlunoDesistidoPorNotas==='function'&&window._sgeAlunoDesistidoPorNotas(student,disciplines,notes,window.S.ano,false);
       const showDrop=window._sgeMostrarNotasDesistidos===true;
       out['A'+row]=offset+i+1;out['B'+row]=student.nome||'';
-      let sum=0,hasMark=false,negative=false;
+      let sum=0,hasMark=false,negativeCount=0,negativePortuguese=false,negativeMathematics=false;
       for(let d=0;d<12;d++){
         const col=colLetters(3+d),disc=disciplines[d];let value='';
         if(disc&&(!isDrop||showDrop)){
           const note=window.getN(notes,student.id,disc,window.S.ano)||{},raw=note['mt'+tri];
-          if(raw!==null&&raw!==undefined&&raw!==''){
-            const n=Number(raw);
-            if(Number.isFinite(n)){value=new Intl.NumberFormat('pt-PT',{minimumFractionDigits:1,maximumFractionDigits:1}).format(n);sum+=n;hasMark=true;if(n<10)negative=true;}
-          }else negative=true;
-        }else if(disc)negative=true;
+          const hasRaw=raw!==null&&raw!==undefined&&raw!=='';
+          const n=hasRaw?Number(raw):NaN;
+          if(Number.isFinite(n)){
+            value=new Intl.NumberFormat('pt-PT',{minimumFractionDigits:1,maximumFractionDigits:1}).format(n);sum+=n;hasMark=true;
+            if(n<10){negativeCount++;if(disc==='Língua Portuguesa')negativePortuguese=true;if(disc==='Matemática')negativeMathematics=true;}
+          }else{negativeCount++;if(disc==='Língua Portuguesa')negativePortuguese=true;if(disc==='Matemática')negativeMathematics=true;}
+        }else if(disc){negativeCount++;if(disc==='Língua Portuguesa')negativePortuguese=true;if(disc==='Matemática')negativeMathematics=true;}
         out[col+row]=value;
       }
-      out['O'+row]=isDrop?'Desistido/a':(negative?(group.classe==='9'||group.classe==='EJA2'?'Não Apto/a':'Não Transita'):(group.classe==='9'||group.classe==='EJA2'?'Apto/a':'Transita'));
+      const status=isDrop?'Desistido/a':quarterlyStatusFromNegatives(negativeCount,negativePortuguese,negativeMathematics);
+      out['O'+row]=status;
       out['P'+row]=student.genero||student.sexo||student.sex||'';
       out['Q'+row]=hasMark?new Intl.NumberFormat('pt-PT',{minimumFractionDigits:2,maximumFractionDigits:2}).format(sum/12):'';
     });
@@ -239,23 +245,24 @@
       const row=18+i,isDrop=typeof window._sgeAlunoDesistidoPorNotas==='function'&&window._sgeAlunoDesistidoPorNotas(student,disciplines,notes,window.S.ano,false);
       const showDrop=window._sgeMostrarNotasDesistidos===true;
       out['A'+row]=i+1;out['B'+row]=student.nome||'';
-      let sum=0,hasMark=false,negative=false;
+      let sum=0,hasMark=false,negativeCount=0,negativePortuguese=false,negativeMathematics=false;
       for(let d=0;d<12;d++){
         const col=colLetters(3+d),disc=disciplines[d];let value='';
         if(disc&&(!isDrop||showDrop)){
           const note=window.getN(notes,student.id,disc,window.S.ano)||{},raw=note['mt'+tri];
-          if(raw!==null&&raw!==undefined&&raw!==''){
-            const n=Number(raw);
-            if(Number.isFinite(n)){
-              value=new Intl.NumberFormat('pt-PT',{minimumFractionDigits:1,maximumFractionDigits:1}).format(n);
-              sum+=n;hasMark=true;
-              if(n<10){negative=true;if(negativeRefs)negativeRefs.push(col+row);}else if(positiveRefs)positiveRefs.push(col+row);
-            }
-          }else negative=true;
-        }else if(disc)negative=true;
+          const hasRaw=raw!==null&&raw!==undefined&&raw!=='';
+          const n=hasRaw?Number(raw):NaN;
+          if(Number.isFinite(n)){
+            value=new Intl.NumberFormat('pt-PT',{minimumFractionDigits:1,maximumFractionDigits:1}).format(n);
+            sum+=n;hasMark=true;
+            if(n<10){negativeCount++;if(disc==='Língua Portuguesa')negativePortuguese=true;if(disc==='Matemática')negativeMathematics=true;if(negativeRefs)negativeRefs.push(col+row);}
+            else if(positiveRefs)positiveRefs.push(col+row);
+          }else{negativeCount++;if(disc==='Língua Portuguesa')negativePortuguese=true;if(disc==='Matemática')negativeMathematics=true;}
+        }else if(disc){negativeCount++;if(disc==='Língua Portuguesa')negativePortuguese=true;if(disc==='Matemática')negativeMathematics=true;}
         out[col+row]=value;
       }
-      out['O'+row]=isDrop?'Desistido/a':(negative?(group.classe==='9'||group.classe==='EJA2'?'Não Apto/a':'Não Transita'):(group.classe==='9'||group.classe==='EJA2'?'Apto/a':'Transita'));if(!isDrop)(negative?statusRedRefs:statusBlueRefs)?.push('O'+row);
+      const status=isDrop?'Desistido/a':quarterlyStatusFromNegatives(negativeCount,negativePortuguese,negativeMathematics);
+      out['O'+row]=status;if(!isDrop)(status==='Não Apto/a'?statusRedRefs:statusBlueRefs)?.push('O'+row);
       out['P'+row]=student.genero||student.sexo||student.sex||'';
       const roundedMft=hasMark?Math.round(sum/12):null;out['Q'+row]=hasMark?String(roundedMft):'';if(hasMark)(roundedMft<10?mftRedRefs:mftBlueRefs)?.push('Q'+row);
     });
