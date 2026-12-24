@@ -872,11 +872,11 @@ function _sgeMergeAuthoritativeTeacherRemovals(localRoster,remoteRoster){
   const removedTeacherIds=new Set([
     ...(Array.isArray(local.removedTeacherIds)?local.removedTeacherIds:[]),
     ...(Array.isArray(remoteRoster.removedTeacherIds)?remoteRoster.removedTeacherIds:[])
-  ].map(String));
+  ].filter(id=>id!==null&&id!==undefined&&String(id).trim()!=='').map(String));
   const removedAccountIds=new Set([
     ...(Array.isArray(local.removedTeacherAccountIds)?local.removedTeacherAccountIds:[]),
     ...(Array.isArray(remoteRoster.removedTeacherAccountIds)?remoteRoster.removedTeacherAccountIds:[])
-  ].map(String));
+  ].filter(id=>id!==null&&id!==undefined&&String(id).trim()!=='').map(String));
   local.removedTeacherIds=[...removedTeacherIds];
   local.removedTeacherAccountIds=[...removedAccountIds];
   local.profs=local.profs.filter(p=>p&&!removedTeacherIds.has(String(p.id))&&!removedAccountIds.has(String(p.authUserId||'')));
