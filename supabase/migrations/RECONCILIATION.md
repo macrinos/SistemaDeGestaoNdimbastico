@@ -34,7 +34,7 @@ Os 86 ficheiros SQL que estavam na `main` foram preservados, sem alteração de 
 
 `supabase/migrations/_archive/main-before-reconciliation/`
 
-O arquivo é histórico e **não deve ser aplicado**. Apenas os 76 ficheiros SQL directamente no nível principal de `supabase/migrations` constituem a sequência executável desta preparação.
+O arquivo é histórico e **não deve ser aplicado**. Apenas os 81 ficheiros SQL directamente no nível principal de `supabase/migrations` constituem a sequência executável desta preparação.
 
 ## Segurança e limites
 
@@ -202,20 +202,31 @@ As três migrações foram aplicadas no projecto experimental `usddnemqmjnfpmmek
 
 - Foi criada a interface VIP `Definições → Sistema → Gestão de Bases de Dados Supabase`.
 - É possível registar localmente projectos existentes usando URL e chave pública publishable/anon; chaves `sb_secret_` e JWT `service_role` são rejeitadas.
-- Antes de alternar, o gestor exige validação da RPC `sge_get_reset_generation` e da tabela `cfg`.
+- Antes de alternar, o gestor exige a RPC `sge_get_reset_generation`. Se já existir sessão VIP nesse projecto, confirma também o perfil activo e a leitura de `cfg`; sem sessão, assinala explicitamente a validação como RPC-only e permite alternar para iniciar sessão.
 - O cliente Supabase usa uma chave de armazenamento Auth própria por projecto.
 - A IndexedDB mantém o nome original da MCN e usa uma base separada para cada projecto adicional.
 - Os cursores de sincronização, caches de perfil, permissões e filas locais são separados por projecto. A fila pendente da origem não é enviada para o destino; permanece guardada na IndexedDB da origem.
+- A transferência selectiva já está implementada no cliente para categorias explicitamente permitidas, usando sessões VIP independentes nos dois projectos e RLS. Não usa `service_role` no navegador.
+- Antes da pré-visualização e novamente antes da cópia, bloqueia se encontrar alterações pendentes em `sync_queue`, `sync_deletions`, filas locais de configuração ou alterações pendentes do roster. O utilizador tem de sincronizar manualmente ambos os projectos.
+- As categorias disponíveis são configuração institucional (`cfg`, `config`, `school_settings`), alunos (`alunos`), notas/resultados (`notas`, `historico`, `certificado_medias_ciclo`, `estatisticas_escolares`), Histórico Escolar (alunos, currículos, importações, matrículas e classificações) e ano lectivo operacional (lotes e reconciliações).
+- A cópia preserva IDs e respeita a ordem das dependências. As referências Auth ao VIP de origem são mapeadas para o VIP do destino; referências a outros utilizadores são anuladas quando a coluna permite; `salvo_por` nos certificados passa a identificar o VIP do destino.
+- O utilizador escolhe preservar registos coincidentes ou substituí-los. Não são apagados registos do destino. A operação é por lotes, não é transaccional e pode ficar parcialmente concluída; o relatório indica tabelas concluídas. Depois, é necessária sincronização manual do destino.
 - A alternância notifica os outros separadores e reinicia a aplicação. Remover uma ligação não apaga a IndexedDB nem o projecto remoto.
 - A branch foi alinhada, ao nível dos ficheiros de aplicação afectados, com as versões actuais da `main`; não foi feito merge nem alteração na `main`.
 
 ### Limites ainda não concluídos
 
-A interface actual cobre o registo e alternância entre projectos SGE já preparados. O provisionamento automático via Supabase Management API/OAuth e a transferência selectiva de dados ainda não estão ligados à interface nem certificados. A criação de um projecto remoto não deve ser considerada concluída até o provisionador também instalar todas as migrações activas, Edge Functions, configuração Auth, Storage e Realtime, e validar o resultado. Não existe ainda OAuth App registada para o SGE.
+A interface cobre o registo e alternância entre projectos SGE existentes e a transferência selectiva das categorias indicadas. A transferência não inclui contas Auth, perfis, utilizadores, professores, permissões, comunicações, arquivos/ficheiros Storage, tabelas de arquivo de ano lectivo, logs de identidade nem filas de sincronização; essas áreas exigem procedimentos próprios e mapeamento adicional.
+
+O provisionamento automático via Supabase Management API/OAuth continua por implementar. O esquema Control Plane está preparado, mas ainda não existe Edge Function de gestão, OAuth App registada nem fluxo de criação automática. A criação de um projecto remoto não deve ser considerada concluída até o provisionador instalar todas as 81 migrações activas, Edge Functions, configuração Auth, Storage e Realtime, criar/validar a conta VIP e executar testes reais.
 
 ### Testes desta etapa
 
-- Verificação sintáctica executada em JavaScript para `supabase-init.js`, `app.js`, `sge-auth.js`, `sge-sync.js`, `sge-user-admin.js`, `sge-database-manager.js`, Service Worker e ficheiro de testes.
-- Harness comportamental executado no runtime V8: 15 verificações passaram, incluindo preservação da IndexedDB MCN, isolamento por projecto, rejeição de chaves secret/service_role, exigência de validação SGE, alternância de ida/volta e preservação de cache ao remover uma ligação.
-- As verificações não equivalem a testes Node/PowerShell nem a testes no browser. A aplicação ainda não foi testada visualmente com duas bases reais.
-- Não foi criado nem implantado um novo Edge Function de gestão: a tentativa de criar o ficheiro da função foi bloqueada pelas verificações de segurança da ferramenta. Não declarar OAuth, provisionamento ou transferência como implementados.
+- Verificação sintáctica executada para `supabase-init.js`, `app.js`, `sge-auth.js`, `sge-sync.js`, `sge-user-admin.js`, `sge-database-manager.js`, `sge-database-transfer.js`, os dois ficheiros de teste e `sw.js`.
+- Harness comportamental V8 da alternância: 9 verificações passaram, incluindo preservação da IndexedDB MCN, chaves locais legadas, rejeição de `sb_secret_` e JWT `service_role`, validação RPC-only sem sessão, validação autenticada com VIP, rejeição de sessão não VIP e persistência do nível de validação.
+- Harness comportamental V8 da transferência: manifesto e ordem das dependências verificados; 9 tabelas de Histórico Escolar pré-visualizadas e processadas num teste com clientes Supabase simulados; zero escritas na origem; referências do VIP mapeadas para o VIP destino e referências de outros utilizadores anuladas.
+- Testes específicos da fila offline: alterações em memória, fila local de configuração e fila IndexedDB simulada bloquearam a transferência.
+- Consulta SQL read-only na MCN confirmou que `anon` não tem SELECT em `cfg`, enquanto `authenticated` tem. Por isso, a validação foi corrigida: sem sessão verifica apenas a RPC; com sessão exige VIP activo e confirma `cfg`.
+- As migrações do Control Plane foram aplicadas e verificadas por SQL real no projecto experimental. Nenhuma migração foi aplicada na MCN.
+- Os testes V8 são harnesses de execução, não testes Node/PowerShell nem testes no browser. Não foi executada transferência real entre duas bases; o teste de transferência usou clientes simulados. Ainda falta o utilizador executar `node --test tests/supabase-database-manager.test.cjs tests/sge-database-transfer.test.cjs` em PowerShell e testar no browser.
+- Não foi criado nem implantado um Edge Function de gestão: a tentativa de criar o ficheiro da função foi bloqueada pelas verificações de segurança da ferramenta. Não declarar OAuth ou provisionamento automático como implementados.
