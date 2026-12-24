@@ -39,6 +39,7 @@ test('o painel usa RPCs e não escreve directamente nas tabelas de controlo', ()
   const preflight = sync.indexOf("sge_check_log_operation", sendStart);
   const batchRead = sync.indexOf("client.from(table).select('id,data').in('id', ids)", sendStart);
   assert.ok(sendStart >= 0 && preflight > sendStart && batchRead > preflight, 'preflight antes das leituras de reconciliação');
+  assert.match(sync, /if \(dataSyncWriteBlocked && table !== 'notas'\) continue/);
 });
 
 test('a migração mantém regras privadas e defaults permissivos', () => {
