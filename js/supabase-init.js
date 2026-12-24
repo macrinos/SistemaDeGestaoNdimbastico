@@ -246,7 +246,7 @@ window._sgeProjectStorageKey = function(baseKey) {
     rh_prof_v2_pending: 'rh_prof_v2_pending_rqmkhnzuovpcgrsbbcdm',
     rh_prof_v2_local_dirty: 'rh_prof_v2_local_dirty_rqmkhnzuovpcgrsbbcdm',
     sge_sync_change_cursor: 'sge_sync_change_cursor_rqmkhnzuovpcgrsbbcdm',
-    sge_reset_generation: 'sge_reset_generation_rqmkhnzuovpcgrsbbcdm',
+    sge_sync_reset_generation: 'sge_reset_generation_rqmkhnzuovpcgrsbbcdm',
     sge_sync_queue_backfill_v1: 'sge_sync_queue_backfill_v1_rqmkhnzuovpcgrsbbcdm',
     sge_sync_pending: 'sge_sync_pending_rqmkhnzuovpcgrsbbcdm'
   };
