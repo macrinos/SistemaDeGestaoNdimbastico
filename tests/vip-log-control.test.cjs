@@ -33,6 +33,7 @@ test('o painel usa RPCs e não escreve directamente nas tabelas de controlo', ()
   assert.match(source, /minipauta_sync/);
   assert.match(source, /data_sync_write/);
   assert.match(source, /academic_history_write/);
+  assert.match(source, /audit_log_write/);
   assert.doesNotMatch(source, /from\(['"]sge_log_control_(rules|audit)['"]\)/);
   assert.match(source, /p_operation: operation/);
   assert.match(source, /Number\.isInteger\(hours\)/);
@@ -43,12 +44,14 @@ test('o painel usa RPCs e não escreve directamente nas tabelas de controlo', ()
   const preflight = sync.indexOf("sge_check_log_operation", sendStart);
   const batchRead = sync.indexOf("client.from(table).select('id,data').in('id', ids)", sendStart);
   assert.ok(sendStart >= 0 && preflight > sendStart && batchRead > preflight, 'preflight antes das leituras de reconciliação');
-  assert.match(sync, /if \(dataSyncWriteBlocked && table !== 'notas'\) continue/);
+  assert.match(sync, /auditWriteTables = tabelas\.filter\(table => table === 'historico'\)/);
+  assert.match(sync, /checkWritePermission\('audit_log_write', auditWriteTables\)/);
   const deleteStart = sync.indexOf('async function _flushPendingDeletes');
   const deletePreflight = sync.indexOf('sge_check_log_operation', deleteStart);
   const deleteRead = sync.indexOf("client.from(table).select('id,data').in('id', ids)", deleteStart);
   assert.ok(deleteStart >= 0 && deletePreflight > deleteStart && deleteRead > deletePreflight, 'preflight antes das leituras de eliminações');
   assert.match(sync, /if \(blockedTables\.has\(table\)\) continue/);
+  assert.match(sync, /checkDeletePermission\('audit_log_write'/);
   assert.match(sync, /if \(falhas && !blockedTables\.size && _isOnline\(\)\)/);
   const legacyFlushStart = app.indexOf('async function flushSyncQueue');
   const legacyPreflight = app.indexOf('sge_check_log_operation', legacyFlushStart);
@@ -63,6 +66,8 @@ test('o painel usa RPCs e não escreve directamente nas tabelas de controlo', ()
   assert.match(app, /if \(!changedAllowed\.length\)/);
   assert.match(app, /Administrador VIP[\s\S]*_syncQueue\.set[\s\S]*_syncPending = true/);
   assert.match(app, /dbPutSafe\(col, local\)/);
+  assert.match(app, /preflight\('audit_log_write', 'historico'\)/);
+  assert.match(app, /preflight\('data_sync_write'/);
   const historyPreflight = history.indexOf('sge_check_log_operation');
   const historyWrite = history.indexOf('client.rpc(name,args||{})');
   assert.ok(historyPreflight >= 0 && historyWrite > historyPreflight, 'preflight antes das RPCs de escrita do Histórico Escolar');
@@ -93,6 +98,8 @@ test('as notas e a sincronização incremental têm enforcement no PostgreSQL', 
   assert.match(sql, /CREATE TRIGGER sge_data_sync_write_guard[\s\S]*ON public\.cfg/);
   assert.match(sql, /CREATE TRIGGER sge_data_sync_write_guard[\s\S]*ON public\.historico/);
   assert.match(sql, /CREATE TRIGGER sge_data_sync_write_guard[\s\S]*ON public\.config/);
+  assert.match(sql, /CREATE TRIGGER sge_audit_log_write_guard[\s\S]*ON public\.historico/);
+  assert.doesNotMatch(sql, /CREATE TRIGGER sge_data_sync_write_guard[\s\S]*ON public\.historico/);
   assert.match(sql, /CREATE TRIGGER sge_academic_history_log_control_guard[\s\S]*ON public\.academic_history_imports/);
   assert.match(sql, /CREATE TRIGGER sge_academic_history_log_control_guard[\s\S]*ON public\.academic_history_import_rows/);
   assert.match(sql, /CREATE TRIGGER sge_academic_history_log_control_guard[\s\S]*ON public\.academic_history_import_row_archive/);
