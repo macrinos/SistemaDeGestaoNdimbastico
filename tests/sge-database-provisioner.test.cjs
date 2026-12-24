@@ -119,3 +119,15 @@ test('final provisioning verifies both required Storage buckets and the Realtime
   assert.match(functionSource, /storage_status = "verified"/);
   assert.match(functionSource, /realtime_status = "configured_by_migration"/);
 });
+
+test('OAuth scopes are configured on the published app, not requested through the deprecated scope parameter', () => {
+  assert.doesNotMatch(functionSource, /searchParams\.set\("scope"/);
+  assert.match(managerSource, /activa Scoped access/);
+  assert.match(managerSource, /Não uses o âmbito global/);
+});
+
+test('OAuth callback uses an exact clean URI with no query parameters', () => {
+  assert.match(functionSource, /return SUPABASE_URL\.replace[\s\S]*FUNCTION_NAME;/);
+  assert.doesNotMatch(functionSource, /FUNCTION_NAME \+ "\?action=callback"/);
+  assert.match(managerSource, /functions\/v1\/sge-database-provisioner';/);
+});
