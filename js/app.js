@@ -9363,14 +9363,16 @@ async function loadPT(){
     
     const cells = dd.map(d=>{
       const n = getN_map(notasMap, a.id, d, S.ano);
-      const mt = n['mt'+tri];
-      const mtNegativa = mt === null || mt < 10;
+      const mtRaw = n['mt'+tri];
+      const mt = mtRaw === null || mtRaw === undefined || mtRaw === '' ? null : Number(mtRaw);
+      const temNota = mt !== null && Number.isFinite(mt);
+      const mtNegativa = !temNota || mt < 10;
       if (mtNegativa) {
         disciplinasNegativas++;
         if (_normDisc(d) === 'Língua Portuguesa') negativaPortugues = true;
         if (_normDisc(d) === 'Matemática') negativaMatematica = true;
       }
-      if (mt === null) {
+      if (!temNota) {
         return '<td style="text-align:center;vertical-align:middle;padding:4px 2px;color:#dc2626;font-weight:bold">--<\/td>';
       } else {
         disciplinasComNota++;
@@ -9386,9 +9388,9 @@ async function loadPT(){
     if (isDesistido) {
       sit = 'Desistido/a';
     } else if (disciplinasNegativas >= 3 || (negativaPortugues && negativaMatematica)) {
-      sit = 'Não Apto';
+      sit = 'Não Apto/a';
     } else {
-      sit = 'Apto';
+      sit = 'Apto/a';
     }
     
     const sitC = sit.includes('Não') || sit === 'Desistido/a' ? '#dc2626' : '#16a34a';
@@ -10218,17 +10220,18 @@ async function loadEst(){
   function _calcSitTriEst(a, triNum) {
     if (_isDesistidoEst(a)) return 'Desistido/a';
     const dd2 = _sgeDiscsResultado(a);
-    const isEx2 = a.classe==='9'||a.classe==='EJA2';
-    let neg2=0, semNota=0;
+    let neg2=0, semNota=0, negativaPortugues=false, negativaMatematica=false;
     dd2.forEach(d2=>{
       const n2=getN_map(notasMap,a.id,d2,S.ano);
-      const v=n2['mt'+triNum];
-      if(v===null || v===undefined){semNota++;neg2++;return;}
-      if(v<10) neg2++;
+      const raw=n2['mt'+triNum];
+      const v=raw===null || raw===undefined || raw==='' ? null : Number(raw);
+      const negativa=v===null || !Number.isFinite(v) || v<10;
+      if(negativa){neg2++;if(v===null || !Number.isFinite(v))semNota++;}
+      if(negativa && _normDisc(d2)==='Língua Portuguesa') negativaPortugues=true;
+      if(negativa && _normDisc(d2)==='Matemática') negativaMatematica=true;
     });
-    if(!isEx2 && semNota>=5) return 'Desistido/a';
-    if(neg2>0) return isEx2?'Não Apto/a':'Não Transita';
-    return isEx2?'Apto/a':'Transita';
+    if(a.classe!=='9' && a.classe!=='EJA2' && semNota>=5) return 'Desistido/a';
+    return neg2>=3 || (negativaPortugues && negativaMatematica) ? 'Não Apto/a' : 'Apto/a';
   }
 
   // ── 1. Situações — Pauta Trimestral (se filtro activo) ou Pauta Geral ──────
@@ -10250,7 +10253,7 @@ async function loadEst(){
     }
     situacoes[a.id] = sit;
     const f=a.sexo==='F';
-    if(sit==='Transita'||sit==='Apto/a'){ f?apF++:apM++; }
+    if(sit==='Apto/a'){ f?apF++:apM++; }
     else if(sit==='Desistido/a'){ f?desF++:desM++; }
     else{ f?repF++:repM++; }
   }
@@ -11441,7 +11444,7 @@ async function _gerarPacoteInterno(anoSel, chkLista, chkPT, chkPG, chkMP, chkTer
             return `<td style="text-align:center;color:${mt<10?'#dc2626':'#111'}">${parseFloat(mt).toFixed(2)}</td>`;
           }).join('');
           const sit=isDesistido?'Desistido/a':
-            (neg>=3||(negativaPortugues&&negativaMatematica))?'Não Apto':'Apto';
+            (neg>=3||(negativaPortugues&&negativaMatematica))?'Não Apto/a':'Apto/a';
           const sitC=(sit.includes('Não')||sit==='Desistido/a')?'#dc2626':'#15803d';
           ptRows+=`<tr><td style="text-align:center">${i+1}</td><td>${(a.nome||'').replace(/</g,'&lt;')}</td>${cells}<td style="text-align:center;font-weight:700;color:${sitC};font-size:8px">${sit}</td></tr>`;
         }
@@ -12911,7 +12914,7 @@ async function exportarExcelPT(){
       return parseFloat(mt).toFixed(2);
     });
     const sit=isDesistido?'Desistido/a':
-      (negD>=3||(negativaPortugues&&negativaMatematica))?'Não Apto':'Apto';
+      (negD>=3||(negativaPortugues&&negativaMatematica))?'Não Apto/a':'Apto/a';
     aoa.push([i+1,a.nome,...cells,sit]);
   }
   // Assinaturas
