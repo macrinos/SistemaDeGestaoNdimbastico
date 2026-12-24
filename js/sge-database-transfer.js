@@ -286,6 +286,7 @@
         const item = selected[index];
         let offset = 0;
         let processed = 0;
+        let affectedTotal = 0;
         const orderColumns = item.pk.split(',').map(value => value.trim());
         while (true) {
           let query = source.client.from(item.table).select('*');
@@ -295,12 +296,14 @@
           const rows = page.data || [];
           if (!rows.length) break;
           const prepared = rows.map(row => transformRow(item, row, source.userId, target.userId));
-          const written = await target.client.from(item.table).upsert(prepared, {
-            onConflict: item.pk,
-            ignoreDuplicates: conflictMode === 'skip'
+          const written = await target.client.rpc('sge_transfer_rows', {
+            p_table_name: item.table,
+            p_rows: prepared,
+            p_conflict_mode: conflictMode
           });
           if (written.error) throw new Error(item.table + ': escrita falhou depois de ' + processed + ' registos: ' + written.error.message);
           processed += rows.length;
+          affectedTotal += Number(written.data && written.data.affected_rows) || 0;
           offset += rows.length;
           if (typeof onProgress === 'function') onProgress({
             table: item.table,
@@ -311,7 +314,7 @@
           });
           if (rows.length < CHUNK_SIZE) break;
         }
-        report.push({ table: item.table, processed, affected: item._affected || 0 });
+        report.push({ table: item.table, processed, affected: affectedTotal });
       }
       return {
         source: source.cfg.label,
