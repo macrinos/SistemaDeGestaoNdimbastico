@@ -4118,6 +4118,16 @@ async function loadUsers() {
   }
   let _rosterForUsers=null;
   try{_rosterForUsers=await _sgeGetTeacherRoster(false);}catch(e){console.warn('[SGE] Pesquisa de professores indisponível:',e.message);}
+  if(_rosterForUsers){
+    const removedIds=new Set((Array.isArray(_rosterForUsers.removedTeacherAccountIds)?_rosterForUsers.removedTeacherAccountIds:[]).map(String));
+    const rosterTeachers=(_rosterForUsers.profs||[]).filter(p=>p&&(!p.func||/professor/i.test(p.func)));
+    approved=approved.filter(u=>{
+      if(u.role!=='teacher')return true;
+      if(removedIds.has(String(u.id)))return false;
+      const matches=rosterTeachers.filter(p=>_sgeNormTeacherName(p.nome)===_sgeNormTeacherName(u.nome));
+      return matches.length===1&&(!matches[0].authUserId||String(matches[0].authUserId)===String(u.id));
+    });
+  }
   approved=approved.map(u=>{
     const p=(u.role==='teacher'&&_rosterForUsers?.profs||[]).find(x=>_sgeNormTeacherName(x.nome)===_sgeNormTeacherName(u.nome));
     const assignments=p?_sgeTeacherAssignments(p):[];
