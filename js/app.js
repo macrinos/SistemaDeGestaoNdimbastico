@@ -7791,7 +7791,7 @@ async function _sgeLoadTeacherDashboardStats(force){
   _sgeNormalizeClass(x.classe),String(x.turma).trim().toUpperCase(),_sgeCanonicalDisc(x.disciplina)
  ].join('|'))));
  const orphanGroups=[];
- (Array.isArray(roster.hs)?roster.hs:[]).forEach(schedule=>{
+ (Array.isArray(roster&&roster.hs)?roster.hs:[]).forEach(schedule=>{
   _sgeAssignmentsForTeacher(schedule).forEach(x=>{
    const assignmentKey=[_sgeNormalizeClass(x.classe),String(x.turma).trim().toUpperCase(),_sgeCanonicalDisc(x.disciplina)].join('|');
    const key=x.classe+'_'+x.turma;
