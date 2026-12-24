@@ -490,6 +490,7 @@
     manifest: TABLES.map(item => ({ table: item.table, category: item.category, pk: item.pk, order: item.order })),
     categories: CATEGORIES,
     transformRow,
+    hasPendingLocalChanges,
     preview,
     transfer,
     refresh: render
