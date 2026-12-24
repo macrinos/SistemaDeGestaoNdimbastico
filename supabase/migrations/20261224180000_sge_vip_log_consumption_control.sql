@@ -618,7 +618,7 @@ BEGIN
 
   RETURN v_result;
 END;
-$function$
+$function$;
 
 
 CREATE OR REPLACE FUNCTION private.sge_guard_notes_log_control()
