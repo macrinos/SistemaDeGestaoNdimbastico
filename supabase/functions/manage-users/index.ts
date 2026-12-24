@@ -367,7 +367,7 @@ Deno.serve(async(req:Request)=>{
    }
    next.profs=next.profs.filter((t:any)=>!t||String(t.id)!==teacherId);
    next.forcaTrabalho=(Array.isArray(next.forcaTrabalho)?next.forcaTrabalho:[]).filter((r:any)=>!r||String(r.operacionalProfessorId||"")!==teacherId);
-   if(next.dtm&&typeof next.dtm==="object")for(const key of Object.keys(next.dtm))if(String(next.dtm[key])===teacherId)delete next.dtm[key];
+   if(next.dtm&&typeof next.dtm==="object")for(const key of Object.keys(next.dtm))if(String(next.dtm[key])===teacherId)next.dtm[key]=null;
    const updatedAt=new Date().toISOString();
    const {error:rosterError}=await db.from("teachers").upsert({id:"main",data:next,updated_at:updatedAt},{onConflict:"id"});if(rosterError)throw rosterError;
    if(authUserId){
