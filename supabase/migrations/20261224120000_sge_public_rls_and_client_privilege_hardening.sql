@@ -10,6 +10,16 @@ REVOKE TRUNCATE, REFERENCES, TRIGGER
   ON ALL TABLES IN SCHEMA public
   FROM anon, authenticated;
 
+-- PostgreSQL 17+ adds MAINTAIN (VACUUM, ANALYZE, CLUSTER, REINDEX,
+-- REFRESH MATERIALIZED VIEW and LOCK TABLE). Keep compatibility with PG15/16.
+DO $
+BEGIN
+  IF current_setting('server_version_num')::integer >= 170000 THEN
+    EXECUTE 'REVOKE MAINTAIN ON ALL TABLES IN SCHEMA public FROM anon, authenticated';
+  END IF;
+END;
+$;
+
 -- Supabase projects may create public tables as either postgres or
 -- supabase_admin. Apply the same least-privilege rule to future tables.
 DO $$
@@ -26,6 +36,15 @@ ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
 
 ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA public
   REVOKE TRUNCATE, REFERENCES, TRIGGER ON TABLES FROM anon, authenticated;
+
+DO $
+BEGIN
+  IF current_setting('server_version_num')::integer >= 170000 THEN
+    EXECUTE 'ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE MAINTAIN ON TABLES FROM anon, authenticated';
+    EXECUTE 'ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA public REVOKE MAINTAIN ON TABLES FROM anon, authenticated';
+  END IF;
+END;
+$;
 
 -- Enable RLS on every current public table. Do not FORCE RLS: table owners
 -- and service_role retain the established administrative behaviour.
@@ -96,14 +115,16 @@ DECLARE
   v_function oid := pg_catalog.to_regprocedure('public.rls_auto_enable()');
   v_existing_function oid;
   v_existing_tags text[];
+  v_existing_event text;
 BEGIN
-  SELECT evtfoid, evttags
-    INTO v_existing_function, v_existing_tags
+  SELECT evtfoid, evttags, evtevent
+    INTO v_existing_function, v_existing_tags, v_existing_event
   FROM pg_catalog.pg_event_trigger
   WHERE evtname = 'ensure_rls';
 
   IF FOUND THEN
     IF v_existing_function <> v_function
+       OR v_existing_event IS DISTINCT FROM 'ddl_command_end'
        OR v_existing_tags IS DISTINCT FROM ARRAY['CREATE TABLE', 'CREATE TABLE AS', 'SELECT INTO']::text[] THEN
       RAISE EXCEPTION 'Event trigger ensure_rls already exists with an unexpected definition';
     END IF;
@@ -152,7 +173,50 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'anon/authenticated retain TRUNCATE, REFERENCES or TRIGGER on a public table';
   END IF;
+
+  IF current_setting('server_version_num')::integer >= 170000 AND EXISTS (
+    SELECT 1
+    FROM pg_catalog.pg_class AS c
+    JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public'
+      AND c.relkind IN ('r', 'p')
+      AND (
+        pg_catalog.has_table_privilege('anon', c.oid, 'MAINTAIN')
+        OR pg_catalog.has_table_privilege('authenticated', c.oid, 'MAINTAIN')
+      )
+  ) THEN
+    RAISE EXCEPTION 'anon/authenticated retain MAINTAIN on a public table';
+  END IF;
+
+  -- Per-schema default REVOKE cannot cancel a global default GRANT.
+  -- Fail closed if a global default ACL would reintroduce prohibited rights
+  -- on future public tables created by either supported owner role.
+  IF EXISTS (
+    SELECT 1
+    FROM pg_catalog.pg_default_acl AS d
+    CROSS JOIN LATERAL pg_catalog.aclexplode(d.defaclacl) AS a
+    WHERE d.defaclobjtype = 'r'
+      AND d.defaclnamespace = 0
+      AND d.defaclrole IN ('postgres'::regrole, 'supabase_admin'::regrole)
+      AND a.grantee IN (0, 'anon'::regrole, 'authenticated'::regrole)
+      AND a.privilege_type IN ('TRUNCATE', 'REFERENCES', 'TRIGGER')
+  ) THEN
+    RAISE EXCEPTION 'Global default ACL grants prohibited table privileges to PUBLIC/anon/authenticated';
+  END IF;
+
+  IF current_setting('server_version_num')::integer >= 170000 AND EXISTS (
+    SELECT 1
+    FROM pg_catalog.pg_default_acl AS d
+    CROSS JOIN LATERAL pg_catalog.aclexplode(d.defaclacl) AS a
+    WHERE d.defaclobjtype = 'r'
+      AND d.defaclnamespace = 0
+      AND d.defaclrole IN ('postgres'::regrole, 'supabase_admin'::regrole)
+      AND a.grantee IN (0, 'anon'::regrole, 'authenticated'::regrole)
+      AND a.privilege_type = 'MAINTAIN'
+  ) THEN
+    RAISE EXCEPTION 'Global default ACL grants MAINTAIN to PUBLIC/anon/authenticated';
+  END IF;
 END;
-$$;
+$;
 
 COMMIT;
