@@ -1,11 +1,20 @@
 -- Bloqueio global de edição das Mini-Pautas, exclusivo do Admin VIP.
 -- O estado fica em public.cfg e é propagado pelo mecanismo Realtime existente.
 
-insert into public.cfg (id, data)
-values ('minipautas_edicao_bloqueada', jsonb_build_object(
-  'k', 'minipautas_edicao_bloqueada', 'bloqueado', false, 'versao', 0
-))
-on conflict (id) do nothing;
+-- Esta configuração é metadado inicial do esquema. A tabela cfg está
+-- protegida pelo trigger de geração; usar a excepção transaccional apenas
+-- durante esta inserção e desligá-la imediatamente.
+DO $migration$
+BEGIN
+  PERFORM set_config('sge.allow_reset', 'on', true);
+  INSERT INTO public.cfg (id, data)
+  VALUES ('minipautas_edicao_bloqueada', jsonb_build_object(
+    'k', 'minipautas_edicao_bloqueada', 'bloqueado', false, 'versao', 0
+  ))
+  ON CONFLICT (id) DO NOTHING;
+  PERFORM set_config('sge.allow_reset', 'off', true);
+END;
+$migration$;
 
 create or replace function private.enforce_minipauta_global_lock_cfg_vip()
 returns trigger
