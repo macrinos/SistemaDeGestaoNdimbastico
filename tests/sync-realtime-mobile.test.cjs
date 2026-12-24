@@ -241,3 +241,11 @@ test('Realtime preserva semântica de queries ordenadas/limitadas e eventos dura
   assert.match(source, /const pending = listener\.pendingEvents\.splice\(0\)/);
   assert.match(source, /listener\.ready = true/);
 });
+
+
+test('Realtime serializa refreshes por listener para impedir snapshots fora de ordem', () => {
+  const source = read('js/supabase-init.js');
+  assert.match(source, /eventQueue: Promise\.resolve\(\)/);
+  assert.match(source, /listener\.eventQueue = listener\.eventQueue[\s\S]*?\.then\(\(\) => _applyRealtimeEvent\(listener, eventType, newRow, oldRow\)\)/);
+  assert.match(source, /await listener\.eventQueue/);
+});
