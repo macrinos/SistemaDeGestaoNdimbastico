@@ -1182,6 +1182,8 @@ async function loadDefProfDiscs(forceServer=true) {
     });
   }
   let roster=null;try{roster=await _sgeGetTeacherRoster(!!forceServer);}catch(e){console.warn('[SGE] Lista central de professores:',e.message);}
+  // Se a consulta central falhar, mantém a leitura local para utilização offline.
+  if(!roster&&forceServer){try{roster=await _sgeGetTeacherRoster(false);}catch(_){}}
   if(!roster){
     el.innerHTML='<div class="empty">A lista central de professores não está disponível. Actualize a lista na Gestão de Professores.</div>';
     return;
