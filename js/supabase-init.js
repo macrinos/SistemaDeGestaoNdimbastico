@@ -646,33 +646,134 @@ function _muxGetOrCreate(col) {
   };
   _tableMux[col] = entry;
 
-  async function _notifyAll(eventType, newRow, oldRow) {
-    const newDoc = newRow ? _sbRowToDoc(newRow) : null;
-    const oldDoc = oldRow ? _sbRowToDoc(oldRow) : null;
+  function _makeRealtimeSnapshot(rows, changes, ref) {
+    // getDocs já devolve a ordem pedida pelo servidor. Só aplicar a ordem
+    // por ID quando a query não definiu orderBy.
+    const orderedRows = ref && ref.orderByField
+      ? [...rows]
+      : [...rows].sort((a, b) => {
+          const left = String(a && a.id || '');
+          const right = String(b && b.id || '');
+          return left < right ? -1 : left > right ? 1 : 0;
+        });
+    const docs = orderedRows.map(row => {
+      const data = _sbRowToDoc(row);
+      return { id: data.id, data: () => data, exists: () => true };
+    });
+    return {
+      empty: docs.length === 0,
+      size: docs.length,
+      docs,
+      forEach: fn => docs.forEach(fn),
+      docChanges: () => changes
+    };
+  }
 
-    for (const [, { ref, cb }] of entry.listeners) {
+  function _rowMatchesListener(row, ref) {
+    if (!row) return false;
+    return _applyFiltersMemory([row], ref.filters || []).length > 0;
+  }
+
+  async function _refreshRealtimeListener(listener, notify = true) {
+    const snap = await getDocs(listener.ref);
+    const rows = snap.docs.map(doc => _docToSbRow(doc.id, doc.data()));
+    const previousRows = listener.rows;
+    const nextRows = new Map(rows.map(row => [String(row.id), row]));
+    const changes = [];
+
+    for (const row of rows) {
+      const id = String(row.id);
+      const previous = previousRows.get(id);
+      if (!previous) {
+        const data = _sbRowToDoc(row);
+        changes.push({ type: 'added', doc: { id: data.id, data: () => data, exists: () => true } });
+      } else if (JSON.stringify(previous) !== JSON.stringify(row)) {
+        const data = _sbRowToDoc(row);
+        changes.push({ type: 'modified', doc: { id: data.id, data: () => data, exists: () => true } });
+      }
+    }
+    for (const [id, previous] of previousRows) {
+      if (!nextRows.has(id)) {
+        const data = _sbRowToDoc(previous);
+        changes.push({ type: 'removed', doc: { id: data.id, data: () => data, exists: () => true } });
+      }
+    }
+
+    listener.rows = nextRows;
+    listener.needsRefresh = false;
+    if (notify && changes.length) listener.cb(_makeRealtimeSnapshot(rows, changes, listener.ref));
+  }
+
+  async function _applyRealtimeEvent(listener, eventType, newRow, oldRow, notify = true) {
+    if (listener.needsRefresh) {
+      await _refreshRealtimeListener(listener, notify);
+      return;
+    }
+    // Queries ordenadas ou limitadas precisam de conhecer os restantes registos
+    // para preservar exactamente a ordenação e a janela visível.
+    if (listener.ref.limitN || listener.ref.orderByField) {
+      await _refreshRealtimeListener(listener, notify);
+      return;
+    }
+
+    const id = String((newRow && newRow.id) || (oldRow && oldRow.id) || '');
+    if (!id) {
+      await _refreshRealtimeListener(listener, notify);
+      return;
+    }
+
+    const previous = listener.rows.get(id) || null;
+    if (eventType !== 'DELETE' && (!newRow || !newRow.data || typeof newRow.data !== 'object' || Array.isArray(newRow.data))) {
+      await _refreshRealtimeListener(listener, notify);
+      return;
+    }
+
+    const matches = eventType !== 'DELETE' && _rowMatchesListener(newRow, listener.ref);
+    let change = null;
+    if (matches) {
+      listener.rows.set(id, newRow);
+      const data = _sbRowToDoc(newRow);
+      change = {
+        type: previous ? 'modified' : 'added',
+        doc: { id: data.id, data: () => data, exists: () => true }
+      };
+    } else if (previous) {
+      listener.rows.delete(id);
+      const data = _sbRowToDoc(previous);
+      change = {
+        type: 'removed',
+        doc: { id: data.id, data: () => data, exists: () => true }
+      };
+    }
+
+    if (change) {
+      const rows = [...listener.rows.values()];
+      if (notify) listener.cb(_makeRealtimeSnapshot(rows, [change], listener.ref));
+    }
+  }
+
+  async function _notifyAll(eventType, newRow, oldRow) {
+    for (const [, listener] of entry.listeners) {
       try {
-        if (ref._isDocRef) {
-          // Listener num documento específico
-          if (newDoc && newDoc.id === ref.id) {
-            cb({ exists: () => !!newDoc, data: () => newDoc, id: ref.id });
+        if (!listener.ready) {
+          listener.pendingEvents.push({ eventType, newRow, oldRow });
+          continue;
+        }
+        if (listener.ref._isDocRef) {
+          const newDoc = newRow ? _sbRowToDoc(newRow) : null;
+          if (newDoc && newDoc.id === listener.ref.id) {
+            listener.cb({ exists: () => true, data: () => newDoc, id: listener.ref.id });
+          } else if (eventType === 'DELETE' && oldRow && String(oldRow.id) === String(listener.ref.id)) {
+            listener.cb({ exists: () => false, data: () => null, id: listener.ref.id });
           }
           continue;
         }
-        // Listener numa query/colecção — re-fetch completo para garantir filtros correctos
-        const snap = await getDocs(ref).catch(() => null);
-        if (snap) {
-          // O listener legado espera tipos Firestore ('added'/'modified'/'removed'),
-        // enquanto o Supabase envia 'INSERT'/'UPDATE'/'DELETE'.
-        const changes = snap.docs.map(d => ({ type: 'modified', doc: d }));
-        if (eventType === 'DELETE' && oldDoc) {
-          changes.push({
-            type: 'removed',
-            doc: { id: oldDoc.id, data: () => oldDoc, exists: () => true }
+        listener.eventQueue = listener.eventQueue
+          .then(() => _applyRealtimeEvent(listener, eventType, newRow, oldRow))
+          .catch(e => {
+            console.warn('[SGE-v6] Erro ao notificar listener:', e);
           });
-        }
-        cb({ ...snap, docChanges: () => changes });
-        }
+        await listener.eventQueue;
       } catch(e) {
         console.warn('[SGE-v6] Erro ao notificar listener:', e);
       }
@@ -741,36 +842,73 @@ function onSnapshot(queryOrDocRef, callback, errorCallback) {
     return () => {};
   }
 
-  const col     = queryOrDocRef.col;
+  const col = queryOrDocRef.col;
   const listenId = ++_muxSeq;
-
-  // Fetch inicial imediato
-  const initialFetch = queryOrDocRef._isDocRef
-    ? getDoc(queryOrDocRef).then(snap => callback(snap))
-    : getDocs(queryOrDocRef).then(snap => {
-        const changes = snap.docs.map(d => ({ type: 'added', doc: d }));
-        callback({ ...snap, docChanges: () => changes });
-      });
-
-  initialFetch.catch(err => { if (errorCallback) errorCallback(err); });
-
-  // Registar no canal multiplexado
   const entry = _muxGetOrCreate(col);
+  const listener = {
+    ref: queryOrDocRef,
+    cb: callback,
+    errCb: errorCallback,
+    rows: new Map(),
+    ready: false,
+    pendingEvents: [],
+    needsRefresh: false,
+    // Serializar eventos por listener: refreshes de queries ordenadas/limitadas
+    // não podem terminar fora de ordem e substituir uma cache mais recente.
+    eventQueue: Promise.resolve()
+  };
+
+  // Registar antes da leitura inicial para não perder eventos recebidos durante o fetch.
   if (!entry.dead) {
-    entry.listeners.set(listenId, { ref: queryOrDocRef, cb: callback, errCb: errorCallback });
-    // Corrige a ordem anterior: _connect() era chamado com listeners.size === 0
-    // e regressava sem criar canal; agora o listener existe antes da subscrição.
+    entry.listeners.set(listenId, listener);
     if (typeof entry.connect === 'function' && !entry.channel) entry.connect();
   }
 
-  // Retornar função de unsubscribe
+  const initialFetch = queryOrDocRef._isDocRef
+    ? getDoc(queryOrDocRef).then(snap => {
+        listener.ready = true;
+        callback(snap);
+        const pending = listener.pendingEvents.splice(0);
+        pending.forEach(event => {
+          if (event.eventType === 'DELETE' && event.oldRow && String(event.oldRow.id) === String(queryOrDocRef.id)) {
+            callback({ exists: () => false, data: () => null, id: queryOrDocRef.id });
+          } else if (event.newRow && String(event.newRow.id) === String(queryOrDocRef.id)) {
+            const data = _sbRowToDoc(event.newRow);
+            callback({ exists: () => true, data: () => data, id: queryOrDocRef.id });
+          }
+        });
+      })
+    : getDocs(queryOrDocRef).then(snap => {
+        const rows = snap.docs.map(doc => _docToSbRow(doc.id, doc.data()));
+        listener.rows = new Map(rows.map(row => [String(row.id), row]));
+        const pending = listener.pendingEvents.splice(0);
+        return pending.reduce((promise, event) => promise.then(() =>
+          _applyRealtimeEvent(listener, event.eventType, event.newRow, event.oldRow, false)), Promise.resolve())
+          .then(() => {
+            listener.ready = true;
+            const currentRows = [...listener.rows.values()];
+            const changes = currentRows.map(row => ({
+              type: 'added',
+              doc: { id: String(row.id), data: () => _sbRowToDoc(row), exists: () => true }
+            }));
+            callback(_makeRealtimeSnapshot(currentRows, changes, queryOrDocRef));
+          });
+      });
+
+  initialFetch.catch(err => {
+    listener.pendingEvents.splice(0);
+    listener.ready = true;
+    listener.needsRefresh = !queryOrDocRef._isDocRef;
+    if (errorCallback) errorCallback(err);
+  });
+
   return () => {
-    const e = _tableMux[col];
-    if (!e) return;
-    e.listeners.delete(listenId);
-    if (e.listeners.size === 0 && !e.dead) {
-      clearTimeout(e.retryTimer);
-      try { if (e.channel && _supabaseClient) _supabaseClient.removeChannel(e.channel); } catch(_) {}
+    const current = _tableMux[col];
+    if (!current) return;
+    current.listeners.delete(listenId);
+    if (current.listeners.size === 0 && !current.dead) {
+      clearTimeout(current.retryTimer);
+      try { if (current.channel && _supabaseClient) _supabaseClient.removeChannel(current.channel); } catch(_) {}
       delete _tableMux[col];
     }
   };
