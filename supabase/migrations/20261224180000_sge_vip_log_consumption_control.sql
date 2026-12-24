@@ -303,6 +303,8 @@ DECLARE
   ];
 BEGIN
   PERFORM set_config('sge.log_operation', 'manual_notes_sync', true);
+  PERFORM private.sge_assert_log_operation('manual_notes_sync');
+  PERFORM set_config('sge.log_operation_checked', 'manual_notes_sync', true);
   IF (SELECT auth.uid()) IS NULL THEN
     RAISE EXCEPTION 'É necessária uma sessão autenticada para sincronizar notas.'
       USING ERRCODE = '42501';
@@ -450,6 +452,8 @@ DECLARE
   v_error text;
 BEGIN
   PERFORM set_config('sge.log_operation', 'minipauta_sync', true);
+  PERFORM private.sge_assert_log_operation('minipauta_sync');
+  PERFORM set_config('sge.log_operation_checked', 'minipauta_sync', true);
   IF (SELECT auth.uid()) IS NULL THEN
     RAISE EXCEPTION 'É necessária uma sessão autenticada para sincronizar notas.'
       USING ERRCODE = '42501';
