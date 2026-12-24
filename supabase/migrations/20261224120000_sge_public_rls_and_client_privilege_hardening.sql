@@ -1,32 +1,32 @@
 -- Harden public-schema row-level security and client table privileges.
--- The MCN has an ensure_rls event trigger which was not represented in the
--- recovered migration history. Recreate that protection for clean projects.
+-- Recreate the MCN's RLS protection as part of the clean-project migration chain.
 
 BEGIN;
 
--- Remove DDL/destructive table privileges from API client roles while
--- preserving the SELECT/INSERT/UPDATE/DELETE grants used by the SGE.
+-- Keep only the DML privileges required by the SGE on API client roles.
 REVOKE TRUNCATE, REFERENCES, TRIGGER
   ON ALL TABLES IN SCHEMA public
   FROM anon, authenticated;
 
 -- PostgreSQL 17+ adds MAINTAIN (VACUUM, ANALYZE, CLUSTER, REINDEX,
 -- REFRESH MATERIALIZED VIEW and LOCK TABLE). Keep compatibility with PG15/16.
-DO $
+DO $$
 BEGIN
   IF current_setting('server_version_num')::integer >= 170000 THEN
     EXECUTE 'REVOKE MAINTAIN ON ALL TABLES IN SCHEMA public FROM anon, authenticated';
   END IF;
 END;
-$;
+$$;
 
--- Supabase projects may create public tables as either postgres or
--- supabase_admin. Apply the same least-privilege rule to future tables.
+-- All SGE public tables in the baseline are created by the migration role.
+-- Supabase's postgres role is not a member of supabase_admin, so this
+-- migration cannot alter supabase_admin's default privileges.
 DO $$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'postgres')
-     OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'supabase_admin') THEN
-    RAISE EXCEPTION 'Required Supabase owner roles postgres/supabase_admin are missing';
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'postgres'
+  ) THEN
+    RAISE EXCEPTION 'Required Supabase migration role postgres is missing';
   END IF;
 END;
 $$;
@@ -34,24 +34,31 @@ $$;
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
   REVOKE TRUNCATE, REFERENCES, TRIGGER ON TABLES FROM anon, authenticated;
 
-ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA public
-  REVOKE TRUNCATE, REFERENCES, TRIGGER ON TABLES FROM anon, authenticated;
-
-DO $
+DO $$
 BEGIN
   IF current_setting('server_version_num')::integer >= 170000 THEN
     EXECUTE 'ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE MAINTAIN ON TABLES FROM anon, authenticated';
-    EXECUTE 'ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA public REVOKE MAINTAIN ON TABLES FROM anon, authenticated';
   END IF;
 END;
-$;
+$$;
 
--- Enable RLS on every current public table. Do not FORCE RLS: table owners
--- and service_role retain the established administrative behaviour.
+-- Enable RLS on every existing public table. Do not FORCE RLS: preserve the
+-- established owner/service_role administrative behaviour.
 DO $$
 DECLARE
   v_table record;
 BEGIN
+  IF EXISTS (
+    SELECT 1
+    FROM pg_catalog.pg_class AS c
+    JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public'
+      AND c.relkind IN ('r', 'p')
+      AND c.relowner <> 'postgres'::regrole
+  ) THEN
+    RAISE EXCEPTION 'Public schema contains a table not owned by postgres; default ACL hardening cannot be guaranteed';
+  END IF;
+
   FOR v_table IN
     SELECT n.nspname, c.relname
     FROM pg_catalog.pg_class AS c
@@ -69,9 +76,8 @@ BEGIN
 END;
 $$;
 
--- Keep future public tables protected automatically. The function uses a
--- fixed search_path and fails closed: an RLS activation error aborts the DDL
--- instead of silently leaving a newly-created table exposed.
+-- Protect future public tables. Only postgres may create them: the migration
+-- role cannot safely change supabase_admin's default ACLs.
 CREATE OR REPLACE FUNCTION public.rls_auto_enable()
 RETURNS event_trigger
 LANGUAGE plpgsql
@@ -81,6 +87,7 @@ AS $function$
 DECLARE
   v_command record;
   v_table name;
+  v_owner oid;
 BEGIN
   FOR v_command IN
     SELECT *
@@ -89,13 +96,18 @@ BEGIN
       AND object_type IN ('table', 'partitioned table')
       AND schema_name = 'public'
   LOOP
-    SELECT c.relname
-      INTO v_table
+    SELECT c.relname, c.relowner
+      INTO v_table, v_owner
     FROM pg_catalog.pg_class AS c
     WHERE c.oid = v_command.objid
       AND c.relkind IN ('r', 'p');
 
     IF FOUND THEN
+      IF v_owner <> 'postgres'::regrole THEN
+        RAISE EXCEPTION 'Public tables must be created by postgres; refusing owner % for %',
+          pg_catalog.pg_get_userbyid(v_owner), v_command.object_identity;
+      END IF;
+
       EXECUTE pg_catalog.format(
         'ALTER TABLE %I.%I ENABLE ROW LEVEL SECURITY',
         v_command.schema_name,
@@ -108,8 +120,7 @@ $function$;
 
 REVOKE ALL ON FUNCTION public.rls_auto_enable() FROM PUBLIC, anon, authenticated;
 
--- CREATE EVENT TRIGGER has no IF NOT EXISTS. Reuse only a matching trigger;
--- refuse to silently replace an unrelated trigger with the same name.
+-- CREATE EVENT TRIGGER has no IF NOT EXISTS. Reuse only a matching trigger.
 DO $$
 DECLARE
   v_function oid := pg_catalog.to_regprocedure('public.rls_auto_enable()');
@@ -140,9 +151,7 @@ BEGIN
 END;
 $$;
 
--- Fail the migration if any public table remains without RLS or if a client
--- role still has a destructive/DDL table privilege through direct or
--- inherited grants.
+-- Fail closed if any existing table or effective client privilege is unsafe.
 DO $$
 BEGIN
   IF EXISTS (
@@ -154,6 +163,17 @@ BEGIN
       AND NOT c.relrowsecurity
   ) THEN
     RAISE EXCEPTION 'Public schema contains a table without row-level security';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM pg_catalog.pg_class AS c
+    JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public'
+      AND c.relkind IN ('r', 'p')
+      AND c.relowner <> 'postgres'::regrole
+  ) THEN
+    RAISE EXCEPTION 'Public schema contains a table not owned by postgres';
   END IF;
 
   IF EXISTS (
@@ -174,30 +194,31 @@ BEGIN
     RAISE EXCEPTION 'anon/authenticated retain TRUNCATE, REFERENCES or TRIGGER on a public table';
   END IF;
 
-  IF current_setting('server_version_num')::integer >= 170000 AND EXISTS (
-    SELECT 1
-    FROM pg_catalog.pg_class AS c
-    JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
-    WHERE n.nspname = 'public'
-      AND c.relkind IN ('r', 'p')
-      AND (
-        pg_catalog.has_table_privilege('anon', c.oid, 'MAINTAIN')
-        OR pg_catalog.has_table_privilege('authenticated', c.oid, 'MAINTAIN')
-      )
-  ) THEN
-    RAISE EXCEPTION 'anon/authenticated retain MAINTAIN on a public table';
+  IF current_setting('server_version_num')::integer >= 170000 THEN
+    IF EXISTS (
+      SELECT 1
+      FROM pg_catalog.pg_class AS c
+      JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public'
+        AND c.relkind IN ('r', 'p')
+        AND (
+          pg_catalog.has_table_privilege('anon', c.oid, 'MAINTAIN')
+          OR pg_catalog.has_table_privilege('authenticated', c.oid, 'MAINTAIN')
+        )
+    ) THEN
+      RAISE EXCEPTION 'anon/authenticated retain MAINTAIN on a public table';
+    END IF;
   END IF;
 
-  -- A per-schema REVOKE cannot cancel a global default GRANT. Also
-  -- inspect schema-local PUBLIC grants and grants inherited through roles.
-  -- Fail closed if future public tables could regain prohibited privileges.
+  -- Per-schema REVOKE cannot cancel global default GRANTs. Inspect both
+  -- global and public-schema ACLs, including PUBLIC and inherited role grants.
   IF EXISTS (
     SELECT 1
     FROM pg_catalog.pg_default_acl AS d
     CROSS JOIN LATERAL pg_catalog.aclexplode(d.defaclacl) AS a
     WHERE d.defaclobjtype = 'r'
       AND d.defaclnamespace IN (0, 'public'::regnamespace)
-      AND d.defaclrole IN ('postgres'::regrole, 'supabase_admin'::regrole)
+      AND d.defaclrole = 'postgres'::regrole
       AND CASE
         WHEN a.grantee = 0 THEN true
         ELSE pg_catalog.pg_has_role('anon', a.grantee, 'USAGE')
@@ -205,24 +226,26 @@ BEGIN
       END
       AND a.privilege_type IN ('TRUNCATE', 'REFERENCES', 'TRIGGER')
   ) THEN
-    RAISE EXCEPTION 'Default ACL grants prohibited table privileges to PUBLIC/anon/authenticated or inherited roles';
+    RAISE EXCEPTION 'postgres default ACL grants prohibited table privileges to PUBLIC/anon/authenticated or inherited roles';
   END IF;
 
-  IF current_setting('server_version_num')::integer >= 170000 AND EXISTS (
-    SELECT 1
-    FROM pg_catalog.pg_default_acl AS d
-    CROSS JOIN LATERAL pg_catalog.aclexplode(d.defaclacl) AS a
-    WHERE d.defaclobjtype = 'r'
-      AND d.defaclnamespace IN (0, 'public'::regnamespace)
-      AND d.defaclrole IN ('postgres'::regrole, 'supabase_admin'::regrole)
-      AND CASE
-        WHEN a.grantee = 0 THEN true
-        ELSE pg_catalog.pg_has_role('anon', a.grantee, 'USAGE')
-          OR pg_catalog.pg_has_role('authenticated', a.grantee, 'USAGE')
-      END
-      AND a.privilege_type = 'MAINTAIN'
-  ) THEN
-    RAISE EXCEPTION 'Default ACL grants MAINTAIN to PUBLIC/anon/authenticated or inherited roles';
+  IF current_setting('server_version_num')::integer >= 170000 THEN
+    IF EXISTS (
+      SELECT 1
+      FROM pg_catalog.pg_default_acl AS d
+      CROSS JOIN LATERAL pg_catalog.aclexplode(d.defaclacl) AS a
+      WHERE d.defaclobjtype = 'r'
+        AND d.defaclnamespace IN (0, 'public'::regnamespace)
+        AND d.defaclrole = 'postgres'::regrole
+        AND CASE
+          WHEN a.grantee = 0 THEN true
+          ELSE pg_catalog.pg_has_role('anon', a.grantee, 'USAGE')
+            OR pg_catalog.pg_has_role('authenticated', a.grantee, 'USAGE')
+        END
+        AND a.privilege_type = 'MAINTAIN'
+    ) THEN
+      RAISE EXCEPTION 'postgres default ACL grants MAINTAIN to PUBLIC/anon/authenticated or inherited roles';
+    END IF;
   END IF;
 END;
 $$;

@@ -25,7 +25,7 @@ Resultado: 76 ficheiros SQL no nível principal de `supabase/migrations`.
   - `sge_flexible_note_permissions_and_audit`
   - `20261223140000_academic_year_local_zip_only`
 - Duas migrações da `main` ainda não aplicadas na MCN são acrescentadas após as 73 migrações recuperadas.
-- A migração de hardening final activa RLS em todas as tabelas públicas existentes e instala um event trigger para tabelas públicas futuras. Também revoga `TRUNCATE`, `REFERENCES` e `TRIGGER` de `anon` e `authenticated`, incluindo os privilégios por omissão dos proprietários `postgres` e `supabase_admin`. Em PostgreSQL 17 ou superior, revoga também `MAINTAIN`. A migração valida o tipo de evento do trigger e bloqueia ACLs globais ou específicas do schema, incluindo privilégios herdados por associação a outros papéis, que possam reintroduzir esses privilégios em tabelas futuras.
+- A migração de hardening final activa RLS em todas as tabelas públicas existentes e instala um event trigger para tabelas públicas futuras. Também revoga `TRUNCATE`, `REFERENCES` e `TRIGGER` de `anon` e `authenticated`, incluindo os privilégios por omissão do proprietário `postgres`. Como o papel de migração `postgres` não é membro de `supabase_admin`, a migração não tenta alterar os privilégios por omissão deste último: exige que as tabelas públicas sejam criadas por `postgres` e bloqueia a criação de tabelas públicas por outros proprietários. Em PostgreSQL 17 ou superior, revoga também `MAINTAIN`. A migração valida o tipo de evento do trigger e bloqueia ACLs globais ou específicas do schema, incluindo privilégios herdados por associação a outros papéis, que possam reintroduzir esses privilégios em tabelas futuras criadas por `postgres`.
 
 ## Arquivo
 
