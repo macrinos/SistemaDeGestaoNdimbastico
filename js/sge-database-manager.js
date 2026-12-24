@@ -43,14 +43,15 @@
     const actions = el('div', 'flex wrap gap mt');
     const validate = el('button', 'btn btn-s btn-sm', '🔎 Validar ligação');
     validate.type = 'button';
-    validate.disabled = project.projectId === activeId;
-    validate.addEventListener('click', async () => {
+      validate.addEventListener('click', async () => {
       validate.disabled = true;
       validate.textContent = 'A validar…';
       try {
         await window.SGEProjectRegistry.validate(project.projectId);
         render();
-        status(root, 'Ligação e estrutura SGE validadas: ' + project.label, 'success');
+        status(root, validation.validationLevel === 'authenticated'
+          ? 'Sessão VIP e tabela cfg confirmadas: ' + project.label
+          : 'RPC base validada. Inicia sessão VIP neste projecto e volta a validar a tabela cfg: ' + project.label, 'success');
       } catch (error) {
         status(root, 'Validação falhou em ' + project.label + ': ' + (error.message || error), 'error');
         validate.disabled = false;
