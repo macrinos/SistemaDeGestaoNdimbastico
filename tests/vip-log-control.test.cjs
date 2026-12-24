@@ -36,6 +36,7 @@ test('o painel usa RPCs e não escreve directamente nas tabelas de controlo', ()
   assert.match(source, /p_operation: operation/);
   assert.match(source, /Number\.isInteger\(hours\)/);
   assert.match(source, /profile\.key === 'teacher'[\s\S]*teacher_roster_read/);
+  assert.match(source, /!\['teacher_roster_read','teacher_roster_write','teacher_sync','academic_history_write'\]/);
   assert.match(source, /button type="button"/);
   const sendStart = sync.indexOf('async function _sendLocalRecords');
   const preflight = sync.indexOf("sge_check_log_operation", sendStart);
