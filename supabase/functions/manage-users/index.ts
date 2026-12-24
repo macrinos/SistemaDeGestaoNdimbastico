@@ -358,16 +358,22 @@ Deno.serve(async(req:Request)=>{
      throw new Error("O perfil de acesso não confirma o vínculo com este professor. Nada foi eliminado.");
    }
    const next=JSON.parse(JSON.stringify(old.data));
+   if(authUserId){
+    const removed=Array.isArray(next.removedTeacherAccountIds)?next.removedTeacherAccountIds:[];
+    next.removedTeacherAccountIds=[...new Set([...removed.map((id:any)=>str(id,80)).filter(Boolean),authUserId])];
+   }
+   const removedTeachers=Array.isArray(next.removedTeacherIds)?next.removedTeacherIds:[];
+   next.removedTeacherIds=[...new Set([...removedTeachers.map((id:any)=>str(id,100)).filter(Boolean),teacherId])];
    const nextTeacher=next.profs.find((t:any)=>t&&String(t.id)===teacherId);
    const schedule=Array.isArray(nextTeacher.hor)?nextTeacher.hor:[];
    const hasSchedule=schedule.some((row:any)=>Array.isArray(row)&&row.some((cell:any)=>String(cell||"").trim()));
    if(hasSchedule){
     if(!Array.isArray(next.hs))next.hs=[];
-    next.hs.push({nome:"Sem professor",disc:Array.isArray(nextTeacher.ds)?nextTeacher.ds.filter(Boolean).join(", "):"",hor:schedule,hrs:Array.isArray(nextTeacher.hrs)?nextTeacher.hrs:[]});
+    next.hs.push({nome:"Sem professor",removedTeacherId:teacherId,disc:Array.isArray(nextTeacher.ds)?nextTeacher.ds.filter(Boolean).join(", "):"",ds:Array.isArray(nextTeacher.ds)?nextTeacher.ds.filter(Boolean):[],hor:schedule,hrs:Array.isArray(nextTeacher.hrs)?nextTeacher.hrs:[]});
    }
    next.profs=next.profs.filter((t:any)=>!t||String(t.id)!==teacherId);
    next.forcaTrabalho=(Array.isArray(next.forcaTrabalho)?next.forcaTrabalho:[]).filter((r:any)=>!r||String(r.operacionalProfessorId||"")!==teacherId);
-   if(next.dtm&&typeof next.dtm==="object")for(const key of Object.keys(next.dtm))if(String(next.dtm[key])===teacherId)delete next.dtm[key];
+   if(next.dtm&&typeof next.dtm==="object")for(const key of Object.keys(next.dtm))if(String(next.dtm[key])===teacherId)next.dtm[key]=null;
    const updatedAt=new Date().toISOString();
    const {error:rosterError}=await db.from("teachers").upsert({id:"main",data:next,updated_at:updatedAt},{onConflict:"id"});if(rosterError)throw rosterError;
    if(authUserId){
@@ -434,6 +440,23 @@ Deno.serve(async(req:Request)=>{
    }
    const {data:old,error:oldError}=await db.from("teachers").select("data,updated_at").eq("id","main").maybeSingle();if(oldError)throw oldError;
    if(old?.data?.profs?.length&&!roster.profs.length&&!b.confirm_empty)return response(409,{error:"A lista recebida está vazia e a lista central contém professores. Confirme explicitamente a sincronização vazia para evitar apagar toda a equipa."});
+   // Os tombstones são exclusivamente geridos pelo servidor; nunca confiar nos enviados pelo browser.
+   const removedAccountIds=new Set((Array.isArray(old?.data?.removedTeacherAccountIds)?old.data.removedTeacherAccountIds:[]).map((id:any)=>str(id,80)).filter(Boolean));
+   const removedTeacherIds=new Set((Array.isArray(old?.data?.removedTeacherIds)?old.data.removedTeacherIds:[]).map((id:any)=>str(id,100)).filter(Boolean));
+   roster.removedTeacherAccountIds=[...removedAccountIds];
+   roster.removedTeacherIds=[...removedTeacherIds];
+   if(removedTeacherIds.size||removedAccountIds.size){
+    roster.profs=roster.profs.filter((t:any)=>!removedTeacherIds.has(String(t.id))&&!removedAccountIds.has(String(t.authUserId||"")));
+    if(Array.isArray(roster.forcaTrabalho))roster.forcaTrabalho=roster.forcaTrabalho.filter((r:any)=>!removedTeacherIds.has(String(r.operacionalProfessorId||"")));
+    if(roster.dtm&&typeof roster.dtm==="object"&&!Array.isArray(roster.dtm))for(const key of Object.keys(roster.dtm))if(removedTeacherIds.has(String(roster.dtm[key])))roster.dtm[key]=null;
+    const preserved=(Array.isArray(old?.data?.hs)?old.data.hs:[]).filter((h:any)=>h&&removedTeacherIds.has(String(h.removedTeacherId||"")));
+    if(preserved.length){
+     const incoming=Array.isArray(roster.hs)?roster.hs:[];
+     const keys=new Set(incoming.map((h:any)=>JSON.stringify([h?.removedTeacherId||"",h?.disc||"",h?.ds||[],h?.hor||[],h?.hrs||[]])));
+     preserved.forEach((h:any)=>{const key=JSON.stringify([h.removedTeacherId||"",h.disc||"",h.ds||[],h.hor||[],h.hrs||[]]);if(!keys.has(key)){keys.add(key);incoming.push(h);}});
+     roster.hs=incoming;
+    }
+   }
    const previousRows=Array.isArray(old?.data?.profs)?old.data.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor")):[];
    const incomingRows=roster.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor"));
    assertRosterAccountEmailsStable(previousRows,incomingRows);

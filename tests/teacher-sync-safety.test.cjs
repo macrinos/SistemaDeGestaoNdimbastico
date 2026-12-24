@@ -5,6 +5,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const html = fs.readFileSync(path.join(__dirname, '..', 'Sistema_Gestao_Professores (11).html'), 'utf8');
+const app = fs.readFileSync(path.join(__dirname, '..', 'js', 'app.js'), 'utf8');
+const edge = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts'), 'utf8');
 const authConfig = html.match(/auth:\{[^}]+\}/);
 assert.ok(authConfig, 'Configuração de autenticação Supabase não encontrada.');
 
@@ -72,7 +74,13 @@ test('a eliminação preserva o horário como Sem professor e remove referência
   assert.match(source, /nome:"Sem professor"/);
   assert.match(source, /next\.profs=next\.profs\.filter/);
   assert.match(source, /next\.forcaTrabalho=.*operacionalProfessorId/);
-  assert.match(source, /delete next\.dtm\[key\]/);
+  assert.match(source, /next\.dtm\[key\]=null/);
+  assert.match(source, /next\.removedTeacherAccountIds=\[\.\.\.new Set/);
+  assert.match(source, /next\.removedTeacherIds=\[\.\.\.new Set/);
+  assert.match(source, /removedTeacherIds\.has\(String\(t\.id\)\)/);
+  assert.match(source, /h\.removedTeacherId/);
+  assert.match(source, /old\?\.data\?\.removedTeacherAccountIds/);
+  assert.match(source, /old\?\.data\?\.removedTeacherIds/);
 });
 
 test('a limpeza global remove horários atribuídos e horários sem professor sem eliminar docentes', () => {
@@ -92,4 +100,83 @@ test('os dois botões estão disponíveis nas abas correctas e exigem operação
   assert.match(html, /window\.__SGE_DELETE_TEACHER/);
   assert.match(html, /window\.__SGE_CLEAR_TEACHER_SCHEDULES/);
   assert.match(html, /Existem alterações locais por sincronizar/);
+});
+
+test('a pesquisa de professores filtra sem recarregar nem recriar o campo a cada letra', () => {
+  const at = app.indexOf('async function loadDefProfDiscs()');
+  const end = app.indexOf('/**\n * Exporta o estado dos lançamentos por professor', at);
+  assert.ok(at >= 0 && end > at, 'loadDefProfDiscs() não encontrada.');
+  const fn = app.slice(at, end);
+  assert.match(fn, /const renderVisible=async\(\)=>/);
+  assert.match(fn, /if\(k==='filter'\)c\.oninput=update/);
+  assert.match(fn, /filterState\[k\]=c\.value;renderVisible\(\)/);
+  assert.doesNotMatch(fn, /c\.onchange=c\.oninput=.*loadDefProfDiscs\(\)/);
+});
+
+test('as abas que usam Directores de Turma actualizam os nomes a partir do roster local', () => {
+  assert.match(app, /function _sgeApplyLocalTeacherRosterDirectors\(\)/);
+  assert.match(app, /_sgeApplyLocalTeacherRosterDirectors\(\);/);
+  assert.match(app, /nome:prof\?prof\.nome:'Sem professor'/);
+  assert.ok(app.includes("key.match(/^([789])ª?\\s*(?:Classe\\s*)?([A-R])$/i)"));
+  assert.ok(app.includes("key.match(/^([12])º?\\s*Ano\\s*EJA\\s*-?\\s*([A-R])$/i)"));
+  assert.match(app, /if\(rosterRaw !== _sgeTeacherDashboardStatsSourceRaw\)[\s\S]*?_sgeApplyLocalTeacherRosterDirectors\(\)/);
+});
+
+test('a lista de júris exclui contas de professores eliminadas e fora do roster operacional', () => {
+  const at = app.indexOf('async function loadJurisConselho()');
+  const end = app.indexOf('async function _guardarJuriProf', at);
+  assert.ok(at >= 0 && end > at, 'loadJurisConselho() não encontrada.');
+  const fn = app.slice(at, end);
+  assert.match(fn, /removedIds\.has\(String\(u\.id\)\)/);
+  assert.match(fn, /matches\.length===1/);
+});
+
+test('os horários órfãos usam a disciplina guardada quando as células não a repetem', () => {
+  assert.ok(app.includes("String(t&&t.disc||'').split(/[;,]/)"));
+  assert.match(edge, /ds:Array\.isArray\(nextTeacher\.ds\)\?nextTeacher\.ds\.filter\(Boolean\):\[\]/);
+});
+
+test('o sistema principal não recupera professores eliminados a partir de contas locais e identifica horários órfãos', () => {
+  assert.doesNotMatch(app, /if\(!roster\)profs=accountUsers\.map/);
+  assert.doesNotMatch(app, /if\(!professores\.length && !roster\)/);
+  assert.match(app, /A lista central de professores não está disponível/);
+  assert.match(app, /const professores=roster\?rosterTeachers\.map/);
+  assert.match(app, /if\(!roster\)return false/);
+  assert.match(app, /removedTeacherAccountIds/);
+  assert.match(app, /removedTeacherIds/);
+  assert.match(app, /function _sgeActiveTeacherRoster\(roster\)/);
+  assert.match(app, /_sgeActiveTeacherRoster\(roster\)/);
+  assert.match(app, /matches\.length===1&&\(!matches\[0\]\.authUserId\|\|String\(matches\[0\]\.authUserId\)===String\(u\.id\)\)/);
+  assert.match(app, /Array\.isArray\(roster\.hs\)/);
+  assert.match(app, /nome:'Sem professor'/);
+  assert.match(app, /Professor: Sem professor/);
+  assert.match(app, /prof\?prof\.nome:'Sem professor'/);
+});
+
+test('sincronização antiga não reintroduz professores eliminados nem perde os horários preservados', () => {
+  const at = edge.indexOf('if(action==="save_teacher_roster")');
+  const end = edge.indexOf('if(action==="sync_teachers")', at);
+  assert.ok(at >= 0 && end > at, 'save_teacher_roster não encontrada.');
+  const fn = edge.slice(at, end);
+  assert.match(fn, /removedTeacherIds\.has\(String\(t\.id\)\)/);
+  assert.match(fn, /roster\.forcaTrabalho=roster\.forcaTrabalho\.filter/);
+  assert.match(fn, /roster\.dtm\[key\]=null/);
+  assert.match(fn, /old\?\.data\?\.hs/);
+  assert.match(fn, /roster\.hs=incoming/);
+});
+
+test('o painel não apresenta como sem professor uma atribuição que continua activa', () => {
+  assert.match(app, /const assignedScheduleKeys=new Set/);
+  assert.match(app, /!assignedScheduleKeys\.has\(assignmentKey\)/);
+  assert.match(app, /Array\.isArray\(roster&&roster\.hs\)/);
+});
+
+test('os tombstones de professores são definidos apenas a partir do estado guardado no servidor', () => {
+  const at = edge.indexOf('if(action==="save_teacher_roster")');
+  const end = edge.indexOf('if(action==="sync_teachers")', at);
+  const fn = edge.slice(at, end);
+  assert.match(fn, /const removedTeacherIds=new Set\(\(Array\.isArray\(old\?\.data\?\.removedTeacherIds\)/);
+  assert.match(fn, /roster\.removedTeacherIds=\[\.\.\.removedTeacherIds\]/);
+  assert.match(fn, /roster\.removedTeacherAccountIds=\[\.\.\.removedAccountIds\]/);
+  assert.doesNotMatch(fn, /Array\.isArray\(roster\.removedTeacherIds\)/);
 });

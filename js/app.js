@@ -898,6 +898,15 @@ async function _sgeGetTeacherRoster(force) {
   return roster;
 }
 window.sgeCacheTeacherRosterOffline = function() { return _sgeGetTeacherRoster(true); };
+function _sgeActiveTeacherRoster(roster){
+ const removedTeacherIds=new Set((Array.isArray(roster&&roster.removedTeacherIds)?roster.removedTeacherIds:[]).map(String));
+ const removedAccountIds=new Set((Array.isArray(roster&&roster.removedTeacherAccountIds)?roster.removedTeacherAccountIds:[]).map(String));
+ return (Array.isArray(roster&&roster.profs)?roster.profs:[]).filter(p=>
+  p&&(!p.func||/professor/i.test(p.func))&&
+  !removedTeacherIds.has(String(p.id))&&
+  !removedAccountIds.has(String(p.authUserId||""))
+ );
+}
 function _sgeNormTeacherName(v) {
   return String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
 }
@@ -1085,15 +1094,18 @@ async function loadDefProfDiscs() {
   const el=document.getElementById('def-profs-list');if(!el)return;
   const users=await dbAll('users');
   let roster=null;try{roster=await _sgeGetTeacherRoster(false);}catch(e){console.warn('[SGE] Lista central de professores:',e.message);}
-  const accountUsers=users.filter(u=>u.role==='teacher'&&u.status==='approved');
-  let profs=(roster&&roster.profs||[]).filter(p=>!p.func||/professor/i.test(p.func)).map(p=>{
+  if(!roster){
+    el.innerHTML='<div class="empty">A lista central de professores não está disponível. Actualize a lista na Gestão de Professores.</div>';
+    return;
+  }
+  const removedAccountIds=new Set((Array.isArray(roster.removedTeacherAccountIds)?roster.removedTeacherAccountIds:[]).map(String));
+  const accountUsers=users.filter(u=>u.role==='teacher'&&u.status==='approved'&&!removedAccountIds.has(String(u.id)));
+  let profs=_sgeActiveTeacherRoster(roster).map(p=>{
     const assignments=_sgeTeacherAssignments(p),disciplines=[...new Set(assignments.map(x=>x.disciplina).filter(Boolean))];
     const classes=[...new Set(assignments.map(x=>x.classe))],turmas=[...new Set(assignments.map(x=>x.turma))];
     const match=accountUsers.find(u=>_sgeNormTeacherName(u.nome)===_sgeNormTeacherName(p.nome))||accountUsers.find(u=>String(u.ag||u.agente||u.numeroAgente||u.nAgente||'').trim()&&String(u.ag||u.agente||u.numeroAgente||u.nAgente).trim()===String(p.ag||'').trim());
     return {...p,_assignments:assignments,_uid:match&&match.id,_account:match,disciplinas:disciplines.length?disciplines:(p.ds||[]),classes:classes.length?classes:(match?.classes||[]),turmas:turmas.length?turmas:(match?.turmas||[])};
   });
-  if(!profs.length)profs=accountUsers.map(u=>({...u,_assignments:[],_uid:u.id,_account:u}));
-  const filters=_sgeTeacherFilterAndSort(profs,'discprof');
   const cmp=(x,y)=>String(x||'').localeCompare(String(y||''),'pt',{numeric:true,sensitivity:'base'});
   const select=(id,label,opts)=>'<select class="fc" id="discprof-'+id+'" style="max-width:170px;padding:6px;font-size:11px"><option value="">'+label+'</option>'+opts.map(o=>'<option value="'+escAttr(o.v)+'">'+escHTML(o.t)+'</option>').join('')+'</select>';
   const classes=[...new Set(profs.flatMap(p=>(p._assignments||[]).map(x=>x.classe)))].sort(cmp);
@@ -1101,22 +1113,27 @@ async function loadDefProfDiscs() {
   let controls=document.getElementById('discprof-controls');
   if(!controls){controls=document.createElement('div');controls.id='discprof-controls';controls.style.cssText='display:flex;gap:6px;flex-wrap:wrap;margin:8px 0';el.parentNode.insertBefore(controls,el);}
   controls.innerHTML='<input class="fc" id="discprof-filter" placeholder="Pesquisar professor..." style="max-width:190px;padding:6px;font-size:11px">'+select('sort','Ordenar: A–Z',[{v:'alpha',t:'Alfabética'},{v:'class',t:'Classe'},{v:'turma',t:'Turma'},{v:'gender',t:'Género'}])+select('class','Todas as classes',classes.map(x=>({v:x,t:CLASSES_MAP[x]||x})))+select('classroom','Todas as turmas',turmas.map(x=>({v:x,t:x})))+select('gender','Todos os géneros',[{v:'M',t:'Masculino'},{v:'F',t:'Feminino'}])+select('launch','Todos os estados de lançamento',[{v:'lancou',t:'Já lançaram'},{v:'nao-lancou',t:'Ainda não lançaram'}]);
-  ['filter','sort','class','classroom','gender','launch'].forEach(k=>{const c=document.getElementById('discprof-'+k);if(c){const old=window._sgeDiscProfFilters&&window._sgeDiscProfFilters[k];if(old!==undefined)c.value=old;c.onchange=c.oninput=()=>{window._sgeDiscProfFilters=window._sgeDiscProfFilters||{};window._sgeDiscProfFilters[k]=c.value;loadDefProfDiscs();};}});
-  const visible=filters.filter(p=>{
-    const f=window._sgeDiscProfFilters||{};
-    return (!f.filter||[p.nome,...p.disciplinas].join(' ').toLowerCase().includes(f.filter.toLowerCase()))
-      &&(!f.class||(p._assignments||[]).some(x=>x.classe===f.class))
-      &&(!f.classroom||(p._assignments||[]).some(x=>x.turma===f.classroom))
-      &&(!f.gender||p.sexo===f.gender);
+  const filterState=window._sgeDiscProfFilters=window._sgeDiscProfFilters||{};
+  const renderVisible=async()=>{
+    const visible=_sgeTeacherFilterAndSort(profs,'discprof');
+    el.innerHTML=visible.map(p=>{
+      const discs=(p.disciplinas||[]).join(', ')||'—',classes=(p.classes||[]).map(c=>CLASSES_MAP[c]||c).join(', ')||'—',turmas=(p.turmas||[]).join(', ')||'—';
+      const edit=p._uid?'<button class="btn btn-s btn-xs btn-def-edit-discs" data-uid="'+escAttr(p._uid)+'" data-nome="'+escAttr(p.nome)+'" data-discs="'+encodeURIComponent(JSON.stringify(p._account?.disciplinas||p.disciplinas||[]))+'" data-classes="'+encodeURIComponent(JSON.stringify(p._account?.classes||p.classes||[]))+'" data-turmas="'+encodeURIComponent(JSON.stringify(p._account?.turmas||p.turmas||[]))+'">✏️ Editar</button>':'<span style="font-size:10px;color:var(--tx3)">Dados do cadastro central</span>';
+      return '<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 10px;background:var(--bg2);border-radius:6px;margin-bottom:6px;gap:10px;flex-wrap:wrap"><div style="flex:1;min-width:0"><button type="button" class="btn-link btn-open-teacher" data-teacher="'+escAttr(String(p.id||p.nome))+'" style="border:0;background:none;color:var(--tx);font-weight:700;cursor:pointer;padding:0">'+escHTML(p.nome)+'</button><div style="font-size:11px;color:var(--ac2);margin-top:2px">📚 '+escHTML(discs)+'</div><div style="font-size:11px;color:var(--tx3);margin-top:1px">🏫 '+escHTML(classes)+'</div><div style="font-size:11px;color:var(--tx3);margin-top:1px">🚪 Turmas: '+escHTML(turmas)+'</div></div>'+edit+'</div>';
+    }).join('')||'<div style="color:var(--tx3);font-size:13px">Nenhum professor corresponde aos filtros.</div>';
+    el.querySelectorAll('.btn-def-edit-discs').forEach(btn=>btn.addEventListener('click',()=>abrirModalDisciplinas(btn.dataset.uid,btn.dataset.nome,JSON.parse(decodeURIComponent(btn.dataset.discs)),JSON.parse(decodeURIComponent(btn.dataset.classes)),JSON.parse(decodeURIComponent(btn.dataset.turmas)))));
+    el.querySelectorAll('.btn-open-teacher').forEach(btn=>btn.addEventListener('click',()=>{const p=profs.find(x=>String(x.id||x.nome)===btn.dataset.teacher);if(p)_sgeOpenTeacherDetail(p);}));
+    if(window.sgeProfessores) await window.sgeProfessores.decorar(el,profs);
+  };
+  ['filter','sort','class','classroom','gender','launch'].forEach(k=>{
+    const c=document.getElementById('discprof-'+k);
+    if(!c)return;
+    if(filterState[k]!==undefined)c.value=filterState[k];
+    const update=()=>{filterState[k]=c.value;renderVisible().catch(error=>console.warn('[SGE] Filtro de professores:',error));};
+    if(k==='filter')c.oninput=update;
+    else c.onchange=update;
   });
-  el.innerHTML=visible.map(p=>{
-    const discs=(p.disciplinas||[]).join(', ')||'—',classes=(p.classes||[]).map(c=>CLASSES_MAP[c]||c).join(', ')||'—',turmas=(p.turmas||[]).join(', ')||'—';
-    const edit=p._uid?'<button class="btn btn-s btn-xs btn-def-edit-discs" data-uid="'+escAttr(p._uid)+'" data-nome="'+escAttr(p.nome)+'" data-discs="'+encodeURIComponent(JSON.stringify(p._account?.disciplinas||p.disciplinas||[]))+'" data-classes="'+encodeURIComponent(JSON.stringify(p._account?.classes||p.classes||[]))+'" data-turmas="'+encodeURIComponent(JSON.stringify(p._account?.turmas||p.turmas||[]))+'">✏️ Editar</button>':'<span style="font-size:10px;color:var(--tx3)">Dados do cadastro central</span>';
-    return '<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 10px;background:var(--bg2);border-radius:6px;margin-bottom:6px;gap:10px;flex-wrap:wrap"><div style="flex:1;min-width:0"><button type="button" class="btn-link btn-open-teacher" data-teacher="'+escAttr(String(p.id||p.nome))+'" style="border:0;background:none;color:var(--tx);font-weight:700;cursor:pointer;padding:0">'+escHTML(p.nome)+'</button><div style="font-size:11px;color:var(--ac2);margin-top:2px">📚 '+escHTML(discs)+'</div><div style="font-size:11px;color:var(--tx3);margin-top:1px">🏫 '+escHTML(classes)+'</div><div style="font-size:11px;color:var(--tx3);margin-top:1px">🚪 Turmas: '+escHTML(turmas)+'</div></div>'+edit+'</div>';
-  }).join('')||'<div style="color:var(--tx3);font-size:13px">Nenhum professor corresponde aos filtros.</div>';
-  el.querySelectorAll('.btn-def-edit-discs').forEach(btn=>btn.addEventListener('click',()=>abrirModalDisciplinas(btn.dataset.uid,btn.dataset.nome,JSON.parse(decodeURIComponent(btn.dataset.discs)),JSON.parse(decodeURIComponent(btn.dataset.classes)),JSON.parse(decodeURIComponent(btn.dataset.turmas)))));
-  el.querySelectorAll('.btn-open-teacher').forEach(btn=>btn.addEventListener('click',()=>{const p=profs.find(x=>String(x.id||x.nome)===btn.dataset.teacher);if(p)_sgeOpenTeacherDetail(p);}));
-  if(window.sgeProfessores) await window.sgeProfessores.decorar(el,profs);
+  await renderVisible();
 }
 
 /**
@@ -1148,11 +1165,11 @@ async function exportarEstadoLancamentosProfessores() {
     try { roster = await _sgeGetTeacherRoster(false); }
     catch (error) { console.warn('[SGE] Não foi possível ler o cadastro central de professores:', error); }
 
+    if (!roster) throw new Error('A lista central de professores não está disponível. A exportação foi bloqueada para evitar incluir contas antigas.');
+    const removedAccountIds=new Set((Array.isArray(roster.removedTeacherAccountIds)?roster.removedTeacherAccountIds:[]).map(String));
     const accountUsers = (Array.isArray(users) ? users : [])
-      .filter(user => user && user.role === 'teacher' && user.status === 'approved');
-
-    let professores = (roster && Array.isArray(roster.profs) ? roster.profs : [])
-      .filter(prof => !prof.func || /professor/i.test(prof.func))
+      .filter(user => user && user.role === 'teacher' && user.status === 'approved' && !removedAccountIds.has(String(user.id)));
+    let professores = _sgeActiveTeacherRoster(roster)
       .map(prof => {
         const assignments = _sgeTeacherAssignments(prof);
         const match = accountUsers.find(user =>
@@ -1163,14 +1180,6 @@ async function exportarEstadoLancamentosProfessores() {
         );
         return { ...prof, _assignments: assignments, _uid: match && match.id };
       });
-
-    if (!professores.length) {
-      professores = accountUsers.map(user => ({
-        ...user,
-        _assignments: _sgeTeacherAssignments(user),
-        _uid: user.id
-      }));
-    }
 
     professores.sort((a, b) => cmp(a.nome, b.nome));
     if (!professores.length) {
@@ -4114,6 +4123,20 @@ async function loadUsers() {
   }
   let _rosterForUsers=null;
   try{_rosterForUsers=await _sgeGetTeacherRoster(false);}catch(e){console.warn('[SGE] Pesquisa de professores indisponível:',e.message);}
+  if(_rosterForUsers){
+    const removedIds=new Set((Array.isArray(_rosterForUsers.removedTeacherAccountIds)?_rosterForUsers.removedTeacherAccountIds:[]).map(String));
+    pending=pending.filter(u=>u.role!=='teacher'||!removedIds.has(String(u.id)));
+    const rosterTeachers=_sgeActiveTeacherRoster(_rosterForUsers);
+    approved=approved.filter(u=>{
+      if(u.role!=='teacher')return true;
+      if(removedIds.has(String(u.id)))return false;
+      const matches=rosterTeachers.filter(p=>_sgeNormTeacherName(p.nome)===_sgeNormTeacherName(u.nome));
+      return matches.length===1&&(!matches[0].authUserId||String(matches[0].authUserId)===String(u.id));
+    });
+  }else{
+    pending=pending.filter(u=>u.role!=='teacher');
+    approved=approved.filter(u=>u.role!=='teacher');
+  }
   approved=approved.map(u=>{
     const p=(u.role==='teacher'&&_rosterForUsers?.profs||[]).find(x=>_sgeNormTeacherName(x.nome)===_sgeNormTeacherName(u.nome));
     const assignments=p?_sgeTeacherAssignments(p):[];
@@ -5327,6 +5350,39 @@ async function sincronizarNotasDoSupabase() {
   }
 }
 
+function _sgeApplyTeacherRosterDirectors(roster){
+ const previous=Array.isArray(S.directores)?S.directores:[];
+ const clearAutomatic=()=>{
+  const safe=previous.map(x=>x&&x.origem==='gestao-professores'?{...x,nome:'Sem professor',professorId:null}:x);
+  if(JSON.stringify(previous)!==JSON.stringify(safe))S.directores=safe;
+ };
+ if(!roster||!roster.dtm||typeof roster.dtm!=='object'||Array.isArray(roster.dtm)){clearAutomatic();return false;}
+ const anteriores=new Map(previous.map(x=>[String(x.classe)+'|'+String(x.turma),x]));
+ const teachers=_sgeActiveTeacherRoster(roster);
+ const automaticos=[];
+ Object.entries(roster.dtm).forEach(([label,profId])=>{
+  const key=String(label||'').trim();
+  let m=key.match(/^([789])ª?\s*(?:Classe\s*)?([A-R])$/i);
+  let classe=m?m[1]:null,turma=m?m[2].toUpperCase():null;
+  if(!m){
+   m=key.match(/^([12])º?\s*Ano\s*EJA\s*-?\s*([A-R])$/i);
+   if(m){classe='EJA'+m[1];turma=m[2].toUpperCase();}
+  }
+  if(!classe||!turma)return;
+  const prof=teachers.find(p=>String(p.id)===String(profId));
+  const anterior=anteriores.get(classe+'|'+turma)||{};
+  automaticos.push({...anterior,classe,turma,nome:prof?prof.nome:'Sem professor',professorId:prof?prof.id:null,origem:'gestao-professores'});
+ });
+ const changed=JSON.stringify(previous)!==JSON.stringify(automaticos);
+ if(changed)S.directores=automaticos;
+ return changed;
+}
+function _sgeApplyLocalTeacherRosterDirectors(){
+ try{
+  const roster=JSON.parse(localStorage.getItem('rh_prof_v2_rqmkhnzuovpcgrsbbcdm')||'null');
+  return _sgeApplyTeacherRosterDirectors(roster);
+ }catch(_){return false;}
+}
 function _carregarTab(n) {
   const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
   if (isAdmin && !isVip && ['definicoes','users','controlo','historico'].includes(n)) return;
@@ -5338,7 +5394,10 @@ function _carregarTab(n) {
     const allowedTabs = getPermTabsAcesso();
     if (!allowedTabs.includes(n) && n !== 'dashboard') return;
   }
-  
+
+  // Actualizar os nomes dos Directores de Turma antes de qualquer aba os utilizar.
+  _sgeApplyLocalTeacherRosterDirectors();
+
   if(n==='dashboard') {
     // Se offline, restaurar snapshot do cache local antes de tentar carregar
     if (!isOnline) {
@@ -5567,14 +5626,11 @@ function renderDocSigs(){
 async function renderDT(){
   const cont=$('d-dt-list'); if(!cont) return;
   if(!Array.isArray(S.directores)) S.directores=[];
-  const users=await dbAll('users');
   let roster=null;
   try { roster=await _sgeGetTeacherRoster(false); }
   catch(error){ console.warn('[SGE] Não foi possível actualizar Directores de Turma a partir do módulo de professores:',error.message); }
-  const rosterTeachers=(roster&&Array.isArray(roster.profs)?roster.profs:[])
-    .filter(p=>p&&(!p.func||/professor/i.test(p.func)));
-  const professores=rosterTeachers.length?rosterTeachers.map(p=>({id:p.id,nome:p.nome,role:'teacher',status:'approved'})):
-    users.filter(u=>(u.status==='approved'||u.status==='active')&&u.role==='teacher');
+  const rosterTeachers=_sgeActiveTeacherRoster(roster);
+  const professores=roster?rosterTeachers.map(p=>({id:p.id,nome:p.nome,role:'teacher',status:'approved'})):[];
   // O mapa DB.dtm do módulo Gestão de Professores é a fonte de verdade.
   // As chaves têm o formato "9ª G", "7ª A" ou "1º Ano EJA A" e os valores são IDs de professores.
   if(roster&&roster.dtm&&typeof roster.dtm==='object'&&!Array.isArray(roster.dtm)){
@@ -5590,9 +5646,8 @@ async function renderDT(){
       }
       if(!classe||!turma)return;
       const prof=rosterTeachers.find(p=>String(p.id)===String(profId));
-      if(!prof)return;
       const anterior=anteriores.get(classe+'|'+turma)||{};
-      automaticos.push({...anterior,classe,turma,nome:prof.nome,professorId:prof.id,origem:'gestao-professores'});
+      automaticos.push({...anterior,classe,turma,nome:prof?prof.nome:'Sem professor',professorId:prof?prof.id:null,origem:'gestao-professores'});
     });
     const antes=JSON.stringify(S.directores);
     S.directores=automaticos;
@@ -5609,7 +5664,7 @@ async function renderDT(){
   }
   let h='';
   S.directores.forEach((dt,i)=>{
-    const profOpts=professores.map(p=>'<option value="'+escAttr(p.nome)+'" '+(dt.nome===p.nome?'selected':'')+'>'+escHTML(p.nome)+'</option>').join('');
+    const profOpts='<option value="Sem professor" '+(dt.nome==='Sem professor'?'selected':'')+'>Sem professor</option>'+professores.map(p=>'<option value="'+escAttr(p.nome)+'" '+(dt.nome===p.nome?'selected':'')+'>'+escHTML(p.nome)+'</option>').join('');
     h+='<div class="flex gap aic mb wrap" style="gap:6px;background:var(--bg2);padding:8px;border-radius:8px">'
       +'<select class="fc" style="max-width:110px" '+(dt.origem==='gestao-professores'?'disabled':'')+' data-dti="'+i+'" data-dtf="classe">'
       +CLASSES_LIST.map(c=>'<option value="'+c+'" '+(dt.classe===c?'selected':'')+'>'+cls(c)+'</option>').join('')
@@ -7578,7 +7633,7 @@ function _sgeAssignmentsForTeacher(t){
    const classeRaw=m[1],turma=m[2];
    let disciplinaRaw=parts.slice(1).join(' ').trim();
    if(!disciplinaRaw){
-    const all=Array.isArray(t&&t.ds)?t.ds.filter(Boolean):[];
+    const all=Array.isArray(t&&t.ds)?t.ds.filter(Boolean):String(t&&t.disc||'').split(/[;,]/).map(x=>x.trim()).filter(Boolean);
     disciplinaRaw=all[0]||'';
    }
    add(classeRaw,turma,disciplinaRaw);
@@ -7703,9 +7758,21 @@ async function _sgeGetMiniPautaTeachers(classe,turma,disciplina){
  }
  const roster=await _sgeLoadTeacherRoster(false);
  if(!roster)return [];
+ const matches=x=>_sgeNormalizeClass(x.classe)===_sgeNormalizeClass(classe)&&String(x.turma).trim().toUpperCase()===String(turma).trim().toUpperCase()&&_sgeCanonicalDisc(x.disciplina)===_sgeCanonicalDisc(disciplina);
  const found=[];
- (roster.profs||[]).filter(p=>p&&(!p.func||p.func==='Professor')).forEach(p=>{
-  _sgeAssignmentsForTeacher(p).filter(x=>_sgeNormalizeClass(x.classe)===_sgeNormalizeClass(classe)&&String(x.turma).trim().toUpperCase()===String(turma).trim().toUpperCase()&&_sgeCanonicalDisc(x.disciplina)===_sgeCanonicalDisc(disciplina)).forEach(x=>found.push({nome:p.nome,classe:x.classe,turma:x.turma,disciplina:x.disciplina}));
+ _sgeActiveTeacherRoster(roster).forEach(p=>{
+  _sgeAssignmentsForTeacher(p).filter(matches).forEach(x=>found.push({nome:p.nome||'Sem professor',classe:x.classe,turma:x.turma,disciplina:x.disciplina}));
+ });
+ const assigned=new Set(found.map(x=>[_sgeNormalizeClass(x.classe),String(x.turma).trim().toUpperCase(),_sgeCanonicalDisc(x.disciplina)].join('|')));
+ const orphanKeys=new Set();
+ (Array.isArray(roster.hs)?roster.hs:[]).forEach(schedule=>{
+  _sgeAssignmentsForTeacher(schedule).filter(matches).forEach(x=>{
+   const key=[_sgeNormalizeClass(x.classe),String(x.turma).trim().toUpperCase(),_sgeCanonicalDisc(x.disciplina)].join('|');
+   if(!assigned.has(key)&&!orphanKeys.has(key)){
+    orphanKeys.add(key);
+    found.push({nome:'Sem professor',classe:x.classe,turma:x.turma,disciplina:x.disciplina});
+   }
+  });
  });
  return found;
 }
@@ -7714,17 +7781,30 @@ async function _sgeLoadTeacherDashboardStats(force){
  if (!force && !_sgeTeacherDashboardStatsDirty) return;
  // O Menu Principal usa apenas a cópia local; nunca consulta manage-users ao abrir ou regressar ao painel.
  const roster=await _sgeLoadTeacherRoster(false, true);
- const profs=(roster&&Array.isArray(roster.profs)?roster.profs:[]).filter(p=>p&&(!p.func||p.func==='Professor'));
+ const profs=_sgeActiveTeacherRoster(roster);
  const rows=profs.map(p=>{
   const assignments=_sgeAssignmentsForTeacher(p),groups=[];
   assignments.forEach(x=>{const key=x.classe+'_'+x.turma;if(!groups.some(g=>g.key===key))groups.push({key,label:(CLASSES_MAP[x.classe]||x.classe)+' · '+x.turma});});
-  return {nome:p.nome||'Professor sem nome',groups};
+  return {nome:p.nome||'Sem professor',groups};
  }).sort((a,b)=>a.nome.localeCompare(b.nome,'pt'));
- const total=rows.reduce((n,x)=>n+x.groups.length,0);
+ const assignedScheduleKeys=new Set(profs.flatMap(p=>_sgeAssignmentsForTeacher(p).map(x=>[
+  _sgeNormalizeClass(x.classe),String(x.turma).trim().toUpperCase(),_sgeCanonicalDisc(x.disciplina)
+ ].join('|'))));
+ const orphanGroups=[];
+ (Array.isArray(roster&&roster.hs)?roster.hs:[]).forEach(schedule=>{
+  _sgeAssignmentsForTeacher(schedule).forEach(x=>{
+   const assignmentKey=[_sgeNormalizeClass(x.classe),String(x.turma).trim().toUpperCase(),_sgeCanonicalDisc(x.disciplina)].join('|');
+   const key=x.classe+'_'+x.turma;
+   if(!assignedScheduleKeys.has(assignmentKey)&&!orphanGroups.some(g=>g.key===key))orphanGroups.push({key,label:(CLASSES_MAP[x.classe]||x.classe)+' · '+x.turma});
+  });
+ });
+ const displayRows=rows.slice();
+ if(orphanGroups.length)displayRows.push({nome:'Sem professor',groups:orphanGroups});
+ const total=rows.reduce((n,x)=>n+x.groups.length,0)+orphanGroups.length;
  sv_inner('ds-prof-total',rows.length);
  sv_inner('ds-prof-turmas',total);
  const box=document.getElementById('ds-prof-list');
- if(box)box.innerHTML=rows.length?rows.map(x=>'<div style="display:flex;justify-content:space-between;gap:12px;padding:8px 4px;border-bottom:1px solid var(--br)"><b>'+escHTML(x.nome)+'</b><span style="text-align:right;color:var(--tx2)">'+x.groups.length+' turma(s)'+(x.groups.length?' · '+x.groups.map(g=>escHTML(g.label)).join(', '):' · Sem turma no horário')+'</span></div>').join(''):'<div class="empty">Ainda não existe uma lista de professores sincronizada.</div>';
+ if(box)box.innerHTML=displayRows.length?displayRows.map(x=>'<div style="display:flex;justify-content:space-between;gap:12px;padding:8px 4px;border-bottom:1px solid var(--br)"><b>'+escHTML(x.nome)+'</b><span style="text-align:right;color:var(--tx2)">'+x.groups.length+' turma(s)'+(x.groups.length?' · '+x.groups.map(g=>escHTML(g.label)).join(', '):' · Sem turma no horário')+'</span></div>').join(''):'<div class="empty">Ainda não existe uma lista de professores sincronizada.</div>';
  _sgeTeacherDashboardStatsSourceRaw = localStorage.getItem('rh_prof_v2_rqmkhnzuovpcgrsbbcdm') || null;
  _sgeTeacherDashboardStatsDirty = false;
 }
@@ -7734,6 +7814,7 @@ window.addEventListener('focus',function(){
  if (rosterRaw !== _sgeTeacherDashboardStatsSourceRaw) {
   _sgeTeacherDashboardStatsDirty = true;
   _sgeTeacherRosterCache = null; _sgeTeacherRosterCacheAt = 0;
+  _sgeApplyLocalTeacherRosterDirectors();
  }
  if(!currentUser)return;
  if(currentUser.role==='admin'&&document.getElementById('tab-dashboard')?.classList.contains('active')&&_sgeTeacherDashboardStatsDirty){
@@ -7828,7 +7909,7 @@ async function loadMP(){
   const dt=(S.directores||[]).find(x=>x.classe===c && x.turma===t);
   const dtN=dt?dt.nome:'';
   const professorNomes=[...new Set((professoresDaMiniPauta||[]).map(x=>x.nome).filter(Boolean))];
-  const professorLabel=professorNomes.length?' · Professor: '+professorNomes.map(escHTML).join(', '):' · Professor não identificado no horário';
+  const professorLabel=professorNomes.length?' · Professor: '+professorNomes.map(escHTML).join(', '):' · Professor: Sem professor';
   
   // Botão "Salvar Notas" (apenas para quem pode editar)
   const botaoSalvar = podeEditar
@@ -15071,7 +15152,17 @@ async function loadJurisConselho() {
   container.innerHTML = '<div style="font-size:12px;color:var(--tx2);padding:8px">A carregar professores...</div>';
 
   const allUsers = await dbAll('users');
-  const profs = allUsers.filter(u => u.status === 'approved' && u.role === 'teacher');
+  let roster=null;
+  try{roster=await _sgeGetTeacherRoster(false);}catch(error){console.warn('[SGE] Não foi possível validar a lista de professores para os júris:',error.message);}
+  const removedIds=new Set((Array.isArray(roster&&roster.removedTeacherAccountIds)?roster.removedTeacherAccountIds:[]).map(String));
+  const rosterTeachers=_sgeActiveTeacherRoster(roster);
+  const profs = allUsers.filter(u=>{
+    if(u.status!=='approved'||u.role!=='teacher')return false;
+    if(!roster)return false;
+    if(removedIds.has(String(u.id)))return false;
+    const matches=rosterTeachers.filter(p=>_sgeNormTeacherName(p.nome)===_sgeNormTeacherName(u.nome));
+    return matches.length===1&&(!matches[0].authUserId||String(matches[0].authUserId)===String(u.id));
+  });
 
   if (!profs.length) {
     container.innerHTML = '';
