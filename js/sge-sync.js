@@ -1142,7 +1142,7 @@
   let _priorityNotesRetryTimer = null;
   let _priorityNotesRetryDelay = 5000;
   let _miniPautaFlush = null;
-  const _RESET_GENERATION_KEY = 'sge_reset_generation_rqmkhnzuovpcgrsbbcdm';
+  const _RESET_GENERATION_KEY = window._sgeProjectStorageKey('sge_reset_generation');
   const _RESET_GENERATION_RECHECK_MS = 15000;
   let _resetGenerationPromise = null;
   let _resetGenerationCheckedAt = 0;
@@ -1395,8 +1395,8 @@
     } catch (_) { return false; }
   }
 
-  const _SYNC_CURSOR_PREFIX = 'sge_sync_change_cursor_rqmkhnzuovpcgrsbbcdm_';
-  const _SYNC_QUEUE_BACKFILL_KEY = 'sge_sync_queue_backfill_v1_rqmkhnzuovpcgrsbbcdm';
+  const _SYNC_CURSOR_PREFIX = window._sgeProjectStorageKey('sge_sync_change_cursor') + '_';
+  const _SYNC_QUEUE_BACKFILL_KEY = window._sgeProjectStorageKey('sge_sync_queue_backfill_v1');
 
   function _syncChangeCursorKey() {
     const user = _currentUser();
@@ -1763,7 +1763,7 @@
     });
   }
 
-  const _customConfigStorageKey = (table, id) => 'sge_sync_pending_rqmkhnzuovpcgrsbbcdm_' + table + '_' + id;
+  const _customConfigStorageKey = (table, id) => window._sgeProjectStorageKey('sge_sync_pending') + '_' + table + '_' + id;
 
   function registarConfigPendente(table, id, data) {
     if (!_isAdmin() || !table || !id || !data) return false;
