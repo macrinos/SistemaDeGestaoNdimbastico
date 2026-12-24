@@ -440,14 +440,9 @@ Deno.serve(async(req:Request)=>{
    }
    const {data:old,error:oldError}=await db.from("teachers").select("data,updated_at").eq("id","main").maybeSingle();if(oldError)throw oldError;
    if(old?.data?.profs?.length&&!roster.profs.length&&!b.confirm_empty)return response(409,{error:"A lista recebida está vazia e a lista central contém professores. Confirme explicitamente a sincronização vazia para evitar apagar toda a equipa."});
-   const removedAccountIds=new Set([
-    ...(Array.isArray(old?.data?.removedTeacherAccountIds)?old.data.removedTeacherAccountIds:[]),
-    ...(Array.isArray(roster.removedTeacherAccountIds)?roster.removedTeacherAccountIds:[])
-   ].map((id:any)=>str(id,80)).filter(Boolean));
-   const removedTeacherIds=new Set([
-    ...(Array.isArray(old?.data?.removedTeacherIds)?old.data.removedTeacherIds:[]),
-    ...(Array.isArray(roster.removedTeacherIds)?roster.removedTeacherIds:[])
-   ].map((id:any)=>str(id,100)).filter(Boolean));
+   // Os tombstones são exclusivamente geridos pelo servidor; nunca confiar nos enviados pelo browser.
+   const removedAccountIds=new Set((Array.isArray(old?.data?.removedTeacherAccountIds)?old.data.removedTeacherAccountIds:[]).map((id:any)=>str(id,80)).filter(Boolean));
+   const removedTeacherIds=new Set((Array.isArray(old?.data?.removedTeacherIds)?old.data.removedTeacherIds:[]).map((id:any)=>str(id,100)).filter(Boolean));
    if(removedAccountIds.size)roster.removedTeacherAccountIds=[...removedAccountIds];
    if(removedTeacherIds.size)roster.removedTeacherIds=[...removedTeacherIds];
    if(removedTeacherIds.size||removedAccountIds.size){
