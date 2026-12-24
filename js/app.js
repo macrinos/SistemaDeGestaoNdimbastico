@@ -5342,6 +5342,35 @@ async function sincronizarNotasDoSupabase() {
   }
 }
 
+function _sgeApplyTeacherRosterDirectors(roster){
+ if(!roster||!roster.dtm||typeof roster.dtm!=='object'||Array.isArray(roster.dtm))return false;
+ const previous=Array.isArray(S.directores)?S.directores:[];
+ const anteriores=new Map(previous.map(x=>[String(x.classe)+'|'+String(x.turma),x]));
+ const teachers=(Array.isArray(roster.profs)?roster.profs:[]).filter(p=>p&&(!p.func||/professor/i.test(p.func)));
+ const automaticos=[];
+ Object.entries(roster.dtm).forEach(([label,profId])=>{
+  const key=String(label||'').trim();
+  let m=key.match(/^([789])ª?\\s*(?:Classe\\s*)?([A-R])$/i);
+  let classe=m?m[1]:null,turma=m?m[2].toUpperCase():null;
+  if(!m){
+   m=key.match(/^([12])º?\\s*Ano\\s*EJA\\s*-?\\s*([A-R])$/i);
+   if(m){classe='EJA'+m[1];turma=m[2].toUpperCase();}
+  }
+  if(!classe||!turma)return;
+  const prof=teachers.find(p=>String(p.id)===String(profId));
+  const anterior=anteriores.get(classe+'|'+turma)||{};
+  automaticos.push({...anterior,classe,turma,nome:prof?prof.nome:'Sem professor',professorId:prof?prof.id:null,origem:'gestao-professores'});
+ });
+ const changed=JSON.stringify(previous)!==JSON.stringify(automaticos);
+ if(changed)S.directores=automaticos;
+ return changed;
+}
+function _sgeApplyLocalTeacherRosterDirectors(){
+ try{
+  const roster=JSON.parse(localStorage.getItem('rh_prof_v2_rqmkhnzuovpcgrsbbcdm')||'null');
+  return _sgeApplyTeacherRosterDirectors(roster);
+ }catch(_){return false;}
+}
 function _carregarTab(n) {
   const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
   if (isAdmin && !isVip && ['definicoes','users','controlo','historico'].includes(n)) return;
@@ -5353,7 +5382,10 @@ function _carregarTab(n) {
     const allowedTabs = getPermTabsAcesso();
     if (!allowedTabs.includes(n) && n !== 'dashboard') return;
   }
-  
+
+  // Actualizar os nomes dos Directores de Turma antes de qualquer aba os utilizar.
+  _sgeApplyLocalTeacherRosterDirectors();
+
   if(n==='dashboard') {
     // Se offline, restaurar snapshot do cache local antes de tentar carregar
     if (!isOnline) {
@@ -7592,7 +7624,7 @@ function _sgeAssignmentsForTeacher(t){
    const classeRaw=m[1],turma=m[2];
    let disciplinaRaw=parts.slice(1).join(' ').trim();
    if(!disciplinaRaw){
-    const all=Array.isArray(t&&t.ds)?t.ds.filter(Boolean):[];
+    const all=Array.isArray(t&&t.ds)?t.ds.filter(Boolean):String(t&&t.disc||'').split(/[;,]/).map(x=>x.trim()).filter(Boolean);
     disciplinaRaw=all[0]||'';
    }
    add(classeRaw,turma,disciplinaRaw);
@@ -7769,6 +7801,7 @@ window.addEventListener('focus',function(){
  if (rosterRaw !== _sgeTeacherDashboardStatsSourceRaw) {
   _sgeTeacherDashboardStatsDirty = true;
   _sgeTeacherRosterCache = null; _sgeTeacherRosterCacheAt = 0;
+  _sgeApplyLocalTeacherRosterDirectors();
  }
  if(!currentUser)return;
  if(currentUser.role==='admin'&&document.getElementById('tab-dashboard')?.classList.contains('active')&&_sgeTeacherDashboardStatsDirty){
@@ -15106,7 +15139,17 @@ async function loadJurisConselho() {
   container.innerHTML = '<div style="font-size:12px;color:var(--tx2);padding:8px">A carregar professores...</div>';
 
   const allUsers = await dbAll('users');
-  const profs = allUsers.filter(u => u.status === 'approved' && u.role === 'teacher');
+  let roster=null;
+  try{roster=await _sgeGetTeacherRoster(false);}catch(error){console.warn('[SGE] Não foi possível validar a lista de professores para os júris:',error.message);}
+  const removedIds=new Set((Array.isArray(roster&&roster.removedTeacherAccountIds)?roster.removedTeacherAccountIds:[]).map(String));
+  const rosterTeachers=(Array.isArray(roster&&roster.profs)?roster.profs:[]).filter(p=>p&&(!p.func||/professor/i.test(p.func)));
+  const profs = allUsers.filter(u=>{
+    if(u.status!=='approved'||u.role!=='teacher')return false;
+    if(!roster)return true;
+    if(removedIds.has(String(u.id)))return false;
+    const matches=rosterTeachers.filter(p=>_sgeNormTeacherName(p.nome)===_sgeNormTeacherName(u.nome));
+    return matches.length===1&&(!matches[0].authUserId||String(matches[0].authUserId)===String(u.id));
+  });
 
   if (!profs.length) {
     container.innerHTML = '';
