@@ -449,6 +449,7 @@
         const summary = await preview(source.value, target.value, selectedCategories());
         const lines = summary.counts.map(item => item.table + ': origem ' + item.source + ' · destino ' + item.target);
         setMessage('Pré-visualização: ' + summary.totalSource + ' registos na origem e ' + summary.totalTarget + ' no destino.\n' + lines.join('\n'));
+        previewSignature = currentSignature();
         transferButton.disabled = false;
       } catch (error) {
         setMessage(error.message || String(error), true);
@@ -477,11 +478,16 @@
           setMessage('A transferir ' + progress.table + ' (' + progress.tableIndex + '/' + progress.tableCount + ') — ' + progress.processed + ' registos processados…');
         });
         setMessage('Transferência concluída: ' + report.processed + ' registos processados.\n' +
-          report.report.map(item => item.table + ': ' + item.processed).join('\n') + '\n' + report.actorMapping);
+          report.report.map(item => item.table + ': ' + item.processed).join('\n') + '\n' + report.actorMapping + '\nDepois da transferência, sincroniza manualmente o projecto de destino para actualizar a cache local.');
+        previewSignature = '';
       } catch (error) {
-        setMessage('Transferência interrompida: ' + (error.message || String(error)) + '\nOs lotes concluídos permanecem no destino; podes repetir a operação em modo "Não substituir".', true);
+        const completed = Array.isArray(error.completedTables) && error.completedTables.length
+          ? '\nTabelas concluídas: ' + error.completedTables.map(item => item.table + ' (' + item.processed + ')').join(', ')
+          : '';
+        setMessage('Transferência interrompida: ' + (error.message || String(error)) + completed + '\nOs lotes concluídos permanecem no destino; podes repetir a operação em modo "Não substituir".', true);
+        previewSignature = '';
       } finally {
-        transferButton.disabled = false;
+        transferButton.disabled = !previewSignature;
         previewButton.disabled = false;
       }
     });
