@@ -229,6 +229,33 @@ test('a regularização de referências antigas exige VIP, versão actual e aus�
   assert.match(fn, /from\("profiles"\).*eq\("teacher_id",teacherId\)/);
   assert.match(fn, /removedTeacherIds/);
   assert.match(fn, /professorId:null,professorNome:"Sem professor",nomeExcel:"Sem professor"/);
+  assert.match(fn, /if\(planificationReferences===0\)return response\(404/);
+  assert.match(fn, /\.update\(\{data:next,updated_at:updatedAt\}\)/);
+  assert.match(fn, /\.eq\("updated_at",old\.updated_at\)/);
+  assert.match(fn, /\.select\("updated_at"\)\.maybeSingle\(\)/);
+  assert.match(fn, /if\(!saved\)return response\(409/);
+  assert.doesNotMatch(fn, /\.upsert\(\{id:"main",data:next,updated_at:updatedAt\}/);
+});
+
+test('a regularização rejeita IDs sem referências históricas antes de criar tombstones', () => {
+  const at = edge.indexOf('if(action==="reconcile_deleted_teacher")');
+  const end = edge.indexOf('if(action==="delete_teacher")', at);
+  const fn = edge.slice(at, end);
+  const evidence = fn.indexOf('if(planificationReferences===0)');
+  const tombstone = fn.indexOf('next.removedTeacherIds=');
+  const write = fn.indexOf('.update({data:next,updated_at:updatedAt})');
+  assert.ok(evidence >= 0 && tombstone > evidence && write > tombstone,
+    'A ausência de referência histórica deve ser verificada antes de qualquer mutação.');
+  assert.match(fn, /return response\(404,\{error:"Não foi encontrada qualquer referência histórica/);
+});
+
+test('a regularização usa compare-and-swap e não sobrescreve uma alteração concorrente', () => {
+  const at = edge.indexOf('if(action==="reconcile_deleted_teacher")');
+  const end = edge.indexOf('if(action==="delete_teacher")', at);
+  const fn = edge.slice(at, end);
+  assert.match(fn, /\.update\(\{data:next,updated_at:updatedAt\}\)[\s\S]*?\.eq\("id","main"\)[\s\S]*?\.eq\("updated_at",old\.updated_at\)/);
+  assert.match(fn, /if\(!saved\)return response\(409/);
+  assert.doesNotMatch(fn, /\.upsert\(\{id:"main",data:next,updated_at:updatedAt\}/);
 });
 
 test('a eliminação e a sincronização futura convertem referências de planificação em Sem professor', () => {
