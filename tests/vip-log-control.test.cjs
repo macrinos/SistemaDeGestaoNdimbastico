@@ -28,6 +28,7 @@ test('o painel usa RPCs e não escreve directamente nas tabelas de controlo', ()
   assert.match(source, /rpc\('sge_set_log_control'/);
   assert.match(source, /manual_notes_sync/);
   assert.match(source, /minipauta_sync/);
+  assert.match(source, /data_sync_write/);
   assert.doesNotMatch(source, /from\(['"]sge_log_control_(rules|audit)['"]\)/);
   assert.match(source, /p_operation: operation/);
   assert.match(source, /Number\.isInteger\(hours\)/);
@@ -51,6 +52,11 @@ test('as notas e a sincronização incremental têm enforcement no PostgreSQL', 
   assert.match(sql, /CREATE TRIGGER sge_notes_log_control_guard/);
   assert.match(sql, /sge_assert_log_operation\(v_operation\)/);
   assert.match(sql, /sge\.log_operation_checked/);
+  assert.match(sql, /CREATE TRIGGER sge_data_sync_write_guard[\s\S]*ON public\.alunos/);
+  assert.match(sql, /CREATE TRIGGER sge_data_sync_write_guard[\s\S]*ON public\.users/);
+  assert.match(sql, /CREATE TRIGGER sge_data_sync_write_guard[\s\S]*ON public\.cfg/);
+  assert.match(sql, /CREATE TRIGGER sge_data_sync_write_guard[\s\S]*ON public\.historico/);
+  assert.match(sql, /CREATE TRIGGER sge_data_sync_write_guard[\s\S]*ON public\.config/);
   assert.match(sql, /p_operation NOT IN[\s\S]*manual_notes_sync[\s\S]*minipauta_sync/);
   assert.match(sql, /set_config\('sge\.log_operation', 'manual_notes_sync'/);
   assert.match(sql, /set_config\('sge\.log_operation', 'minipauta_sync'/);
