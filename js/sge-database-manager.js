@@ -49,8 +49,8 @@
       validate.textContent = 'A validar…';
       try {
         await window.SGEProjectRegistry.validate(project.projectId);
-        status(root, 'Ligação e estrutura SGE validadas: ' + project.label, 'success');
         render();
+        status(root, 'Ligação e estrutura SGE validadas: ' + project.label, 'success');
       } catch (error) {
         status(root, 'Validação falhou em ' + project.label + ': ' + (error.message || error), 'error');
         validate.disabled = false;
@@ -73,8 +73,8 @@
         if (!confirm('Remover a ligação local a ' + project.label + '?\n\nOs dados locais e a base Supabase não serão apagados.')) return;
         try {
           window.SGEProjectRegistry.remove(project.projectId);
-          status(root, 'Ligação removida. Os dados locais do projecto foram preservados.', 'success');
           render();
+          status(root, 'Ligação removida. Os dados locais do projecto foram preservados.', 'success');
         } catch (error) {
           status(root, error.message || String(error), 'error');
         }
@@ -184,8 +184,8 @@
         const projectId = parsed.hostname.split('.')[0];
         const result = registry.register({ label, projectId, supabaseUrl, supabaseAnonKey });
         form.reset();
-        status(root, 'Projecto registado: ' + result.label + '. Valida a ligação antes de alternar.', 'success');
         render();
+        status(root, 'Projecto registado: ' + result.label + '. Valida a ligação antes de alternar.', 'success');
       } catch (error) {
         status(root, error.message || String(error), 'error');
       }
@@ -207,6 +207,7 @@
     window.addEventListener('sge-login-ok', render);
     window.addEventListener('storage', event => {
       if (event.key === 'sge_database_switch_signal' || event.key === 'sge_active_database_project_id') {
+        if (window.SGESync && typeof window.SGESync.parar === 'function') window.SGESync.parar();
         window.location.reload();
       }
     });
