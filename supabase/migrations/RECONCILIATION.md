@@ -260,6 +260,7 @@ O provisionamento OAuth, a criação remota, a instalação das 84 migrações, 
 ### Testes desta etapa
 
 - Verificação sintáctica executada para `supabase-init.js`, `app.js`, `sge-auth.js`, `sge-sync.js`, `sge-user-admin.js`, `sge-database-manager.js`, `sge-database-transfer.js`, os três ficheiros de teste e `sw.js`.
+- Harness V8 executou os testes do registo multi-projecto (5/5), transferência selectiva (5/5) e provisionador OAuth (20/20). São execuções simuladas dos testes com dependências Node/VM mockadas; não equivalem a `node --test` no Windows.
 - Harness comportamental V8 da alternância: 9 verificações passaram, incluindo preservação da IndexedDB MCN, chaves locais legadas, rejeição de `sb_secret_` e JWT `service_role`, validação RPC-only sem sessão, validação autenticada com VIP, rejeição de sessão não VIP e persistência do nível de validação.
 - Harness comportamental V8 da transferência: manifesto e ordem das dependências verificados; 9 tabelas de Histórico Escolar pré-visualizadas e processadas num teste com clientes Supabase simulados através da RPC VIP; zero escritas na origem; referências do VIP mapeadas para o VIP destino e referências de outros utilizadores anuladas.
 - Testes específicos da fila offline: alterações em memória, fila local de configuração e fila IndexedDB simulada bloquearam a transferência.
