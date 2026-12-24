@@ -335,8 +335,6 @@ Deno.serve(async(req:Request)=>{
    if(linkedError)throw linkedError;
    if(linked)return response(409,{error:"Ainda existe uma conta/perfil associado a este identificador. Nada foi alterado."});
    const next=JSON.parse(JSON.stringify(old.data));
-   const removed=Array.isArray(next.removedTeacherIds)?next.removedTeacherIds:[];
-   next.removedTeacherIds=[...new Set([...removed.map((id:any)=>str(id,100)).filter(Boolean),teacherId])];
    let planificationReferences=0;
    if(Array.isArray(next.planificacaoDocente)){
     next.planificacaoDocente=next.planificacaoDocente.map((item:any)=>{
@@ -347,6 +345,8 @@ Deno.serve(async(req:Request)=>{
    }
    // Nunca criar um tombstone sem prova de que o ID existe numa referência histórica.
    if(planificationReferences===0)return response(404,{error:"Não foi encontrada qualquer referência histórica deste professor. Nada foi alterado."});
+   const removed=Array.isArray(next.removedTeacherIds)?next.removedTeacherIds:[];
+   next.removedTeacherIds=[...new Set([...removed.map((id:any)=>str(id,100)).filter(Boolean),teacherId])];
    if(Array.isArray(next.forcaTrabalho))next.forcaTrabalho=next.forcaTrabalho.filter((r:any)=>!r||String(r.operacionalProfessorId||"")!==teacherId);
    if(next.dtm&&typeof next.dtm==="object"&&!Array.isArray(next.dtm))for(const key of Object.keys(next.dtm))if(String(next.dtm[key])===teacherId)next.dtm[key]=null;
    const updatedAt=new Date().toISOString();
