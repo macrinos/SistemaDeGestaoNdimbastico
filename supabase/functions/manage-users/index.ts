@@ -334,6 +334,22 @@ Deno.serve(async(req:Request)=>{
   const b=await req.json().catch(()=>({})), action=str(b.action,30);
   const {actor,db,isVip}=await requireAdmin(req,action);
 
+  // Enforcement central: não confiar apenas nos botões da interface.
+  const controlledOperation = action==="get_teacher_roster" ? "teacher_roster_read"
+    : action==="save_teacher_roster" ? "teacher_roster_write"
+    : action==="sync_teachers" ? "teacher_sync" : null;
+  if(controlledOperation && !isVip){
+   const {data:rules,error:rulesError}=await db.from("sge_log_control_rules")
+    .select("operation_key,enabled,blocked_until")
+    .eq("profile_key","admin_non_vip")
+    .in("operation_key",["*",controlledOperation]);
+   if(rulesError)throw rulesError;
+   const selected=(Array.isArray(rules)?rules:[]).find((r:any)=>r.operation_key===controlledOperation)
+    ||(Array.isArray(rules)?rules:[]).find((r:any)=>r.operation_key==="*");
+   if(selected&&selected.enabled===false&&(!selected.blocked_until||Date.parse(selected.blocked_until)>Date.now()))
+    return response(403,{error:"Esta operação foi temporariamente bloqueada pelo Administrador VIP."});
+  }
+
   if(action==="check_admin_vip")return response(200,{isVip});
   if(action==="get_teacher_roster"){
    const {data:row,error}=await db.from("teachers").select("data,updated_at").eq("id","main").maybeSingle();if(error)throw error;
