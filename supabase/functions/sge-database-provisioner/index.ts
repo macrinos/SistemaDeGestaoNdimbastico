@@ -6,16 +6,6 @@ const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
 const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") || "";
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
 const FUNCTION_NAME = "sge-database-provisioner";
-const OAUTH_SCOPES = [
-  "organizations:read",
-  "projects:read",
-  "projects:write",
-  "secrets:read",
-  "database:write",
-  "auth:write",
-  "edge_functions:write",
-  "storage:read"
-];
 const VIP_EMAIL = "macrinondimba@gmail.com";
 const API_BASE = "https://api.supabase.com/v1";
 const ALLOWED_SIZES = new Set([
@@ -326,7 +316,6 @@ async function startOAuth(req: Request, userId: string) {
   authorize.searchParams.set("client_id", config.oauth_client_id);
   authorize.searchParams.set("redirect_uri", config.oauth_redirect_uri);
   authorize.searchParams.set("response_type", "code");
-  authorize.searchParams.set("scope", OAUTH_SCOPES.join(" "));
   authorize.searchParams.set("state", state);
   authorize.searchParams.set("code_challenge", challenge);
   authorize.searchParams.set("code_challenge_method", "S256");
