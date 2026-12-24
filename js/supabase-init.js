@@ -320,7 +320,7 @@ window.SGEProjectRegistry = {
       const generation = await probe.rpc('sge_get_reset_generation');
       if (generation.error) throw new Error('RPC de geração SGE indisponível: ' + generation.error.message);
       const value = generation.data;
-      if ((typeof value !== 'number' && typeof value !== 'string') || !/^\\d+$/.test(String(value)) || !Number.isSafeInteger(Number(value))) {
+      if ((typeof value !== 'number' && typeof value !== 'string') || !/^\d+$/.test(String(value)) || !Number.isSafeInteger(Number(value))) {
         throw new Error('O projecto não devolveu uma geração de segurança válida.');
       }
       const cfgProbe = await probe.from('cfg').select('id').limit(1);
