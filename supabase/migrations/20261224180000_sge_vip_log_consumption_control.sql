@@ -4,7 +4,7 @@ CREATE SCHEMA IF NOT EXISTS private;
 
 CREATE TABLE IF NOT EXISTS public.sge_log_control_rules (
   profile_key text NOT NULL CHECK (profile_key IN ('teacher','admin_non_vip')),
-  operation_key text NOT NULL CHECK (operation_key IN ('*','notes_write','manual_notes_sync','minipauta_sync','teacher_roster_read','teacher_roster_write','teacher_sync','sync_incremental')),
+  operation_key text NOT NULL CHECK (operation_key IN ('*','notes_write','data_sync_write','manual_notes_sync','minipauta_sync','teacher_roster_read','teacher_roster_write','teacher_sync','sync_incremental')),
   enabled boolean NOT NULL DEFAULT true,
   blocked_until timestamptz,
   reason text NOT NULL DEFAULT '',
@@ -219,8 +219,8 @@ BEGIN
   IF p_operation = '*' THEN
     FOREACH v_target IN ARRAY
       CASE WHEN p_profile = 'teacher'
-        THEN ARRAY['notes_write','manual_notes_sync','minipauta_sync','sync_incremental']::text[]
-        ELSE ARRAY['notes_write','manual_notes_sync','minipauta_sync','teacher_roster_read','teacher_roster_write','teacher_sync','sync_incremental']::text[]
+        THEN ARRAY['notes_write','data_sync_write','manual_notes_sync','minipauta_sync','sync_incremental']::text[]
+        ELSE ARRAY['notes_write','data_sync_write','manual_notes_sync','minipauta_sync','teacher_roster_read','teacher_roster_write','teacher_sync','sync_incremental']::text[]
       END
     LOOP
       PERFORM private.sge_set_log_control(p_profile,v_target,p_enabled,p_blocked_until,p_reason);
@@ -630,6 +630,22 @@ END;
 $function$;
 
 
+CREATE OR REPLACE FUNCTION private.sge_guard_data_sync_write()
+RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = ''
+AS $function$
+BEGIN
+  -- Uma verificação por transacção para todos os registos das tabelas de sincronização.
+  IF current_setting('sge.data_sync_write_checked', true) IS DISTINCT FROM 'data_sync_write' THEN
+    PERFORM private.sge_assert_log_operation('data_sync_write');
+    PERFORM set_config('sge.data_sync_write_checked', 'data_sync_write', true);
+  END IF;
+  IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+  RETURN NEW;
+END;
+$function$;
+
 CREATE OR REPLACE FUNCTION private.sge_guard_notes_log_control()
 RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER
@@ -651,6 +667,27 @@ $function$;DROP TRIGGER IF EXISTS sge_notes_log_control_guard ON public.notas;
 CREATE TRIGGER sge_notes_log_control_guard
   BEFORE INSERT OR UPDATE OR DELETE ON public.notas
   FOR EACH ROW EXECUTE FUNCTION private.sge_guard_notes_log_control();
+  
+DROP TRIGGER IF EXISTS sge_data_sync_write_guard ON public.alunos;
+CREATE TRIGGER sge_data_sync_write_guard
+  BEFORE INSERT OR UPDATE OR DELETE ON public.alunos
+  FOR EACH ROW EXECUTE FUNCTION private.sge_guard_data_sync_write();
+DROP TRIGGER IF EXISTS sge_data_sync_write_guard ON public.users;
+CREATE TRIGGER sge_data_sync_write_guard
+  BEFORE INSERT OR UPDATE OR DELETE ON public.users
+  FOR EACH ROW EXECUTE FUNCTION private.sge_guard_data_sync_write();
+DROP TRIGGER IF EXISTS sge_data_sync_write_guard ON public.cfg;
+CREATE TRIGGER sge_data_sync_write_guard
+  BEFORE INSERT OR UPDATE OR DELETE ON public.cfg
+  FOR EACH ROW EXECUTE FUNCTION private.sge_guard_data_sync_write();
+DROP TRIGGER IF EXISTS sge_data_sync_write_guard ON public.historico;
+CREATE TRIGGER sge_data_sync_write_guard
+  BEFORE INSERT OR UPDATE OR DELETE ON public.historico
+  FOR EACH ROW EXECUTE FUNCTION private.sge_guard_data_sync_write();
+DROP TRIGGER IF EXISTS sge_data_sync_write_guard ON public.config;
+CREATE TRIGGER sge_data_sync_write_guard
+  BEFORE INSERT OR UPDATE OR DELETE ON public.config
+  FOR EACH ROW EXECUTE FUNCTION private.sge_guard_data_sync_write();
 
 REVOKE ALL ON FUNCTION private.sge_is_admin_vip() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION private.sge_assert_log_operation(text) FROM PUBLIC, anon;
@@ -658,6 +695,7 @@ REVOKE ALL ON FUNCTION private.sge_get_log_controls() FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION private.sge_log_operation_allowed(text) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION private.sge_set_log_control(text,text,boolean,timestamptz,text) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION private.sge_guard_notes_log_control() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION private.sge_guard_data_sync_write() FROM PUBLIC, anon, authenticated;
 GRANT USAGE ON SCHEMA private TO authenticated;
 GRANT EXECUTE ON FUNCTION private.sge_is_admin_vip() TO authenticated;
 GRANT EXECUTE ON FUNCTION private.sge_assert_log_operation(text) TO authenticated;
