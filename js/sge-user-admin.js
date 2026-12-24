@@ -12,6 +12,24 @@
   const CLASSES = [['7','7ª Classe'],['8','8ª Classe'],['9','9ª Classe'],['EJA1','1º Ano EJA'],['EJA2','2º Ano EJA']];
   const TURMAS = 'ABCDEFGHIJKLMNOPQR'.split('');
   let cache = [], loading = false, credentialMap = [];
+  function applyTeacherRosterNames(){
+    try{
+      const roster=JSON.parse(localStorage.getItem('rh_prof_v2_rqmkhnzuovpcgrsbbcdm')||'null');
+      const teachers=Array.isArray(roster&&roster.profs)?roster.profs:[];
+      const byAuthId=new Map();
+      teachers.forEach(function(teacher){
+        const id=String(teacher&&teacher.authUserId||'').trim();
+        if(!id)return;
+        if(byAuthId.has(id)){byAuthId.set(id,null);return;}
+        byAuthId.set(id,teacher);
+      });
+      cache=cache.map(function(user){
+        if(!user||(user.profileRole||user.role)!=='teacher')return user;
+        const teacher=byAuthId.get(String(user.id));
+        return teacher?Object.assign({},user,{nome:teacher.nome}):user;
+      });
+    }catch(_){}
+  }
   const sb = () => window._SB && window._SB._client;
   const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const toast = (m,t) => (window.toast || console.log)(m,t || 'info');
@@ -185,7 +203,7 @@
     if(!pendingDiv||!approvedDiv||loading)return;
     loading=true;pendingDiv.innerHTML='<div class="empty">A carregar utilizadores…</div>';
     try {
-      const result=await invoke('list');cache=result.users||[];
+      const result=await invoke('list');cache=result.users||[];applyTeacherRosterNames();
       const term=(document.getElementById('users-search')?.value||'').trim().toLowerCase();
       const matches=function(u){return !term||[u.nome,u.email,ROLES[u.profileRole||u.role]].some(function(v){return String(v||'').toLowerCase().includes(term);});};
       const pending=cache.filter(function(u){return u.status==='pending';}).filter(matches);
@@ -321,6 +339,7 @@
     // a pesquisa usa o oninput existente e chama a função global substituída.
   }
   function renderCached(){
+    applyTeacherRosterNames();
     const p=document.getElementById('users-pending'),a=document.getElementById('users-approved');if(!p||!a)return;
     const term=(document.getElementById('users-search')?.value||'').trim().toLowerCase();
     const matches=u=>!term||[u.nome,u.email,ROLES[u.profileRole||u.role]].some(v=>String(v||'').toLowerCase().includes(term));
@@ -330,7 +349,7 @@
     a.innerHTML=active.length?active.map(u=>card(u,false)).join(''):'<div class="empty"><h3>Não existem outros utilizadores</h3></div>';
   }
   window.loadUsers=loadUsers;
-  const api={loadUsers:loadUsers,approveUser:approveUser,rejectUser:rejectUser,deleteUser:deleteUser,restoreTeacherSession:restoreTeacherSession,search:renderCached,generateTeacherAccounts:generateTeacherAccounts,exportCredentialsDocx:exportCredentialsDocx};
+  const api={loadUsers:loadUsers,refreshLocalRoster:function(){applyTeacherRosterNames();renderCached();},approveUser:approveUser,rejectUser:rejectUser,deleteUser:deleteUser,restoreTeacherSession:restoreTeacherSession,search:renderCached,generateTeacherAccounts:generateTeacherAccounts,exportCredentialsDocx:exportCredentialsDocx};
   window.SGEUserAdmin=api;
   if(typeof window._sgeInstallUserAdmin==='function')window._sgeInstallUserAdmin(api);
   bind();
