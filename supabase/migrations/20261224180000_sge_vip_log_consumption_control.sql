@@ -625,7 +625,7 @@ CREATE OR REPLACE FUNCTION private.sge_guard_notes_log_control()
 RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = ''
-AS $
+AS $function$
 DECLARE
   v_operation text := COALESCE(NULLIF(current_setting('sge.log_operation', true), ''), 'notes_write');
   v_checked text := current_setting('sge.log_operation_checked', true);
@@ -638,8 +638,7 @@ BEGIN
   IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
   RETURN NEW;
 END;
-$;
-DROP TRIGGER IF EXISTS sge_notes_log_control_guard ON public.notas;
+$function$;DROP TRIGGER IF EXISTS sge_notes_log_control_guard ON public.notas;
 CREATE TRIGGER sge_notes_log_control_guard
   BEFORE INSERT OR UPDATE OR DELETE ON public.notas
   FOR EACH ROW EXECUTE FUNCTION private.sge_guard_notes_log_control();
