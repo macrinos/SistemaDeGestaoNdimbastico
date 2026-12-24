@@ -999,6 +999,15 @@ async function installAuthAndVip(connection: Json, userId: string, projectId: st
   if (record.status !== "active" || record.health?.schema_status !== "installed" || record.health?.functions_status !== "installed") {
     fail("Conclui primeiro a instalação do esquema e das Edge Functions SGE.", 409);
   }
+  const serviceStates = Array.isArray(record.health?.services) ? record.health.services : [];
+  const unhealthyServices = serviceStates.filter((service: Json) => {
+    const name = clean(service.name || service.service, 80).toLowerCase();
+    return ["db", "database", "auth", "rest"].includes(name) && service.status !== "ACTIVE_HEALTHY";
+  });
+  if (unhealthyServices.length) {
+    fail("Os serviços do projecto ainda não estão ACTIVE_HEALTHY: " +
+      unhealthyServices.map((service: Json) => clean(service.name || service.service, 80)).join(", ") + ".", 409);
+  }
   if (!record.secret_key_secret_id || !record.publishable_key) {
     fail("As chaves do projecto ainda não estão disponíveis. Actualiza o estado do projecto e confirma o âmbito secrets:read.", 409);
   }
