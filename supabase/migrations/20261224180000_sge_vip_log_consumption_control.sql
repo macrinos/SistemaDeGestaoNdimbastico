@@ -625,13 +625,20 @@ CREATE OR REPLACE FUNCTION private.sge_guard_notes_log_control()
 RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = ''
-AS $$
+AS $
+DECLARE
+  v_operation text := COALESCE(NULLIF(current_setting('sge.log_operation', true), ''), 'notes_write');
+  v_checked text := current_setting('sge.log_operation_checked', true);
 BEGIN
-  PERFORM private.sge_assert_log_operation(COALESCE(NULLIF(current_setting('sge.log_operation', true), ''), 'notes_write'));
+  -- Uma verificação por operação/transacção, não uma consulta de permissões por nota.
+  IF v_checked IS DISTINCT FROM v_operation THEN
+    PERFORM private.sge_assert_log_operation(v_operation);
+    PERFORM set_config('sge.log_operation_checked', v_operation, true);
+  END IF;
   IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
   RETURN NEW;
 END;
-$$;
+$;
 DROP TRIGGER IF EXISTS sge_notes_log_control_guard ON public.notas;
 CREATE TRIGGER sge_notes_log_control_guard
   BEFORE INSERT OR UPDATE OR DELETE ON public.notas
