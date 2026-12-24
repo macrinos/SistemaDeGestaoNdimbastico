@@ -130,6 +130,36 @@ BEGIN
 END;
 $;
 
+CREATE OR REPLACE FUNCTION public.sge_sync_change_watermark()
+RETURNS bigint
+LANGUAGE plpgsql
+STABLE SECURITY DEFINER
+SET search_path = ''
+AS $function$
+DECLARE
+  v_uid uuid := (SELECT auth.uid());
+BEGIN
+  IF NOT private.sge_log_operation_allowed('sync_incremental') THEN
+    RAISE EXCEPTION 'A sincronização incremental foi bloqueada pelo Administrador VIP.' USING ERRCODE = '42501';
+  END IF;
+  IF private.is_active_staff() THEN
+    RETURN COALESCE((
+      SELECT c.seq
+      FROM public.sge_sync_changes AS c
+      ORDER BY c.seq DESC
+      LIMIT 1
+    ), 0);
+  END IF;
+  RETURN COALESCE((
+    SELECT c.seq
+    FROM public.sge_sync_changes AS c
+    WHERE c.scope_user_id = v_uid
+    ORDER BY c.seq DESC
+    LIMIT 1
+  ), 0);
+END;
+$function$;
+
 CREATE OR REPLACE FUNCTION private.sge_get_log_controls()
 RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER
