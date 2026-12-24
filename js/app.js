@@ -857,8 +857,7 @@ async function gerarProcOpt() {
 
 // ── Carregar lista de professores na aba Definições ──
 window.addEventListener('focus',()=>{
-  _sgeTeacherRosterCache=null;_sgeTeacherRosterCacheAt=0;
-  _sgeApplyLocalTeacherRosterDirectors();
+  _sgeHandleLocalTeacherRosterChange();
   if(currentUser&&currentUser.role==='admin'&&document.querySelector('#tab-professores.active')){
     _sgeTeacherRosterCache=null;_sgeTeacherRosterCacheAt=0;
     loadDefProfDiscs();
@@ -5490,11 +5489,17 @@ function _sgeApplyLocalTeacherRosterDirectors(){
   return _sgeApplyTeacherRosterDirectors(roster);
  }catch(_){return false;}
 }
-window.addEventListener('storage',event=>{
- if(!event||event.key!=='rh_prof_v2_rqmkhnzuovpcgrsbbcdm')return;
+function _sgeHandleLocalTeacherRosterChange(){
  _sgeTeacherRosterCache=null;_sgeTeacherRosterCacheAt=0;
  _sgeTeacherDashboardStatsDirty=true;
- _sgeApplyLocalTeacherRosterDirectors();
+ const changed=_sgeApplyLocalTeacherRosterDirectors();
+ if(changed&&document.getElementById('d-dt-list')&&typeof renderDT==='function'){
+  Promise.resolve(renderDT()).catch(error=>console.warn('[SGE] Não foi possível actualizar o mapa de Directores de Turma:',error));
+ }
+}
+window.addEventListener('storage',event=>{
+ if(!event||event.key!=='rh_prof_v2_rqmkhnzuovpcgrsbbcdm')return;
+ _sgeHandleLocalTeacherRosterChange();
 });
 function _carregarTab(n) {
   const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
