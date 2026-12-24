@@ -60,3 +60,18 @@ test('referências Auth são mapeadas para o VIP destino ou anuladas', () => {
   assert.equal(mapped.value, 'preserved');
   assert.equal(row.committed_by, '33333333-3333-4333-8333-333333333333');
 });
+
+
+test('bloqueia transferência quando o projecto activo tem alterações pendentes', async () => {
+  const window = {
+    addEventListener() {},
+    _SGE_ACTIVE_CFG: { projectId: 'source-project' },
+    SGESync: { temAlteracoesPendentes: async () => true }
+  };
+  const document = { readyState: 'loading', getElementById() { return null; } };
+  const context = { window, document, console, Set, Array, Object, String, Number, Error, Promise };
+  vm.createContext(context);
+  vm.runInContext(source, context);
+  const pending = await window.SGEDatabaseTransfer.hasPendingLocalChanges('source-project');
+  assert.equal(pending, true);
+});
