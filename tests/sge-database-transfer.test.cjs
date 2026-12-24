@@ -177,8 +177,10 @@ test('pré-visualiza e transfere Histórico Escolar usando VIP e sem escrever na
 
   const result = await api.transfer('source', 'target', ['history'], 'skip');
   assert.equal(result.processed, 9);
+  assert.equal(result.affected, 9);
   assert.equal(result.report.length, 9);
   assert.equal(writes.length, 9);
+  assert.ok(writes.every(item => item.mode === 'skip'));
   const studentRow = writes.find(item => item.table === 'academic_history_students').rows[0];
   const importRow = writes.find(item => item.table === 'academic_history_imports').rows[0];
   assert.equal(studentRow.created_by, 'target-vip-id');
