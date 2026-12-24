@@ -1085,14 +1085,17 @@ async function loadDefProfDiscs() {
   const el=document.getElementById('def-profs-list');if(!el)return;
   const users=await dbAll('users');
   let roster=null;try{roster=await _sgeGetTeacherRoster(false);}catch(e){console.warn('[SGE] Lista central de professores:',e.message);}
+  if(!roster){
+    el.innerHTML='<div class="empty">A lista central de professores não está disponível. Actualize a lista na Gestão de Professores.</div>';
+    return;
+  }
   const accountUsers=users.filter(u=>u.role==='teacher'&&u.status==='approved');
-  let profs=(roster&&roster.profs||[]).filter(p=>!p.func||/professor/i.test(p.func)).map(p=>{
+  let profs=(roster.profs||[]).filter(p=>!p.func||/professor/i.test(p.func)).map(p=>{
     const assignments=_sgeTeacherAssignments(p),disciplines=[...new Set(assignments.map(x=>x.disciplina).filter(Boolean))];
     const classes=[...new Set(assignments.map(x=>x.classe))],turmas=[...new Set(assignments.map(x=>x.turma))];
     const match=accountUsers.find(u=>_sgeNormTeacherName(u.nome)===_sgeNormTeacherName(p.nome))||accountUsers.find(u=>String(u.ag||u.agente||u.numeroAgente||u.nAgente||'').trim()&&String(u.ag||u.agente||u.numeroAgente||u.nAgente).trim()===String(p.ag||'').trim());
     return {...p,_assignments:assignments,_uid:match&&match.id,_account:match,disciplinas:disciplines.length?disciplines:(p.ds||[]),classes:classes.length?classes:(match?.classes||[]),turmas:turmas.length?turmas:(match?.turmas||[])};
   });
-  if(!roster)profs=accountUsers.map(u=>({...u,_assignments:[],_uid:u.id,_account:u}));
   const cmp=(x,y)=>String(x||'').localeCompare(String(y||''),'pt',{numeric:true,sensitivity:'base'});
   const select=(id,label,opts)=>'<select class="fc" id="discprof-'+id+'" style="max-width:170px;padding:6px;font-size:11px"><option value="">'+label+'</option>'+opts.map(o=>'<option value="'+escAttr(o.v)+'">'+escHTML(o.t)+'</option>').join('')+'</select>';
   const classes=[...new Set(profs.flatMap(p=>(p._assignments||[]).map(x=>x.classe)))].sort(cmp);
@@ -1155,7 +1158,8 @@ async function exportarEstadoLancamentosProfessores() {
     const accountUsers = (Array.isArray(users) ? users : [])
       .filter(user => user && user.role === 'teacher' && user.status === 'approved');
 
-    let professores = (roster && Array.isArray(roster.profs) ? roster.profs : [])
+    if (!roster) throw new Error('A lista central de professores não está disponível. A exportação foi bloqueada para evitar incluir contas antigas.');
+    let professores = (Array.isArray(roster.profs) ? roster.profs : [])
       .filter(prof => !prof.func || /professor/i.test(prof.func))
       .map(prof => {
         const assignments = _sgeTeacherAssignments(prof);
@@ -1167,14 +1171,6 @@ async function exportarEstadoLancamentosProfessores() {
         );
         return { ...prof, _assignments: assignments, _uid: match && match.id };
       });
-
-    if (!professores.length && !roster) {
-      professores = accountUsers.map(user => ({
-        ...user,
-        _assignments: _sgeTeacherAssignments(user),
-        _uid: user.id
-      }));
-    }
 
     professores.sort((a, b) => cmp(a.nome, b.nome));
     if (!professores.length) {
@@ -4128,6 +4124,9 @@ async function loadUsers() {
       const matches=rosterTeachers.filter(p=>_sgeNormTeacherName(p.nome)===_sgeNormTeacherName(u.nome));
       return matches.length===1&&(!matches[0].authUserId||String(matches[0].authUserId)===String(u.id));
     });
+  }else{
+    pending=pending.filter(u=>u.role!=='teacher');
+    approved=approved.filter(u=>u.role!=='teacher');
   }
   approved=approved.map(u=>{
     const p=(u.role==='teacher'&&_rosterForUsers?.profs||[]).find(x=>_sgeNormTeacherName(x.nome)===_sgeNormTeacherName(u.nome));
@@ -5343,8 +5342,12 @@ async function sincronizarNotasDoSupabase() {
 }
 
 function _sgeApplyTeacherRosterDirectors(roster){
- if(!roster||!roster.dtm||typeof roster.dtm!=='object'||Array.isArray(roster.dtm))return false;
  const previous=Array.isArray(S.directores)?S.directores:[];
+ const clearAutomatic=()=>{
+  const safe=previous.map(x=>x&&x.origem==='gestao-professores'?{...x,nome:'Sem professor',professorId:null}:x);
+  if(JSON.stringify(previous)!==JSON.stringify(safe))S.directores=safe;
+ };
+ if(!roster||!roster.dtm||typeof roster.dtm!=='object'||Array.isArray(roster.dtm)){clearAutomatic();return false;}
  const anteriores=new Map(previous.map(x=>[String(x.classe)+'|'+String(x.turma),x]));
  const teachers=(Array.isArray(roster.profs)?roster.profs:[]).filter(p=>p&&(!p.func||/professor/i.test(p.func)));
  const automaticos=[];
@@ -5614,14 +5617,12 @@ function renderDocSigs(){
 async function renderDT(){
   const cont=$('d-dt-list'); if(!cont) return;
   if(!Array.isArray(S.directores)) S.directores=[];
-  const users=await dbAll('users');
   let roster=null;
   try { roster=await _sgeGetTeacherRoster(false); }
   catch(error){ console.warn('[SGE] Não foi possível actualizar Directores de Turma a partir do módulo de professores:',error.message); }
   const rosterTeachers=(roster&&Array.isArray(roster.profs)?roster.profs:[])
     .filter(p=>p&&(!p.func||/professor/i.test(p.func)));
-  const professores=roster?rosterTeachers.map(p=>({id:p.id,nome:p.nome,role:'teacher',status:'approved'})):
-    users.filter(u=>(u.status==='approved'||u.status==='active')&&u.role==='teacher');
+  const professores=roster?rosterTeachers.map(p=>({id:p.id,nome:p.nome,role:'teacher',status:'approved'})):[];
   // O mapa DB.dtm do módulo Gestão de Professores é a fonte de verdade.
   // As chaves têm o formato "9ª G", "7ª A" ou "1º Ano EJA A" e os valores são IDs de professores.
   if(roster&&roster.dtm&&typeof roster.dtm==='object'&&!Array.isArray(roster.dtm)){
@@ -15145,7 +15146,7 @@ async function loadJurisConselho() {
   const rosterTeachers=(Array.isArray(roster&&roster.profs)?roster.profs:[]).filter(p=>p&&(!p.func||/professor/i.test(p.func)));
   const profs = allUsers.filter(u=>{
     if(u.status!=='approved'||u.role!=='teacher')return false;
-    if(!roster)return true;
+    if(!roster)return false;
     if(removedIds.has(String(u.id)))return false;
     const matches=rosterTeachers.filter(p=>_sgeNormTeacherName(p.nome)===_sgeNormTeacherName(u.nome));
     return matches.length===1&&(!matches[0].authUserId||String(matches[0].authUserId)===String(u.id));
