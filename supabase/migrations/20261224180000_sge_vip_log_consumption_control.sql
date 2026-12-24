@@ -4,7 +4,7 @@ CREATE SCHEMA IF NOT EXISTS private;
 
 CREATE TABLE IF NOT EXISTS public.sge_log_control_rules (
   profile_key text NOT NULL CHECK (profile_key IN ('teacher','admin_non_vip')),
-  operation_key text NOT NULL CHECK (operation_key IN ('*','notes_write','teacher_roster_read','teacher_roster_write','teacher_sync')),
+  operation_key text NOT NULL CHECK (operation_key IN ('*','notes_write','teacher_roster_read','teacher_roster_write','teacher_sync','sync_incremental')),
   enabled boolean NOT NULL DEFAULT true,
   blocked_until timestamptz,
   reason text NOT NULL DEFAULT '',
@@ -94,6 +94,41 @@ BEGIN
   END IF;
 END;
 $$;
+
+CREATE OR REPLACE FUNCTION private.sge_log_operation_allowed(p_operation text)
+RETURNS boolean
+LANGUAGE plpgsql STABLE SECURITY DEFINER
+SET search_path = ''
+AS $
+DECLARE
+  v_profile public.profiles%ROWTYPE;
+  v_profile_key text;
+  v_rule public.sge_log_control_rules%ROWTYPE;
+BEGIN
+  IF (SELECT auth.uid()) IS NULL OR private.sge_is_admin_vip() THEN
+    RETURN true;
+  END IF;
+  SELECT * INTO v_profile FROM public.profiles
+   WHERE id = (SELECT auth.uid()) LIMIT 1;
+  IF NOT FOUND OR v_profile.status <> 'active' THEN
+    RETURN false;
+  END IF;
+  IF v_profile.role = 'teacher' THEN
+    v_profile_key := 'teacher';
+  ELSIF v_profile.role IN ('admin','director','subdirector_pedagogico','subdirector_administrativo','chefe_secretaria','secretario_administrativo','secretario_pedagogico') THEN
+    v_profile_key := 'admin_non_vip';
+  ELSE
+    RETURN false;
+  END IF;
+  SELECT * INTO v_rule FROM public.sge_log_control_rules
+   WHERE profile_key = v_profile_key
+     AND operation_key IN ('*', p_operation)
+   ORDER BY CASE WHEN operation_key = p_operation THEN 0 ELSE 1 END
+   LIMIT 1;
+  IF NOT FOUND THEN RETURN true; END IF;
+  RETURN v_rule.enabled OR (v_rule.blocked_until IS NOT NULL AND v_rule.blocked_until <= now());
+END;
+$;
 
 CREATE OR REPLACE FUNCTION private.sge_get_log_controls()
 RETURNS jsonb
@@ -194,6 +229,14 @@ LANGUAGE sql VOLATILE SECURITY INVOKER
 SET search_path = ''
 AS $$ SELECT private.sge_set_log_control(p_profile,p_operation,p_enabled,p_blocked_until,p_reason); $$;
 
+DROP POLICY IF EXISTS sge_sync_changes_log_control ON public.sge_sync_changes;
+CREATE POLICY sge_sync_changes_log_control
+  ON public.sge_sync_changes
+  AS RESTRICTIVE
+  FOR SELECT
+  TO authenticated
+  USING ((SELECT private.sge_log_operation_allowed('sync_incremental')));
+
 CREATE OR REPLACE FUNCTION private.sge_guard_notes_log_control()
 RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER
@@ -213,12 +256,14 @@ CREATE TRIGGER sge_notes_log_control_guard
 REVOKE ALL ON FUNCTION private.sge_is_admin_vip() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION private.sge_assert_log_operation(text) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION private.sge_get_log_controls() FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION private.sge_log_operation_allowed(text) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION private.sge_set_log_control(text,text,boolean,timestamptz,text) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION private.sge_guard_notes_log_control() FROM PUBLIC, anon, authenticated;
 GRANT USAGE ON SCHEMA private TO authenticated;
 GRANT EXECUTE ON FUNCTION private.sge_is_admin_vip() TO authenticated;
 GRANT EXECUTE ON FUNCTION private.sge_assert_log_operation(text) TO authenticated;
 GRANT EXECUTE ON FUNCTION private.sge_get_log_controls() TO authenticated;
+GRANT EXECUTE ON FUNCTION private.sge_log_operation_allowed(text) TO authenticated;
 GRANT EXECUTE ON FUNCTION private.sge_set_log_control(text,text,boolean,timestamptz,text) TO authenticated;
 REVOKE ALL ON FUNCTION public.sge_get_log_controls() FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.sge_set_log_control(text,text,boolean,timestamptz,text) FROM PUBLIC, anon;
