@@ -455,7 +455,8 @@
             }
           });
           card.appendChild(refresh);
-          if (project.status === 'active' && (!project.health || project.health.schema_status !== 'installed')) {
+          if (project.status === 'active' && (!project.health || project.health.schema_status !== 'installed') &&
+              !(project.health && project.health.schema_install && project.health.schema_install.status === 'ambiguous')) {
             const install = el('button', 'btn btn-p btn-sm mt', project.health && project.health.schema_install && project.health.schema_install.applied
               ? '▶ Continuar instalação do SGE'
               : '⚙ Instalar esquema SGE (83 migrações)');
@@ -475,9 +476,14 @@
                   const progress = result.progress || {};
                   show('Instalação do esquema SGE: ' + (progress.applied || 0) + '/' + (progress.total || 83) +
                     ' migrações. Estado: ' + (progress.status || 'a processar') + '.', 'info');
+                  if (progress.status === 'ambiguous') {
+                    show('A Supabase não confirmou o resultado da última migração. Não repitas automaticamente. Verifica o histórico de migrações deste projecto no Dashboard antes de retomar. Detalhe: ' +
+                      (progress.last_error || 'resultado incerto'), 'error');
+                    break;
+                  }
                   if (progress.status === 'failed') {
-                    show('A instalação parou em segurança: ' + (progress.last_error || 'erro não identificado') +
-                      '. Podes corrigir a causa e retomar a partir do último lote confirmado.', 'error');
+                    show('A instalação parou antes de confirmar a migração: ' + (progress.last_error || 'erro não identificado') +
+                      '. Corrige a causa e podes retomar a partir do último lote confirmado.', 'error');
                     break;
                   }
                   complete = progress.done === true;
@@ -500,6 +506,9 @@
             if (progress && Array.isArray(progress.applied)) {
               card.appendChild(el('p', 'text-muted mt', 'Progresso: ' + progress.applied.length + '/' + (progress.total || 83) + ' migrações.'));
             }
+          } else if (project.status === 'active' && project.health && project.health.schema_install &&
+                     project.health.schema_install.status === 'ambiguous') {
+            card.appendChild(el('p', 'text-muted mt', 'Instalação suspensa por resultado incerto. Verifica manualmente o histórico de migrações no Dashboard antes de qualquer repetição.'));
           } else if (project.status === 'active' && project.health && project.health.schema_status === 'installed' &&
                      project.health.provisioning_status !== 'ready') {
             card.appendChild(el('p', 'text-muted mt', 'Esquema SGE instalado. A configuração Auth, criação da conta VIP, Edge Functions, Storage e Realtime ainda está pendente; o registo permanece bloqueado.'));
