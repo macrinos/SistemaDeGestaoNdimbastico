@@ -263,23 +263,23 @@ test('o sistema principal actualiza os mapas locais quando o módulo sincroniza 
   const end = app.indexOf('\nfunction _carregarTab(n)', at);
   assert.ok(at >= 0 && end > at, 'Listener de alterações do roster não encontrado.');
   const listener = app.slice(at, end);
-  assert.match(listener, /event\\.key!=='rh_prof_v2_rqmkhnzuovpcgrsbbcdm'/);
-  assert.match(listener, /_sgeHandleLocalTeacherRosterChange\\(\\)/);
+  assert.match(listener, /event\.key!=='rh_prof_v2_rqmkhnzuovpcgrsbbcdm'/);
+  assert.match(listener, /_sgeHandleLocalTeacherRosterChange\(\)/);
   const refreshAt = app.indexOf('function _sgeHandleLocalTeacherRosterChange()');
   const refreshEnd = app.indexOf("\nwindow.addEventListener('storage'", refreshAt);
   assert.ok(refreshAt >= 0 && refreshEnd > refreshAt);
   const refresh = app.slice(refreshAt, refreshEnd);
   assert.match(refresh, /_sgeTeacherRosterCache=null;_sgeTeacherRosterCacheAt=0/);
   assert.match(refresh, /_sgeTeacherDashboardStatsDirty=true/);
-  assert.match(refresh, /_sgeApplyLocalTeacherRosterDirectors\\(\\)/);
-  assert.match(refresh, /loadDefProfDiscs\\(false\\)/);
-  assert.match(refresh, /Promise\\.resolve\\(renderDT\\(\\)\\)/);
+  assert.match(refresh, /_sgeApplyLocalTeacherRosterDirectors\(\)/);
+  assert.match(refresh, /loadDefProfDiscs\(false\)/);
+  assert.match(refresh, /Promise\.resolve\(renderDT\(\)\)/);
   assert.match(refresh, /controlo-juris-lista/);
-  assert.match(refresh, /loadJurisConselho\\(\\)/);
-  assert.match(refresh, /loadUsers\\(\\{refreshFromServer:false\\}\\)/);
-  assert.match(refresh, /_sgeLoadTeacherDashboardStats\\(\\)/);
-  assert.match(app, /options\\.refreshFromServer !== false/);
-  assert.match(app, /String\\(p\\.authUserId\\|\\|''\\)===String\\(u\\.id\\)/);
-  assert.doesNotMatch(refresh, /functions\\.invoke|\\.from\\(/,
+  assert.match(refresh, /loadJurisConselho\(\)/);
+  assert.match(refresh, /loadUsers\(\{refreshFromServer:false\}\)/);
+  assert.match(refresh, /_sgeLoadTeacherDashboardStats\(\)/);
+  assert.match(app, /options\.refreshFromServer !== false/);
+  assert.match(app, /String\(p\.authUserId\|\|''\)===String\(u\.id\)/);
+  assert.doesNotMatch(refresh, /functions\.invoke|\.from\(/,
     'A propagação entre janelas não deve iniciar consultas Supabase.');
 });
