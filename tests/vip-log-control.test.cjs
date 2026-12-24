@@ -44,6 +44,9 @@ test('o painel usa RPCs e não escreve directamente nas tabelas de controlo', ()
   const preflight = sync.indexOf("sge_check_log_operation", sendStart);
   const batchRead = sync.indexOf("client.from(table).select('id,data').in('id', ids)", sendStart);
   assert.ok(sendStart >= 0 && preflight > sendStart && batchRead > preflight, 'preflight antes das leituras de reconciliação');
+  const notePreflight = sync.indexOf("checkWritePermission('manual_notes_sync'", sendStart);
+  const noteLegacyRead = sync.indexOf("client.from('notas')", sendStart);
+  assert.ok(notePreflight > sendStart && noteLegacyRead > notePreflight, 'preflight antes da reconciliação de notas antigas');
   assert.match(sync, /auditWriteTables = tabelas\.filter\(table => table === 'historico'\)/);
   assert.match(sync, /checkWritePermission\('audit_log_write', auditWriteTables\)/);
   const deleteStart = sync.indexOf('async function _flushPendingDeletes');
