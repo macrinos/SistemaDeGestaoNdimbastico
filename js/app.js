@@ -14577,7 +14577,7 @@ ${riscoHTML}
   (function _initBloqueioEdicaoMiniPautas() {
     if (window.__sgeBloqueioEdicaoMiniPautasBooted) return;
     window.__sgeBloqueioEdicaoMiniPautasBooted = true;
-    let listenerStarted = false, listenerFailed = false, unsubscribe = null, saving = false, serverStateReceived = false;
+    let listenerStarted = false, listenerStarting = false, listenerFailed = false, unsubscribe = null, authSubscription = null, saving = false, serverStateReceived = false;
     const cfgId = 'minipautas_edicao_bloqueada';
     const btn = document.getElementById('btn-bloquear-edicao-mini-pautas');
 
@@ -14651,10 +14651,49 @@ ${riscoHTML}
     dbGet('cfg', cfgId).then(cfg => { if (!serverStateReceived) _aplicarEstado(!!(cfg && cfg.bloqueado), false, cfg && cfg.versao); })
       .catch(error => { console.warn('[Mini-Pautas] Não foi possível ler o bloqueio local:', error); _aplicarEstado(false, false); });
 
-    function _iniciarListener() {
-      if (listenerStarted || listenerFailed || navigator.onLine === false || window.__SGE_OFFLINE_MODE) return;
+    async function _iniciarListener() {
+      if (listenerFailed || listenerStarted || listenerStarting || navigator.onLine === false || window.__SGE_OFFLINE_MODE) return;
       if (!SB || typeof SB.onSnapshot !== 'function') return;
+      const client = SB.db && SB.db._supabaseClient;
+      if (!client || !client.auth || typeof client.auth.getSession !== 'function') return;
+
+      // Não abrir REST/Realtime como anon durante o arranque antes do login.
+      // A sessão é confirmada antes de qualquer pedido à tabela cfg.
+      if (!authSubscription && typeof client.auth.onAuthStateChange === 'function') {
+        const authState = client.auth.onAuthStateChange((event, session) => {
+          if (!session) {
+            if (typeof unsubscribe === 'function') {
+              try { unsubscribe(); } catch (_) {}
+            }
+            unsubscribe = null;
+            listenerStarted = false;
+            listenerStarting = false;
+            return;
+          }
+          if (!listenerStarted && !listenerStarting && !listenerFailed) setTimeout(_iniciarListener, 0);
+        });
+        authSubscription = authState && authState.data && authState.data.subscription;
+      }
+      if (listenerStarted || listenerStarting) return;
+      listenerStarting = true;
+
+      let session = null;
+      try {
+        const result = await client.auth.getSession();
+        if (result.error) throw result.error;
+        session = result.data && result.data.session;
+      } catch (error) {
+        listenerStarting = false;
+        console.warn('[Mini-Pautas] Não foi possível confirmar a sessão para o listener:', error.message || error);
+        return;
+      }
+      if (!session) {
+        listenerStarting = false;
+        return;
+      }
+
       listenerStarted = true;
+      listenerStarting = false;
       try {
         const { db: _db, doc: _doc, collection: _col, onSnapshot: _onSnap } = SB;
         unsubscribe = _onSnap(_doc(_col(_db, 'cfg'), cfgId), async snap => {
@@ -14670,9 +14709,13 @@ ${riscoHTML}
         }, error => {
           listenerFailed = true;
           if (typeof unsubscribe === 'function') { try { unsubscribe(); } catch (_) {} }
+          unsubscribe = null;
+          listenerStarted = false;
           console.warn('[Mini-Pautas] Listener do bloqueio global desactivado:', error && (error.message || error));
         });
       } catch (error) {
+        listenerStarting = false;
+        listenerStarted = false;
         listenerFailed = true;
         console.warn('[Mini-Pautas] Não foi possível iniciar listener do bloqueio global:', error);
       }
@@ -14680,6 +14723,7 @@ ${riscoHTML}
     // A identidade do utilizador é definida durante o login, depois da inicialização
     // deste módulo. Reavaliar a visibilidade quando a sessão fica disponível.
     window.addEventListener('sge-login-ok', _renderBtn);
+    window.addEventListener('sge-login-ok', _iniciarListener);
     window.addEventListener('supabase-ready', _iniciarListener);
     window.addEventListener('online', _iniciarListener);
     _renderBtn();
