@@ -213,6 +213,18 @@
     }
   }
 
+  async function ensureTransferRpc(client) {
+    const probe = await client.rpc('sge_transfer_rows', {
+      p_table_name: '__sge_capability_probe__',
+      p_rows: [],
+      p_conflict_mode: 'skip'
+    });
+    const message = probe.error && String(probe.error.message || '');
+    if (!probe.error || !message.includes('Tabela não autorizada')) {
+      throw new Error('O destino não tem a RPC VIP de transferência selectiva instalada, ou a sessão não tem autorização. Aplica a migração sge_selective_database_transfer_rpc e volta a validar. ' + (message || 'Resposta inesperada.'));
+    }
+  }
+
   async function countRows(client, table) {
     const result = await client.from(table).select('*', { count: 'exact', head: true });
     if (result.error) throw new Error(table + ': ' + result.error.message);
@@ -227,6 +239,7 @@
     let target;
     try {
       target = await openProjectContext(targetId);
+      await ensureTransferRpc(target.client);
       const selected = TABLES.filter(item => categories.includes(item.category));
       const counts = [];
       for (const item of selected) {
@@ -267,6 +280,7 @@
     const report = [];
     try {
       target = await openProjectContext(targetId);
+      await ensureTransferRpc(target.client);
       const selected = TABLES.filter(item => categories.includes(item.category));
       for (let index = 0; index < selected.length; index++) {
         const item = selected[index];
@@ -297,7 +311,7 @@
           });
           if (rows.length < CHUNK_SIZE) break;
         }
-        report.push({ table: item.table, processed });
+        report.push({ table: item.table, processed, affected: item._affected || 0 });
       }
       return {
         source: source.cfg.label,
@@ -305,6 +319,7 @@
         conflictMode,
         report,
         processed: report.reduce((sum, item) => sum + item.processed, 0),
+        affected: report.reduce((sum, item) => sum + item.affected, 0),
         actorMapping: 'Referências ao VIP foram mapeadas para o VIP do destino; referências a outros utilizadores foram anuladas quando a coluna permite.'
       };
     } catch (error) {
@@ -334,7 +349,7 @@
     heading.textContent = 'Transferência selectiva de dados';
     root.appendChild(heading);
     const intro = document.createElement('p');
-    intro.textContent = 'Copia apenas as categorias seleccionadas. A origem nunca é alterada. A transferência usa sessões VIP dos dois projectos e respeita RLS; não utiliza service_role no navegador. Inicia sessão como VIP em ambos os projectos e sincroniza as filas locais pendentes antes de pré-visualizar.';
+    intro.textContent = 'Copia apenas as categorias seleccionadas. A origem nunca é alterada. A transferência usa sessões VIP dos dois projectos e uma RPC dedicada, limitada a VIP e a uma lista explícita de tabelas; não utiliza service_role no navegador. Inicia sessão como VIP em ambos os projectos e sincroniza as filas locais pendentes antes de pré-visualizar.';
     root.appendChild(intro);
 
     const projects = (window.SGEProjectRegistry && window.SGEProjectRegistry.list() || []).filter(p => p.status === 'ready');
