@@ -150,7 +150,7 @@
     event.preventDefault();
     event.stopImmediatePropagation();
     const historyModules = HISTORY.filter(src => !src.startsWith('http://') && !src.startsWith('https://'));
-    loadFeature('termos-xlsm', [...historyModules, ...JSZIP_LIB, 'js/termos-xlsm-engine.js?v=20261224-template-v1'])
+    loadFeature('termos-xlsm', [...historyModules, ...JSZIP_LIB, 'js/termos-xlsm-engine.js?v=20261224-template-v2'])
       .then(() => { if (button.isConnected) button.click(); })
       .catch(showLoadError);
   }, true);
