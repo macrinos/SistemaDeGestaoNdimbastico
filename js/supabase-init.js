@@ -723,6 +723,10 @@ function _muxGetOrCreate(col) {
   async function _notifyAll(eventType, newRow, oldRow) {
     for (const [, listener] of entry.listeners) {
       try {
+        if (!listener.ready) {
+          listener.pendingEvents.push({ eventType, newRow, oldRow });
+          continue;
+        }
         if (listener.ref._isDocRef) {
           const newDoc = newRow ? _sbRowToDoc(newRow) : null;
           if (newDoc && newDoc.id === listener.ref.id) {
@@ -730,10 +734,6 @@ function _muxGetOrCreate(col) {
           } else if (eventType === 'DELETE' && oldRow && String(oldRow.id) === String(listener.ref.id)) {
             listener.cb({ exists: () => false, data: () => null, id: listener.ref.id });
           }
-          continue;
-        }
-        if (!listener.ready) {
-          listener.pendingEvents.push({ eventType, newRow, oldRow });
           continue;
         }
         await _applyRealtimeEvent(listener, eventType, newRow, oldRow);
