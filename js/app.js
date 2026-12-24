@@ -5199,6 +5199,7 @@ function _sgeHistoricStatusLabel(status,classCode) {
     : {aprovado:'Transita',reprovado:'Não Transita',recurso:'Em Recurso',transferido:'Transferido/a',desistente:'Desistente',anulado:'Anulado',por_apurar:'Por Apurar'};
   return labels[String(status || '').toLowerCase()] || 'Por Apurar';
 }
+window._sgeHistoricStatusLabel = _sgeHistoricStatusLabel;
 
 function sitBadge(s) {
   if(!s) return '';
