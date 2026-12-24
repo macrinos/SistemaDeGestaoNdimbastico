@@ -237,7 +237,13 @@ window._sgeProjectStorageKey = function(baseKey) {
     sge_adm_permissoes_tabs_acesso: 'sge_adm_permissoes_tabs_acesso_rqmkhnzuovpcgrsbbcdm',
     sge_adm_permissoes_tabs_edicao: 'sge_adm_permissoes_tabs_edicao_rqmkhnzuovpcgrsbbcdm',
     sge_adm_permissoes_btns: 'sge_adm_permissoes_btns_rqmkhnzuovpcgrsbbcdm',
-    sge_sync_cursor_notas: 'sge_sync_cursor_notas_rqmkhnzuovpcgrsbbcdm'
+    sge_sync_cursor_notas: 'sge_sync_cursor_notas_rqmkhnzuovpcgrsbbcdm',
+    rh_prof_v2_pending: 'rh_prof_v2_pending_rqmkhnzuovpcgrsbbcdm',
+    rh_prof_v2_local_dirty: 'rh_prof_v2_local_dirty_rqmkhnzuovpcgrsbbcdm',
+    sge_sync_change_cursor: 'sge_sync_change_cursor_rqmkhnzuovpcgrsbbcdm',
+    sge_reset_generation: 'sge_reset_generation_rqmkhnzuovpcgrsbbcdm',
+    sge_sync_queue_backfill_v1: 'sge_sync_queue_backfill_v1_rqmkhnzuovpcgrsbbcdm',
+    sge_sync_pending: 'sge_sync_pending_rqmkhnzuovpcgrsbbcdm'
   };
   if (projectId === _MCN_PROJECT_ID) return legacy[baseKey] || baseKey;
   return String(baseKey) + '_' + projectId;
@@ -252,7 +258,7 @@ window._sgeIsCurrentProjectStorageKey = function(key) {
   const value = String(key || '');
   const projectId = String((window._SGE_ACTIVE_CFG && window._SGE_ACTIVE_CFG.projectId) || _MCN_PROJECT_ID);
   if (projectId !== _MCN_PROJECT_ID) return value.endsWith('_' + projectId) || value.includes('_' + projectId + '_');
-  return value.endsWith('_' + _MCN_PROJECT_ID) || [
+  return value.endsWith('_' + _MCN_PROJECT_ID) || value.includes('_' + _MCN_PROJECT_ID + '_') || [
     'sge_offline_credential_v1','sge_offline_credentials_v1','sge_offline_profiles_v1',
     'sge_offline_profile','sge_adm_session_id','sge_sb_manual_paused','sge_reset_generation',
     'sge_dash_cache','sge_settings','sge_notif_lidas','sge_licence_revoked'
