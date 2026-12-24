@@ -485,7 +485,7 @@ async function accessToken(connection: Json) {
   await updateSecret(connection.access_token_secret_id, data.access_token);
   await admin.from("sge_database_connections").update({
     token_expires_at: new Date(Date.now() + Math.max(60, Number(data.expires_in) || 3600) * 1000).toISOString(),
-    granted_scopes: String(data.scope || "").split(/\s+/).filter(Boolean),
+    granted_scopes: data.scope ? String(data.scope).split(/\s+/).filter(Boolean) : connection.granted_scopes,
     project_refs: data.project_refs ?? connection.project_refs,
     updated_at: new Date().toISOString()
   }).eq("id", connection.id);
