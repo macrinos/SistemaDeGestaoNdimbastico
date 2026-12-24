@@ -92,3 +92,17 @@ begin
   return v_rows;
 end;
 $function$;
+
+-- Helper de leitura usado pelas políticas de sincronização incremental.
+-- Reproduz a definição e o âmbito de execução existentes na MCN.
+CREATE OR REPLACE FUNCTION private.can_read_note(p_aluno_id text, p_disciplina text)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+  select private.is_active_staff();
+$function$;
+
+REVOKE ALL ON FUNCTION private.can_read_note(text, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION private.can_read_note(text, text) TO authenticated;
