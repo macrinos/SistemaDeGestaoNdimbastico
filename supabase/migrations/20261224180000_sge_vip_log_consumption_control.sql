@@ -4,7 +4,7 @@ CREATE SCHEMA IF NOT EXISTS private;
 
 CREATE TABLE IF NOT EXISTS public.sge_log_control_rules (
   profile_key text NOT NULL CHECK (profile_key IN ('teacher','admin_non_vip')),
-  operation_key text NOT NULL CHECK (operation_key IN ('*','notes_write','data_sync_write','manual_notes_sync','minipauta_sync','teacher_roster_read','teacher_roster_write','teacher_sync','sync_incremental')),
+  operation_key text NOT NULL CHECK (operation_key IN ('*','notes_write','data_sync_write','manual_notes_sync','minipauta_sync','teacher_roster_read','teacher_roster_write','teacher_sync','sync_incremental','academic_history_write')),
   enabled boolean NOT NULL DEFAULT true,
   blocked_until timestamptz,
   reason text NOT NULL DEFAULT '',
@@ -60,6 +60,10 @@ DECLARE
   v_blocked_until timestamptz;
   v_found boolean := false;
 BEGIN
+  -- Operações de reset iniciadas pelo servidor não podem ser bloqueadas pelo painel.
+  IF current_setting('sge.allow_reset', true) = 'on' THEN
+    RETURN;
+  END IF;
   IF (SELECT auth.uid()) IS NULL THEN
     RETURN;
   END IF;
@@ -222,7 +226,7 @@ BEGIN
     RAISE EXCEPTION 'Apenas o Administrador VIP pode alterar o Controlo de Consumo de Logs.' USING ERRCODE = '42501';
   END IF;
   IF p_profile NOT IN ('teacher','admin_non_vip')
-     OR p_operation NOT IN ('*','notes_write','data_sync_write','manual_notes_sync','minipauta_sync','teacher_roster_read','teacher_roster_write','teacher_sync','sync_incremental')
+     OR p_operation NOT IN ('*','notes_write','data_sync_write','manual_notes_sync','minipauta_sync','teacher_roster_read','teacher_roster_write','teacher_sync','sync_incremental','academic_history_write')
      OR p_enabled IS NULL THEN
     RAISE EXCEPTION 'Configuração de controlo inválida.';
   END IF;
@@ -233,7 +237,7 @@ BEGIN
     FOREACH v_target IN ARRAY
       CASE WHEN p_profile = 'teacher'
         THEN ARRAY['notes_write','data_sync_write','manual_notes_sync','minipauta_sync','sync_incremental']::text[]
-        ELSE ARRAY['notes_write','data_sync_write','manual_notes_sync','minipauta_sync','teacher_roster_read','teacher_roster_write','teacher_sync','sync_incremental']::text[]
+        ELSE ARRAY['notes_write','data_sync_write','manual_notes_sync','minipauta_sync','teacher_roster_read','teacher_roster_write','teacher_sync','sync_incremental','academic_history_write']::text[]
       END
     LOOP
       PERFORM private.sge_set_log_control(p_profile,v_target,p_enabled,p_blocked_until,p_reason);
@@ -659,6 +663,22 @@ BEGIN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION private.sge_guard_academic_history_write()
+RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = ''
+AS $function$
+BEGIN
+  -- Uma verificação por transacção para o fluxo de importação/revisão do histórico.
+  IF current_setting('sge.academic_history_write_checked', true) IS DISTINCT FROM 'academic_history_write' THEN
+    PERFORM private.sge_assert_log_operation('academic_history_write');
+    PERFORM set_config('sge.academic_history_write_checked', 'academic_history_write', true);
+  END IF;
+  IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+  RETURN NEW;
+END;
+$function$;
+
 CREATE OR REPLACE FUNCTION private.sge_guard_notes_log_control()
 RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER
@@ -702,6 +722,36 @@ CREATE TRIGGER sge_data_sync_write_guard
   BEFORE INSERT OR UPDATE OR DELETE ON public.config
   FOR EACH ROW EXECUTE FUNCTION private.sge_guard_data_sync_write();
 
+-- Importação/revisão do Histórico Escolar: bloquear escritas manuais no servidor.
+DROP TRIGGER IF EXISTS sge_academic_history_log_control_guard ON public.academic_history_imports;
+CREATE TRIGGER sge_academic_history_log_control_guard
+  BEFORE INSERT OR UPDATE OR DELETE ON public.academic_history_imports
+  FOR EACH ROW EXECUTE FUNCTION private.sge_guard_academic_history_write();
+DROP TRIGGER IF EXISTS sge_academic_history_log_control_guard ON public.academic_history_import_rows;
+CREATE TRIGGER sge_academic_history_log_control_guard
+  BEFORE INSERT OR UPDATE OR DELETE ON public.academic_history_import_rows
+  FOR EACH ROW EXECUTE FUNCTION private.sge_guard_academic_history_write();
+DROP TRIGGER IF EXISTS sge_academic_history_log_control_guard ON public.academic_history_import_row_archive;
+CREATE TRIGGER sge_academic_history_log_control_guard
+  BEFORE INSERT OR UPDATE OR DELETE ON public.academic_history_import_row_archive
+  FOR EACH ROW EXECUTE FUNCTION private.sge_guard_academic_history_write();
+DROP TRIGGER IF EXISTS sge_academic_history_log_control_guard ON public.academic_history_students;
+CREATE TRIGGER sge_academic_history_log_control_guard
+  BEFORE INSERT OR UPDATE OR DELETE ON public.academic_history_students
+  FOR EACH ROW EXECUTE FUNCTION private.sge_guard_academic_history_write();
+DROP TRIGGER IF EXISTS sge_academic_history_log_control_guard ON public.academic_history_student_links;
+CREATE TRIGGER sge_academic_history_log_control_guard
+  BEFORE INSERT OR UPDATE OR DELETE ON public.academic_history_student_links
+  FOR EACH ROW EXECUTE FUNCTION private.sge_guard_academic_history_write();
+DROP TRIGGER IF EXISTS sge_academic_history_log_control_guard ON public.academic_history_enrollments;
+CREATE TRIGGER sge_academic_history_log_control_guard
+  BEFORE INSERT OR UPDATE OR DELETE ON public.academic_history_enrollments
+  FOR EACH ROW EXECUTE FUNCTION private.sge_guard_academic_history_write();
+DROP TRIGGER IF EXISTS sge_academic_history_log_control_guard ON public.academic_history_grades;
+CREATE TRIGGER sge_academic_history_log_control_guard
+  BEFORE INSERT OR UPDATE OR DELETE ON public.academic_history_grades
+  FOR EACH ROW EXECUTE FUNCTION private.sge_guard_academic_history_write();
+
 REVOKE ALL ON FUNCTION private.sge_is_admin_vip() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION private.sge_assert_log_operation(text) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION private.sge_get_log_controls() FROM PUBLIC, anon;
@@ -709,6 +759,7 @@ REVOKE ALL ON FUNCTION private.sge_log_operation_allowed(text) FROM PUBLIC, anon
 REVOKE ALL ON FUNCTION private.sge_set_log_control(text,text,boolean,timestamptz,text) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION private.sge_guard_notes_log_control() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION private.sge_guard_data_sync_write() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION private.sge_guard_academic_history_write() FROM PUBLIC, anon, authenticated;
 GRANT USAGE ON SCHEMA private TO authenticated;
 GRANT EXECUTE ON FUNCTION private.sge_is_admin_vip() TO authenticated;
 GRANT EXECUTE ON FUNCTION private.sge_assert_log_operation(text) TO authenticated;
