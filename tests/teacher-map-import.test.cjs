@@ -302,3 +302,69 @@ test('a reconciliação operacional bloqueia agente e nome que apontam para perf
     /Conflito de identidade/
   );
 });
+
+test('editar dados na Força de Trabalho propaga os campos gerais e os três níveis de formação para a Planificação Docente', () => {
+  const start = html.indexOf('function formacaoFTGarantir(');
+  const end = html.indexOf('\nfunction forcaNovo(', start);
+  assert.ok(start >= 0 && end > start, 'Funções de edição da Força de Trabalho não encontradas.');
+  const plan = {
+    professorId: 7, professorNome: 'Nome Antigo', nomeExcel: 'Nome Antigo',
+    habilitacoes: 'Antigas', especialidade: 'Antiga', instituicao: 'Antiga',
+    observacao: 'Antiga'
+  };
+  const profile = { id: 7, nome: 'Nome Antigo', fm: ['', '', ''], fs: ['', '', ''], ms: ['', '', ''], planificacaoImportada: plan };
+  const sandbox = {
+    DB: { profs: [profile], planificacaoDocente: [plan] },
+    formacaoGarantir(p) { p.fm = p.fm || ['', '', '']; p.fs = p.fs || ['', '', '']; p.ms = p.ms || ['', '', '']; },
+    save() {}
+  };
+  vm.runInNewContext(html.slice(start, end) + '\nthis.setForca=forcaSet;this.setFormacao=formacaoFTSet;', sandbox);
+  const row = { operacionalProfessorId: 7, formacao: {
+    medio: { habilitacoes: '', especialidade: '', instituicao: '' },
+    superior: { habilitacoes: '', especialidade: '', instituicao: '' },
+    mestrado: { habilitacoes: '', especialidade: '', instituicao: '' }
+  }};
+  sandbox.setForca(row, 'nome', 'Nome Actualizado');
+  sandbox.setForca(row, 'habilitacoes', 'Licenciatura');
+  sandbox.setForca(row, 'especialidade', 'Matemática');
+  sandbox.setForca(row, 'instituicao', 'Instituto Actualizado');
+  sandbox.setForca(row, 'observacoes', 'Dados revistos');
+  sandbox.setForca(row, 'agente', '123456');
+  sandbox.setForca(row, 'segurançaSocial', '987654');
+  sandbox.setForca(row, 'categoria', 'Professor de 1.ª');
+  sandbox.setForca(row, 'nascimento', '1980-01-02');
+  sandbox.setForca(row, 'inicioFuncoes', '2010-09-01');
+  sandbox.setForca(row, 'sexo', 'F');
+  for (const [nivel, campo, valor] of [
+    ['medio', 'habilitacoes', 'Ensino Médio'],
+    ['medio', 'especialidade', 'Matemática'],
+    ['medio', 'instituicao', 'IMNE'],
+    ['superior', 'habilitacoes', 'Licenciatura'],
+    ['superior', 'especialidade', 'Física'],
+    ['superior', 'instituicao', 'Universidade A'],
+    ['mestrado', 'habilitacoes', 'Mestrado'],
+    ['mestrado', 'especialidade', 'Educação'],
+    ['mestrado', 'instituicao', 'Universidade B']
+  ]) sandbox.setFormacao(row, nivel, campo, valor);
+  assert.equal(profile.nome, 'Nome Actualizado');
+  assert.equal(profile.ag, '123456');
+  assert.equal(profile.ss, '987654');
+  assert.equal(profile.cat, 'Professor de 1.ª');
+  assert.equal(profile.nascimento, '1980-01-02');
+  assert.equal(profile.inicio, '2010-09-01');
+  assert.equal(profile.sexo, 'F');
+  assert.equal(plan.professorNome, 'Nome Actualizado');
+  assert.equal(plan.nomeExcel, 'Nome Actualizado');
+  assert.equal(plan.habilitacoes, 'Licenciatura');
+  assert.equal(plan.especialidade, 'Matemática');
+  assert.equal(plan.instituicao, 'Instituto Actualizado');
+  assert.equal(plan.observacao, 'Dados revistos');
+  assert.deepEqual(JSON.parse(JSON.stringify(plan.formacao)), JSON.parse(JSON.stringify(row.formacao)));
+  assert.deepEqual(profile.fm, ['Ensino Médio', 'Matemática', 'IMNE']);
+  assert.deepEqual(profile.fs, ['Licenciatura', 'Física', 'Universidade A']);
+  assert.deepEqual(profile.ms, ['Mestrado', 'Educação', 'Universidade B']);
+  sandbox.setForca(row, 'instituicaoMedia', 'Instituto Médio Actualizado');
+  assert.equal(profile.fm[2], 'Instituto Médio Actualizado');
+  assert.equal(row.formacao.medio.instituicao, 'Instituto Médio Actualizado');
+  assert.equal(plan.formacao.medio.instituicao, 'Instituto Médio Actualizado');
+});

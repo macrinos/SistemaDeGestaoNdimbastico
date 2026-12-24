@@ -3,10 +3,12 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 
 const html = fs.readFileSync(path.join(__dirname, '..', 'Sistema_Gestao_Professores (11).html'), 'utf8');
 const app = fs.readFileSync(path.join(__dirname, '..', 'js', 'app.js'), 'utf8');
 const edge = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts'), 'utf8');
+const userAdmin = fs.readFileSync(path.join(__dirname, '..', 'js', 'sge-user-admin.js'), 'utf8');
 const authConfig = html.match(/auth:\{[^}]+\}/);
 assert.ok(authConfig, 'Configuração de autenticação Supabase não encontrada.');
 
@@ -256,4 +258,68 @@ test('a aba Professores exclui docentes sem turma e sem horário', () => {
   assert.match(helper, /const hasTurma=/);
   assert.match(helper, /const hasSchedule=/);
   assert.match(helper, /sem horario/);
+});
+
+test('a gestão de utilizadores aplica o nome actual do roster pelo authUserId sem nova consulta remota', () => {
+  const start = userAdmin.indexOf('function applyTeacherRosterNames()');
+  const end = userAdmin.indexOf('\n  const sb', start);
+  assert.ok(start >= 0 && end > start, 'Helper local de actualização de nomes não encontrado.');
+  const sandbox = {
+    cache: [
+      { id: 'auth-1', role: 'teacher', nome: 'Nome Antigo' },
+      { id: 'auth-2', role: 'teacher', nome: 'Outro' },
+      { id: 'auth-3', role: 'admin', nome: 'Administrador' }
+    ],
+    localStorage: {
+      getItem() {
+        return JSON.stringify({ profs: [
+          { id: 7, authUserId: 'auth-1', nome: 'Nome Actualizado' },
+          { id: 8, authUserId: 'auth-2', nome: 'Nome Duplicado A' },
+          { id: 9, authUserId: 'auth-2', nome: 'Nome Duplicado B' }
+        ] });
+      }
+    }
+  };
+  vm.runInNewContext(userAdmin.slice(start, end) + '\nthis.refresh=applyTeacherRosterNames;this.getCache=()=>cache;', sandbox);
+  sandbox.refresh();
+  const users = sandbox.getCache();
+  assert.equal(users[0].nome, 'Nome Actualizado');
+  assert.equal(users[1].nome, 'Outro', 'Vínculo Auth duplicado não deve escolher um professor arbitrariamente.');
+  assert.equal(users[2].nome, 'Administrador', 'Contas que não são de professores não devem ser alteradas.');
+  assert.match(userAdmin, /refreshLocalRoster:function\(\)\{applyTeacherRosterNames\(\);renderCached\(\);\}/);
+  assert.doesNotMatch(userAdmin.slice(start, end), /functions\.invoke|\.from\(/);
+});
+
+test('o sistema principal actualiza os mapas locais quando o módulo sincroniza noutra janela', () => {
+  const at = app.indexOf("window.addEventListener('storage',event=>");
+  const end = app.indexOf('\nfunction _carregarTab(n)', at);
+  assert.ok(at >= 0 && end > at, 'Listener de alterações do roster não encontrado.');
+  const listener = app.slice(at, end);
+  assert.match(listener, /event\.key!=='rh_prof_v2_rqmkhnzuovpcgrsbbcdm'/);
+  assert.match(listener, /_sgeHandleLocalTeacherRosterChange\(\)/);
+  const refreshAt = app.indexOf('function _sgeHandleLocalTeacherRosterChange()');
+  const refreshEnd = app.indexOf("\nwindow.addEventListener('storage'", refreshAt);
+  assert.ok(refreshAt >= 0 && refreshEnd > refreshAt);
+  const refresh = app.slice(refreshAt, refreshEnd);
+  assert.match(refresh, /_sgeTeacherRosterCache=null;_sgeTeacherRosterCacheAt=0/);
+  assert.match(refresh, /_sgeTeacherDashboardStatsDirty=true/);
+  assert.match(refresh, /_sgeApplyLocalTeacherRosterDirectors\(\)/);
+  assert.match(refresh, /loadDefProfDiscs\(false\)/);
+  assert.match(refresh, /Promise\.resolve\(renderDT\(\)\)/);
+  assert.match(refresh, /controlo-juris-lista/);
+  assert.match(refresh, /loadJurisConselho\(\)/);
+  assert.match(refresh, /SGEUserAdmin\.refreshLocalRoster\(\)/);
+  assert.match(refresh, /_sgeLoadTeacherDashboardStats\(\)/);
+  assert.match(app, /loadDefProfDiscs\(false\)/);
+  assert.match(app, /refreshFromServer:false/);
+  assert.match(app, /SGEUserAdmin\.refreshLocalRoster\(\)/);
+  const focusAt = app.indexOf("window.addEventListener('focus',()=>{");
+  const focusEnd = app.indexOf("\nfunction _sgeMergeAuthoritativeTeacherRemovals", focusAt);
+  assert.ok(focusAt >= 0 && focusEnd > focusAt);
+  const focus = app.slice(focusAt, focusEnd);
+  assert.doesNotMatch(focus, /loadDefProfDiscs\(\);|SGEUserAdmin\.loadUsers\(\)|else loadUsers\(\)/);
+  assert.match(app, /options\.refreshFromServer !== false/);
+  assert.match(app, /String\(p\.authUserId\|\|''\)===String\(u\.id\)/);
+  assert.doesNotMatch(refresh, /functions\.invoke|\.from\(/,
+    'A propagação entre janelas não deve iniciar consultas Supabase.');
 });
