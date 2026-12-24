@@ -639,12 +639,14 @@ async function refreshProject(connection: Json, userId: string, projectId: strin
 
   const healthValues = Array.isArray(health) ? health : Array.isArray(health?.services) ? health.services : [];
   const healthSummary: Json = {
+    ...(record.health && typeof record.health === "object" ? record.health : {}),
     platform_status: projectInfo.status || "UNKNOWN",
     services: healthValues.map((service: Json) => ({
       name: clean(service.name || service.service, 80),
       status: clean(service.status, 80)
     })),
-    schema_status: record.health?.schema_status || "not_installed"
+    schema_status: record.health?.schema_status || "not_installed",
+    provisioning_status: record.health?.provisioning_status || "pending"
   };
 
   let publishableKey = record.publishable_key || null;
@@ -664,8 +666,9 @@ async function refreshProject(connection: Json, userId: string, projectId: strin
       else secretKeyId = await storeSecret(String(secret.api_key), "sge-managed-project-secret-" + record.project_ref);
     }
     if (!publishableKey) {
-      status = "unknown";
       healthSummary.key_status = "publishable_key_not_returned";
+    } else {
+      healthSummary.key_status = "available";
     }
   }
 
@@ -816,7 +819,7 @@ async function getStatus(userId: string) {
   const [connections, projects] = await Promise.all([
     admin.from("sge_database_connections").select("id,label,granted_scopes,project_refs,token_expires_at,revoked_at,created_at")
       .eq("owner_user_id", userId).is("revoked_at", null).order("created_at", { ascending: false }),
-    admin.from("sge_managed_projects").select("id,connection_id,project_ref,organization_slug,organization_name,organization_plan,project_name,region,compute_instance_size,status,health,last_checked_at,created_at")
+    admin.from("sge_managed_projects") .select("id,connection_id,project_ref,organization_slug,organization_name,organization_plan,project_name,region,compute_instance_size,status,health,last_checked_at,created_at,publishable_key")
       .eq("owner_user_id", userId).order("created_at", { ascending: false })
   ]);
   if (connections.error) throw connections.error;
