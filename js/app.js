@@ -1111,9 +1111,27 @@ async function loadDefProfDiscs() {
   const classes=[...new Set(profs.flatMap(p=>(p._assignments||[]).map(x=>x.classe)))].sort(cmp);
   const turmas=[...new Set(profs.flatMap(p=>(p._assignments||[]).map(x=>x.turma)))].sort(cmp);
   let controls=document.getElementById('discprof-controls');
-  if(!controls){controls=document.createElement('div');controls.id='discprof-controls';controls.style.cssText='display:flex;gap:6px;flex-wrap:wrap;margin:8px 0';el.parentNode.insertBefore(controls,el);}
-  controls.innerHTML='<input class="fc" id="discprof-filter" placeholder="Pesquisar professor..." style="max-width:190px;padding:6px;font-size:11px">'+select('sort','Ordenar: A–Z',[{v:'alpha',t:'Alfabética'},{v:'class',t:'Classe'},{v:'turma',t:'Turma'},{v:'gender',t:'Género'}])+select('class','Todas as classes',classes.map(x=>({v:x,t:CLASSES_MAP[x]||x})))+select('classroom','Todas as turmas',turmas.map(x=>({v:x,t:x})))+select('gender','Todos os géneros',[{v:'M',t:'Masculino'},{v:'F',t:'Feminino'}])+select('launch','Todos os estados de lançamento',[{v:'lancou',t:'Já lançaram'},{v:'nao-lancou',t:'Ainda não lançaram'}]);
   const filterState=window._sgeDiscProfFilters=window._sgeDiscProfFilters||{};
+  if(!controls){
+    controls=document.createElement('div');
+    controls.id='discprof-controls';
+    controls.style.cssText='display:flex;gap:6px;flex-wrap:wrap;margin:8px 0';
+    controls.innerHTML='<input class="fc" id="discprof-filter" placeholder="Pesquisar professor..." style="max-width:190px;padding:6px;font-size:11px">'+select('sort','Ordenar: A–Z',[{v:'alpha',t:'Alfabética'},{v:'class',t:'Classe'},{v:'turma',t:'Turma'},{v:'gender',t:'Género'}])+select('class','Todas as classes',classes.map(x=>({v:x,t:CLASSES_MAP[x]||x})))+select('classroom','Todas as turmas',turmas.map(x=>({v:x,t:x})))+select('gender','Todos os géneros',[{v:'M',t:'Masculino'},{v:'F',t:'Feminino'}])+select('launch','Todos os estados de lançamento',[{v:'lancou',t:'Já lançaram'},{v:'nao-lancou',t:'Ainda não lançaram'}]);
+    el.parentNode.insertBefore(controls,el);
+  }else{
+    // Actualizar apenas as opções dependentes do roster; nunca substituir o input activo.
+    const refreshOptions=(id,label,opts)=>{
+      const c=controls.querySelector('#discprof-'+id);
+      if(!c)return;
+      const value=c.value;
+      c.innerHTML='<option value="">'+label+'</option>'+opts.map(o=>'<option value="'+escAttr(o.v)+'">'+escHTML(o.t)+'</option>').join('');
+      c.value=opts.some(o=>String(o.v)===String(value))?value:'';
+    };
+    refreshOptions('class','Todas as classes',classes.map(x=>({v:x,t:CLASSES_MAP[x]||x})));
+    refreshOptions('classroom','Todas as turmas',turmas.map(x=>({v:x,t:x})));
+  }
+  const searchInput=controls.querySelector('#discprof-filter');
+  if(searchInput&&document.activeElement!==searchInput&&filterState.filter!==undefined)searchInput.value=filterState.filter;
   const renderVisible=async()=>{
     const visible=_sgeTeacherFilterAndSort(profs,'discprof');
     el.innerHTML=visible.map(p=>{

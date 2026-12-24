@@ -110,6 +110,15 @@ test('a pesquisa de professores filtra sem recarregar nem recriar o campo a cada
   assert.match(fn, /const renderVisible=async\(\)=>/);
   assert.match(fn, /if\(k==='filter'\)c\.oninput=update/);
   assert.match(fn, /filterState\[k\]=c\.value;renderVisible\(\)/);
+  assert.match(fn, /if\(!controls\)\{/);
+  assert.match(fn, /const searchInput=controls\.querySelector\('#discprof-filter'\)/);
+  assert.match(fn, /refreshOptions\('class'/);
+  assert.match(fn, /refreshOptions\('classroom'/);
+  const createControlsAt = fn.indexOf('if(!controls){');
+  const controlsHtmlAt = fn.indexOf('controls.innerHTML=');
+  const existingControlsAt = fn.indexOf('}else{', createControlsAt);
+  assert.ok(createControlsAt >= 0 && controlsHtmlAt > createControlsAt && controlsHtmlAt < existingControlsAt,
+    'O HTML dos controlos só pode ser criado quando o contentor ainda não existe.');
   assert.doesNotMatch(fn, /c\.onchange=c\.oninput=.*loadDefProfDiscs\(\)/);
 });
 
