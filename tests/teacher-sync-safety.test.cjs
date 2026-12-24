@@ -62,10 +62,13 @@ test('as operações administrativas aceitam timestamps equivalentes e rejeitam 
     const right = Date.parse(String(b ?? ''));
     return Number.isFinite(left) && Number.isFinite(right) && left === right;
   };
-  assert.equal(sameTimestamp('2026-12-23T21:41:17.353Z', '2026-12-23T21:41:17.353+00:00'), true);
-  assert.equal(sameTimestamp('2026-12-23T21:41:17.353Z', '2026-12-23T21:41:18.353+00:00'), false);
+  assert.equal(sameTimestamp('2026-12-23T21:41:17.353Z', '2026-12-23T21:41:17.353Z'), true);
+  assert.equal(sameTimestamp('2026-12-23T21:41:17.353Z', '2026-12-23T21:41:17.353+00:00'), false);
+  assert.equal(sameTimestamp('2026-12-23T21:41:17.353Z', '2026-12-23T21:41:17.353999Z'), false);
   const source = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts'), 'utf8');
-  assert.match(source, /function sameTimestamp\(a:unknown,b:unknown\)/);
+  assert.match(source, /function sameTimestamp\(a:unknown,b:unknown\)\{return typeof a==="string"&&typeof b==="string"&&a===b/);
+  assert.match(source, /function nextTeacherRosterUpdatedAt\(previous:unknown\)/);
+  assert.match(source, /Math\.max\(now,previousMs\+1\)/);
   assert.equal((source.match(/if\(!sameTimestamp\(old\.updated_at,expectedUpdatedAt\)\)/g) || []).length, 3);
 });
 
@@ -230,11 +233,9 @@ test('a regularização de referências antigas exige VIP, versão actual e aus�
   assert.match(fn, /removedTeacherIds/);
   assert.match(fn, /professorId:null,professorNome:"Sem professor",nomeExcel:"Sem professor"/);
   assert.match(fn, /if\(planificationReferences===0\)return response\(404/);
-  assert.match(fn, /\.update\(\{data:next,updated_at:updatedAt\}\)/);
-  assert.match(fn, /\.eq\("updated_at",old\.updated_at\)/);
-  assert.match(fn, /\.select\("updated_at"\)\.maybeSingle\(\)/);
-  assert.match(fn, /if\(!saved\)return response\(409/);
-  assert.doesNotMatch(fn, /\.upsert\(\{id:"main",data:next,updated_at:updatedAt\}/);
+  assert.match(fn, /saveTeacherRosterVersioned\(db,next,old\.updated_at\)/);
+  assert.match(fn, /if\(rosterWrite\.conflict\)return response\(409/);
+  assert.doesNotMatch(fn, /\.upsert\(/);
 });
 
 test('a regularização rejeita IDs sem referências históricas antes de criar tombstones', () => {
@@ -256,6 +257,71 @@ test('a regularização usa compare-and-swap e não sobrescreve uma alteração 
   assert.match(fn, /\.update\(\{data:next,updated_at:updatedAt\}\)[\s\S]*?\.eq\("id","main"\)[\s\S]*?\.eq\("updated_at",old\.updated_at\)/);
   assert.match(fn, /if\(!saved\)return response\(409/);
   assert.doesNotMatch(fn, /\.upsert\(\{id:"main",data:next,updated_at:updatedAt\}/);
+});
+
+test('todos os escritores do roster usam compare-and-swap e nenhum rollback grava versões antigas incondicionalmente', () => {
+  assert.doesNotMatch(edge, /\.from\("teachers"\)\.upsert\(/);
+  assert.match(edge, /saveTeacherRosterVersioned\(db,next,old\.updated_at\)/);
+  assert.match(edge, /saveTeacherRosterVersioned\(db,roster,old\?\.updated_at\?\?null\)/);
+  assert.match(edge, /saveTeacherRosterVersioned\(db,roster,rosterRow\.updated_at\)/);
+  assert.match(edge, /saveTeacherRosterVersioned\(db,roster,row\.updated_at\)/);
+  assert.match(edge, /saveTeacherRosterVersioned\(db,old\.data,updatedAt\)/);
+  assert.match(edge, /deleteTeacherRosterVersioned\(db,updatedAt\)/);
+  assert.match(edge, /\.eq\("updated_at",String\(expectedUpdatedAt\)\)/);
+  assert.match(edge, /\.eq\("updated_at",String\(expectedUpdatedAt\)\)\.select\("id"\)/);
+});
+
+test('a versão monotónica evita colisões no mesmo milissegundo e rejeita escritores concorrentes obsoletos', async () => {
+  const vm = require('node:vm');
+  const extract = name => {
+    const at = edge.indexOf('function ' + name + '(');
+    assert.ok(at >= 0, name + ' não encontrada.');
+    const end = edge.indexOf('\\n}', at);
+    assert.ok(end > at, 'Fim de ' + name + ' não encontrado.');
+    return edge.slice(at, end + 2).replace(/(previous|db|roster|expectedUpdatedAt):(?:unknown|any)/g, '$1');
+  };
+  const code = extract('nextTeacherRosterUpdatedAt') + '\\n' + extract('saveTeacherRosterVersioned') + '\\n({nextTeacherRosterUpdatedAt,saveTeacherRosterVersioned})';
+  const api = vm.runInNewContext(code);
+  const initial = { id: 'main', data: { marker: 'initial' }, updated_at: '2099-01-01T00:00:00.123456Z' };
+  let row = { ...initial };
+  const db = {
+    from(table) {
+      assert.equal(table, 'teachers');
+      let operation = '', payload = null, filters = {};
+      const builder = {
+        update(value) { operation = 'update'; payload = value; return builder; },
+        insert(value) { operation = 'insert'; payload = value; return builder; },
+        eq(key, value) { filters[key] = value; return builder; },
+        select() { return builder; },
+        async maybeSingle() {
+          if (operation === 'update') {
+            if (!row || row.id !== filters.id || row.updated_at !== filters.updated_at) return { data: null, error: null };
+            row = { ...row, ...payload };
+            return { data: { ...row }, error: null };
+          }
+          if (operation === 'insert') {
+            if (row) return { data: null, error: { code: '23505' } };
+            row = { ...payload };
+            return { data: { ...row }, error: null };
+          }
+          throw new Error('Operação inesperada: ' + operation);
+        }
+      };
+      return builder;
+    }
+  };
+  const next = api.nextTeacherRosterUpdatedAt(initial.updated_at);
+  assert.ok(Date.parse(next) > Date.parse(initial.updated_at), 'A nova versão tem de ser estritamente posterior, mesmo quando o timestamp anterior tem microssegundos.');
+  const results = await Promise.all([
+    api.saveTeacherRosterVersioned(db, { marker: 'A' }, initial.updated_at),
+    api.saveTeacherRosterVersioned(db, { marker: 'B' }, initial.updated_at)
+  ]);
+  assert.equal(results.filter(x => !x.conflict).length, 1, 'Só um escritor pode vencer com a mesma versão inicial.');
+  assert.equal(results.filter(x => x.conflict).length, 1, 'O escritor concorrente deve receber conflito.');
+  assert.notEqual(row.updated_at, initial.updated_at);
+  const stale = await api.saveTeacherRosterVersioned(db, { marker: 'stale' }, initial.updated_at);
+  assert.equal(stale.conflict, true, 'Uma gravação atrasada não pode substituir a versão mais recente.');
+  assert.notEqual(row.data.marker, 'stale');
 });
 
 test('a eliminação e a sincronização futura convertem referências de planificação em Sem professor', () => {
