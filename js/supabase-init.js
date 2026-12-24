@@ -299,6 +299,16 @@ window._writeCfgAllLayers = function(cfgObj) {
 
 window.SGEProjectRegistry = {
   list: () => _readProjectRegistry().map(item => ({ projectId: item.projectId, label: item.label, supabaseUrl: item.supabaseUrl, status: item.status, checkedAt: item.checkedAt })),
+  getConfig: projectId => {
+    const cfg = _readProjectRegistry().find(item => item.projectId === String(projectId));
+    return cfg ? {
+      projectId: cfg.projectId,
+      label: cfg.label,
+      supabaseUrl: cfg.supabaseUrl,
+      supabaseAnonKey: cfg.supabaseAnonKey,
+      status: cfg.status
+    } : null;
+  },
   getActive: () => {
     const cfg = window._readStoredCfg();
     return cfg ? { projectId: cfg.projectId, label: cfg.label, supabaseUrl: cfg.supabaseUrl, status: cfg.status, checkedAt: cfg.checkedAt } : null;
