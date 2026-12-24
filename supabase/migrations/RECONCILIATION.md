@@ -180,3 +180,8 @@ A Edge Function `manage-users` foi reforçada na branch e implantada no projecto
 - `verify_jwt=true` foi mantido.
 
 A comparação do conteúdo implantado com a branch confirmou a presença desta validação. O teste funcional com sessão de administrador não VIP continua dependente de uma conta de teste autenticada, inexistente neste projecto isolado.
+
+
+### Fecho da comparação de horários para administradores não VIP (2026-12-24)
+
+A varredura identificou que a comparação baseada apenas nas atribuições interpretadas podia não detectar alterações a células de horário num formato não reconhecido pelo interpretador. A função `assertNonVipTeacherAssignmentsStable()` passou também a comparar integralmente os valores originais de `hor` e `hrs`, além das disciplinas, atribuições interpretadas, turno e metadados de turma. Assim, alterações a horários não reconhecidos são igualmente bloqueadas para administradores não VIP. A alteração foi aplicada apenas à branch experimental; a validação HTTP com sessões reais continua pendente.
