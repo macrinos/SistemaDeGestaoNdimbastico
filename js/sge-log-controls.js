@@ -50,8 +50,8 @@
         const isBlocked = rule.enabled === false;
         return '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--br)">' +
           '<div style="min-width:0"><div style="font-weight:600">' + esc(op.label) + '</div><div style="font-size:11px;color:var(--tx3)">' + esc(op.detail) + '</div><div style="margin-top:5px">' + status(rule) + '</div></div>' +
-          '<div style="display:flex;gap:5px;flex-shrink:0"><button class="btn btn-sm btn-s" data-log-profile="' + profile.key + '" data-log-op="' + op.key + '" data-log-enabled="true"' + (!isBlocked ? ' disabled' : '') + '>Permitir</button>' +
-          '<button class="btn btn-sm ' + (isBlocked ? 'btn-p' : 'btn-s') + '" data-log-profile="' + profile.key + '" data-log-op="' + op.key + '" data-log-enabled="false"' + (isBlocked ? ' disabled' : '') + '>Bloquear</button></div></div>';
+          '<div style="display:flex;gap:5px;flex-shrink:0"><button type="button" class="btn btn-sm btn-s" data-log-profile="' + profile.key + '" data-log-op="' + op.key + '" data-log-enabled="true"' + (!isBlocked ? ' disabled' : '') + '>Permitir</button>' +
+          '<button type="button" class="btn btn-sm ' + (isBlocked ? 'btn-p' : 'btn-s') + '" data-log-profile="' + profile.key + '" data-log-op="' + op.key + '" data-log-enabled="false"' + (isBlocked ? ' disabled' : '') + '>Bloquear</button></div></div>';
       }).join('');
       return '<section class="card mt"><div class="card-title mb">' + esc(profile.label) + '</div>' +
         '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><label style="font-size:12px">Duração do bloqueio individual:</label><input class="fc" type="number" min="1" max="720" value="2" style="width:80px" id="sge-log-hours-' + profile.key + '"><span style="font-size:11px;color:var(--tx3)">horas (vazio = permanente)</span></div>' +
@@ -83,12 +83,14 @@
     const sb = client();
     if (!isVip() || !sb) return;
     const hoursInput = $('sge-log-hours-' + profile);
-    const hours = hoursInput && hoursInput.value !== '' ? Number(hoursInput.value) : 0;
-    if (!enabled && hours && (!Number.isFinite(hours) || hours < 1 || hours > 720)) {
-      window.alert('A duração deve estar entre 1 e 720 horas. Deixe vazia para bloqueio permanente.');
+    const rawHours = hoursInput ? String(hoursInput.value || '').trim() : '';
+    const hours = rawHours === '' ? 0 : Number(rawHours);
+    if (!enabled && rawHours !== '' &&
+        (!Number.isInteger(hours) || hours < 1 || hours > 720)) {
+      window.alert('A duração deve ser um número inteiro entre 1 e 720 horas. Deixe vazia para bloqueio permanente.');
       return;
     }
-    const blockedUntil = !enabled && hours ? new Date(Date.now() + hours * 3600000).toISOString() : null;
+    const blockedUntil = !enabled && rawHours !== '' ? new Date(Date.now() + hours * 3600000).toISOString() : null;
     const reason = window.prompt('Motivo da alteração (opcional):', '') || '';
     try {
       const { error } = await sb.rpc('sge_set_log_control', {
