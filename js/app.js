@@ -977,6 +977,21 @@ function _sgeTeacherAssignments(p) {
   }
   return out;
 }
+function _sgeTeacherHasClassOrSchedule(p, assignments) {
+  const assigned=Array.isArray(assignments)?assignments:_sgeTeacherAssignments(p);
+  const hasTurma=assigned.some(x=>String(x&&x.turma||'').trim())||
+    (Array.isArray(p&&p.turmas)&&p.turmas.some(x=>String(x||'').trim()))||
+    (typeof (p&&p.turmas)==='string'&&p.turmas.trim()!=='')||
+    !!(p&&p.man&&/(?:^|[(),\\s])([A-R])(?:$|[(),\\s])/i.test(String(p.man.turma||'')));
+  const hasSchedule=Array.isArray(p&&p.hor)&&p.hor.some(row=>Array.isArray(row)&&row.some(cell=>{
+    if(typeof cell!=='string')return false;
+    return cell.split(/\\r?\\n/).some(line=>{
+      const value=line.trim().normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase();
+      return !!value&&!/^sem horario\\b/.test(value)&&!/^sem professor\\b/.test(value)&&!['-','—','–','null','undefined'].includes(value);
+    });
+  }));
+  return hasTurma||hasSchedule;
+}
 function _sgeTeacherFilterAndSort(list,prefix) {
   const get=id=>document.getElementById(prefix+'-'+id);
   const q=(get('filter')?.value||'').trim().toLowerCase();
@@ -1195,7 +1210,7 @@ async function loadDefProfDiscs(forceServer=true) {
     const classes=[...new Set(assignments.map(x=>x.classe))],turmas=[...new Set(assignments.map(x=>x.turma))];
     const match=accountUsers.find(u=>_sgeNormTeacherName(u.nome)===_sgeNormTeacherName(p.nome))||accountUsers.find(u=>String(u.ag||u.agente||u.numeroAgente||u.nAgente||'').trim()&&String(u.ag||u.agente||u.numeroAgente||u.nAgente).trim()===String(p.ag||'').trim());
     return {...p,_assignments:assignments,_uid:match&&match.id,_account:match,disciplinas:disciplines.length?disciplines:(p.ds||[]),classes:classes.length?classes:(match?.classes||[]),turmas:turmas.length?turmas:(match?.turmas||[])};
-  });
+  }).filter(p=>_sgeTeacherHasClassOrSchedule(p,p._assignments));
   const cmp=(x,y)=>String(x||'').localeCompare(String(y||''),'pt',{numeric:true,sensitivity:'base'});
   const select=(id,label,opts)=>'<select class="fc" id="discprof-'+id+'" style="max-width:170px;padding:6px;font-size:11px"><option value="">'+label+'</option>'+opts.map(o=>'<option value="'+escAttr(o.v)+'">'+escHTML(o.t)+'</option>').join('')+'</select>';
   const classes=[...new Set(profs.flatMap(p=>(p._assignments||[]).map(x=>x.classe)))].sort(cmp);
