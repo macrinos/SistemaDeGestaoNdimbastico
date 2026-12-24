@@ -264,7 +264,7 @@ test('todos os escritores do roster usam compare-and-swap e nenhum rollback grav
   assert.match(edge, /saveTeacherRosterVersioned\(db,old\.data,updatedAt\)/);
   assert.match(edge, /deleteTeacherRosterVersioned\(db,updatedAt\)/);
   assert.match(edge, /\.eq\("updated_at",String\(expectedUpdatedAt\)\)/);
-  assert.match(edge, /\.eq\("updated_at",String\(expectedUpdatedAt\)\)\.select\("id"\)/);
+  assert.match(edge, /\.eq\("updated_at",String\(expectedUpdatedAt\)\)\s*\.select\("id"\)/);
 });
 
 test('a versão monotónica evita colisões no mesmo milissegundo e rejeita escritores concorrentes obsoletos', async () => {
