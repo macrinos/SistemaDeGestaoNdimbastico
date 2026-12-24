@@ -108,6 +108,26 @@ A instalação revelou três dependências que não estavam completamente repres
 
 A validação estática das Edge Functions e a correspondência do código implantado com a branch passaram. A validação dinâmica dos endpoints e a equivalência das definições de Auth continuam pendentes por limitação de acesso às operações de Management API/HTTP. Não declarar esta fase como certificação integral de Auth/Edge Functions até esses testes serem executados num ambiente autenticado controlado.
 
+
+
+## Varredura adicional de autorização do roster (2026-12-24)
+
+Uma segunda revisão do caminho `save_teacher_roster` identificou que a Edge Function usa `service_role`, pelo que as políticas RLS, por si só, não protegem operações feitas por esse caminho. Foram fechados os seguintes caminhos para administradores não VIP:
+
+- adição, remoção, reclassificação, alteração de identidade ou alteração de e-mail dos professores operacionais;
+- alteração de turma, disciplina, horário/turno e metadados de turma, mesmo quando o professor ainda não tem conta Auth ligada;
+- alteração de identidade, estado, grupo ou vínculo `operacionalProfessorId` nos registos de professores da Força de Trabalho;
+- alteração de atribuições de Directores de Turma (`dtm`) e da Planificação Docente;
+- execução directa da acção `sync_teachers` e sincronização privilegiada de perfis/permissões durante `save_teacher_roster`.
+
+A revisão confirmou que as restantes acções mutáveis de gestão de contas, criação, eliminação, reconciliação e limpeza de horários estão na lista VIP ou têm verificação explícita de VIP. As acções de leitura do roster e verificação da identidade VIP permanecem acessíveis a administradores activos conforme o desenho existente.
+
+A Edge Function `manage-users` foi novamente implantada no projecto experimental como versão 8, `ACTIVE`, com `verify_jwt=true`; o conteúdo de `index.ts` implantado coincide byte a byte com a branch (SHA-256 `56d03b59f9d8dda9f58fbc44e8d07284c4562707ba5c78c9ee5e40eeaa680007`). A `reset-system` mantém-se activa, versão 1, com `verify_jwt=true`, sem ter sido invocada.
+
+Verificações estáticas finais confirmaram a presença de todas as guardas acima. O deploy foi aceite pelo Supabase e a função ficou activa. Não foram executados testes HTTP autenticados nem testes dinâmicos com perfis VIP/não VIP: o projecto experimental continua com zero utilizadores Auth, perfis, registos de professores e permissões de professores. A certificação dinâmica permanece pendente; não foram criadas contas de teste nem dados escolares.
+
+A branch continua isolada. A `main` permanece no commit `d9c86c7c3f2dee0a2f8181ff4cebf935b6af87c0`; nenhuma migração ou Edge Function foi aplicada na MCN ou em produção.
+
 ## Contagens esperadas
 
 | Elemento | Quantidade |
