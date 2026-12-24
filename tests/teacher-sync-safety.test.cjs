@@ -266,7 +266,7 @@ test('o sistema principal invalida a cache e actualiza Directores quando o módu
   assert.match(listener, /event\.key!=='rh_prof_v2_rqmkhnzuovpcgrsbbcdm'/);
   assert.match(listener, /_sgeTeacherRosterCache=null;_sgeTeacherRosterCacheAt=0/);
   assert.match(listener, /_sgeTeacherDashboardStatsDirty=true/);
-  assert.match(listener, /_sgeApplyLocalTeacherRosterDirectors\\(\\)/);
-  assert.doesNotMatch(listener, /functions\.invoke|\.from\\(/,
+  assert.match(listener, /_sgeApplyLocalTeacherRosterDirectors\(\)/);
+  assert.doesNotMatch(listener, /functions\.invoke|\.from\(/,
     'A propagação entre janelas não deve iniciar consultas ao Supabase.');
 });
