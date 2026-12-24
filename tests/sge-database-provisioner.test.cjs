@@ -82,3 +82,9 @@ test('ambiguous migration outcomes are never retried automatically', () => {
   assert.match(managerSource, /progress\.status === 'ambiguous'/);
   assert.match(managerSource, /Não repitas automaticamente/);
 });
+
+test('stale running migration batches become ambiguous instead of being replayed', () => {
+  assert.match(functionSource, /previous\.status === "running"/);
+  assert.match(functionSource, /previous\.last_error = "A execução anterior terminou sem confirmar/);
+  assert.match(managerSource, /await loadStatus\(\);/);
+});
