@@ -455,7 +455,55 @@
             }
           });
           card.appendChild(refresh);
-          if (project.status === 'active' && project.health && project.health.schema_status === 'installed' && project.publishable_key) {
+          if (project.status === 'active' && (!project.health || project.health.schema_status !== 'installed')) {
+            const install = el('button', 'btn btn-p btn-sm mt', project.health && project.health.schema_install && project.health.schema_install.applied
+              ? '▶ Continuar instalação do SGE'
+              : '⚙ Instalar esquema SGE (83 migrações)');
+            install.type = 'button';
+            install.addEventListener('click', async () => {
+              if (!confirm('Instalar as 83 migrações oficiais do SGE neste projecto novo? A operação altera o esquema da base de dados e não deve ser interrompida.')) return;
+              install.disabled = true;
+              try {
+                let complete = false;
+                let attempts = 0;
+                while (!complete && attempts < 32) {
+                  attempts++;
+                  const result = await provisionerCall('install_schema', {
+                    connection_id: project.connection_id,
+                    project_id: project.id
+                  });
+                  const progress = result.progress || {};
+                  show('Instalação do esquema SGE: ' + (progress.applied || 0) + '/' + (progress.total || 83) +
+                    ' migrações. Estado: ' + (progress.status || 'a processar') + '.', 'info');
+                  if (progress.status === 'failed') {
+                    show('A instalação parou em segurança: ' + (progress.last_error || 'erro não identificado') +
+                      '. Podes corrigir a causa e retomar a partir do último lote confirmado.', 'error');
+                    break;
+                  }
+                  complete = progress.done === true;
+                  if (!progress.applied && progress.applied !== 0) break;
+                }
+                if (complete) {
+                  show('As 83 migrações foram aplicadas. Falta configurar Auth, conta VIP, Edge Functions, Storage e Realtime antes de registar a base no SGE.', 'success');
+                } else if (attempts >= 32) {
+                  show('O lote terminou sem concluir todas as migrações. Volta a carregar em Continuar instalação.', 'info');
+                }
+                await loadStatus();
+              } catch (error) {
+                show(error.message || String(error), 'error');
+              } finally {
+                install.disabled = false;
+              }
+            });
+            card.appendChild(install);
+            const progress = project.health && project.health.schema_install;
+            if (progress && Number.isFinite(Number(progress.applied))) {
+              card.appendChild(el('p', 'text-muted mt', 'Progresso: ' + progress.applied + '/' + (progress.total || 83) + ' migrações.'));
+            }
+          } else if (project.status === 'active' && project.health && project.health.schema_status === 'installed' &&
+                     project.health.provisioning_status !== 'ready') {
+            card.appendChild(el('p', 'text-muted mt', 'Esquema SGE instalado. A configuração Auth, criação da conta VIP, Edge Functions, Storage e Realtime ainda está pendente; o registo permanece bloqueado.'));
+          } else if (project.status === 'active' && project.health && project.health.provisioning_status === 'ready' && project.publishable_key) {
             const register = el('button', 'btn btn-p btn-sm mt', 'Registar no SGE');
             register.type = 'button';
             register.addEventListener('click', async () => {
@@ -463,7 +511,7 @@
                 const registered = window.SGEProjectRegistry.register({
                   label: project.project_name,
                   projectId: project.project_ref,
-                  supabaseUrl: 'https://' + project.project_ref + '.supabase.co',
+                  supabaseUrl: project.supabase_url || ('https://' + project.project_ref + '.supabase.co'),
                   supabaseAnonKey: project.publishable_key
                 });
                 await window.SGEProjectRegistry.validate(registered.projectId);
@@ -474,8 +522,6 @@
               }
             });
             card.appendChild(register);
-          } else if (project.status === 'active') {
-            card.appendChild(el('p', 'text-muted mt', 'A plataforma está activa, mas o esquema e a configuração SGE ainda não foram instalados. O registo no SGE permanece bloqueado.'));
           }
           workspace.appendChild(card);
         });
