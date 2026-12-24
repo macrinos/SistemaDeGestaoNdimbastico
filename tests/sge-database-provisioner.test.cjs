@@ -60,10 +60,10 @@ test('the project plan is taken from its organisation and is not sent as a depre
   assert.doesNotMatch(functionSource, /payload\.plan\s*=/);
 });
 
-test('schema installer is pinned to an immutable commit and the 83 active migrations', () => {
+test('schema installer is pinned to an immutable commit and the 84 active migrations', () => {
   assert.match(functionSource, /MIGRATION_SOURCE_COMMIT = "[0-9a-f]{40}"/);
   const manifestEntries = functionSource.match(/"supabase\/migrations\/\d{14}_[^"]+\.sql"/g) || [];
-  assert.equal(manifestEntries.length, 83);
+  assert.equal(manifestEntries.length, 84);
   assert.match(functionSource, /slice\(applied\.length, applied\.length \+ 3\)/);
   assert.match(functionSource, /Idempotency-Key/);
   assert.match(functionSource, /schema_status = done \? "installed"/);
