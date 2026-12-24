@@ -31,6 +31,7 @@ test('o painel usa RPCs e não escreve directamente nas tabelas de controlo', ()
   assert.match(source, /manual_notes_sync/);
   assert.match(source, /minipauta_sync/);
   assert.match(source, /data_sync_write/);
+  assert.match(source, /academic_history_write/);
   assert.doesNotMatch(source, /from\(['"]sge_log_control_(rules|audit)['"]\)/);
   assert.match(source, /p_operation: operation/);
   assert.match(source, /Number\.isInteger\(hours\)/);
@@ -71,6 +72,7 @@ test('a migração mantém regras privadas e defaults permissivos', () => {
   assert.match(sql, /CASE WHEN p_profile = 'teacher'[\s\S]*ELSE ARRAY/);
   assert.match(sql, /blocked_until IS NOT NULL AND v_rule\.blocked_until <= now\(\)/);
   assert.match(sql, /macrinondimba@gmail\.com/);
+  assert.match(sql, /current_setting\('sge\.allow_reset', true\) = 'on'/);
 });
 
 test('as notas e a sincronização incremental têm enforcement no PostgreSQL', () => {
@@ -83,6 +85,13 @@ test('as notas e a sincronização incremental têm enforcement no PostgreSQL', 
   assert.match(sql, /CREATE TRIGGER sge_data_sync_write_guard[\s\S]*ON public\.cfg/);
   assert.match(sql, /CREATE TRIGGER sge_data_sync_write_guard[\s\S]*ON public\.historico/);
   assert.match(sql, /CREATE TRIGGER sge_data_sync_write_guard[\s\S]*ON public\.config/);
+  assert.match(sql, /CREATE TRIGGER sge_academic_history_log_control_guard[\s\S]*ON public\.academic_history_imports/);
+  assert.match(sql, /CREATE TRIGGER sge_academic_history_log_control_guard[\s\S]*ON public\.academic_history_import_rows/);
+  assert.match(sql, /CREATE TRIGGER sge_academic_history_log_control_guard[\s\S]*ON public\.academic_history_import_row_archive/);
+  assert.match(sql, /CREATE TRIGGER sge_academic_history_log_control_guard[\s\S]*ON public\.academic_history_students/);
+  assert.match(sql, /CREATE TRIGGER sge_academic_history_log_control_guard[\s\S]*ON public\.academic_history_student_links/);
+  assert.match(sql, /CREATE TRIGGER sge_academic_history_log_control_guard[\s\S]*ON public\.academic_history_enrollments/);
+  assert.match(sql, /CREATE TRIGGER sge_academic_history_log_control_guard[\s\S]*ON public\.academic_history_grades/);
   assert.match(sql, /CREATE OR REPLACE FUNCTION public\.sge_check_log_operation/);
   assert.match(sql, /GRANT EXECUTE ON FUNCTION public\.sge_check_log_operation\(text\) TO authenticated/);
   assert.match(sql, /p_operation NOT IN[\s\S]*manual_notes_sync[\s\S]*minipauta_sync/);
