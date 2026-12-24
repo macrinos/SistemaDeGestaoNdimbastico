@@ -36,3 +36,14 @@ test('scripts alterados e Service Worker recebem versões novas de cache', () =>
   assert.match(index, /app\.js\?v=log-ingest-optimizations-20261224/);
   assert.match(sw, /SW_VERSION\s*=\s*'[^']*log-ingest-20261224'/);
 });
+
+test('painel de professores reutiliza a cache de 10 segundos do bloqueio de notas', () => {
+  const source = read('js/app.js');
+  const start = source.indexOf('async function decorar(el, profs)');
+  const end = source.indexOf('async function aplicar(botao, novo, mensagem)', start);
+  assert.ok(start >= 0 && end > start, 'função de apresentação dos controlos encontrada');
+  const block = source.slice(start, end);
+  assert.match(source, /const VALIDADE = 10000/);
+  assert.match(block, /await ler\\(false\\)/);
+  assert.doesNotMatch(block, /await ler\\(true\\)/);
+});
