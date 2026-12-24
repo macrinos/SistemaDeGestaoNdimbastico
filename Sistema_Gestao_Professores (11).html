@@ -284,6 +284,16 @@ function forcaSet(r,key,value){
  if(!p)return;
  const fields={nome:'nome',agente:'ag',segurançaSocial:'ss',categoria:'cat',habilitacoes:'hab',especialidade:'esp',instituicao:'inst',inicioFuncoes:'inicio',sexo:'sexo',observacoes:'obs'};
  if(fields[key])p[fields[key]]=value;
+ if(key==='nome'||key==='habilitacoes'||key==='especialidade'||key==='instituicao'||key==='observacoes'){
+  const planFields={nome:['professorNome','nomeExcel'],habilitacoes:['habilitacoes'],especialidade:['especialidade'],instituicao:['instituicao'],observacoes:['observacao']};
+  const names=planFields[key]||[],id=String(p.id);
+  const updatePlan=row=>{
+   if(!row||String(row.professorId||'')!==id)return;
+   names.forEach(field=>{row[field]=value;});
+  };
+  if(Array.isArray(DB.planificacaoDocente))DB.planificacaoDocente.forEach(updatePlan);
+  if(p.planificacaoImportada)updatePlan(p.planificacaoImportada);
+ }
  if(key==='instituicaoMedia'){formacaoGarantir(p);p.fm[2]=value;const f=formacaoFTGarantir(r);f.medio.instituicao=value;}
 }
 
