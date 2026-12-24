@@ -362,12 +362,14 @@ Deno.serve(async(req:Request)=>{
     const removed=Array.isArray(next.removedTeacherAccountIds)?next.removedTeacherAccountIds:[];
     next.removedTeacherAccountIds=[...new Set([...removed.map((id:any)=>str(id,80)).filter(Boolean),authUserId])];
    }
+   const removedTeachers=Array.isArray(next.removedTeacherIds)?next.removedTeacherIds:[];
+   next.removedTeacherIds=[...new Set([...removedTeachers.map((id:any)=>str(id,100)).filter(Boolean),teacherId])];
    const nextTeacher=next.profs.find((t:any)=>t&&String(t.id)===teacherId);
    const schedule=Array.isArray(nextTeacher.hor)?nextTeacher.hor:[];
    const hasSchedule=schedule.some((row:any)=>Array.isArray(row)&&row.some((cell:any)=>String(cell||"").trim()));
    if(hasSchedule){
     if(!Array.isArray(next.hs))next.hs=[];
-    next.hs.push({nome:"Sem professor",disc:Array.isArray(nextTeacher.ds)?nextTeacher.ds.filter(Boolean).join(", "):"",ds:Array.isArray(nextTeacher.ds)?nextTeacher.ds.filter(Boolean):[],hor:schedule,hrs:Array.isArray(nextTeacher.hrs)?nextTeacher.hrs:[]});
+    next.hs.push({nome:"Sem professor",removedTeacherId:teacherId,disc:Array.isArray(nextTeacher.ds)?nextTeacher.ds.filter(Boolean).join(", "):"",ds:Array.isArray(nextTeacher.ds)?nextTeacher.ds.filter(Boolean):[],hor:schedule,hrs:Array.isArray(nextTeacher.hrs)?nextTeacher.hrs:[]});
    }
    next.profs=next.profs.filter((t:any)=>!t||String(t.id)!==teacherId);
    next.forcaTrabalho=(Array.isArray(next.forcaTrabalho)?next.forcaTrabalho:[]).filter((r:any)=>!r||String(r.operacionalProfessorId||"")!==teacherId);
@@ -442,7 +444,24 @@ Deno.serve(async(req:Request)=>{
     ...(Array.isArray(old?.data?.removedTeacherAccountIds)?old.data.removedTeacherAccountIds:[]),
     ...(Array.isArray(roster.removedTeacherAccountIds)?roster.removedTeacherAccountIds:[])
    ].map((id:any)=>str(id,80)).filter(Boolean));
+   const removedTeacherIds=new Set([
+    ...(Array.isArray(old?.data?.removedTeacherIds)?old.data.removedTeacherIds:[]),
+    ...(Array.isArray(roster.removedTeacherIds)?roster.removedTeacherIds:[])
+   ].map((id:any)=>str(id,100)).filter(Boolean));
    if(removedAccountIds.size)roster.removedTeacherAccountIds=[...removedAccountIds];
+   if(removedTeacherIds.size)roster.removedTeacherIds=[...removedTeacherIds];
+   if(removedTeacherIds.size||removedAccountIds.size){
+    roster.profs=roster.profs.filter((t:any)=>!removedTeacherIds.has(String(t.id))&&!removedAccountIds.has(String(t.authUserId||"")));
+    if(Array.isArray(roster.forcaTrabalho))roster.forcaTrabalho=roster.forcaTrabalho.filter((r:any)=>!removedTeacherIds.has(String(r.operacionalProfessorId||"")));
+    if(roster.dtm&&typeof roster.dtm==="object"&&!Array.isArray(roster.dtm))for(const key of Object.keys(roster.dtm))if(removedTeacherIds.has(String(roster.dtm[key])))roster.dtm[key]=null;
+    const preserved=(Array.isArray(old?.data?.hs)?old.data.hs:[]).filter((h:any)=>h&&removedTeacherIds.has(String(h.removedTeacherId||"")));
+    if(preserved.length){
+     const incoming=Array.isArray(roster.hs)?roster.hs:[];
+     const keys=new Set(incoming.map((h:any)=>JSON.stringify([h?.removedTeacherId||"",h?.disc||"",h?.ds||[],h?.hor||[],h?.hrs||[]])));
+     preserved.forEach((h:any)=>{const key=JSON.stringify([h.removedTeacherId||"",h.disc||"",h.ds||[],h.hor||[],h.hrs||[]]);if(!keys.has(key)){keys.add(key);incoming.push(h);}});
+     roster.hs=incoming;
+    }
+   }
    const previousRows=Array.isArray(old?.data?.profs)?old.data.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor")):[];
    const incomingRows=roster.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor"));
    assertRosterAccountEmailsStable(previousRows,incomingRows);
