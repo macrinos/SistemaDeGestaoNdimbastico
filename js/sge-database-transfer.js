@@ -221,6 +221,10 @@
         processed: report.reduce((sum, item) => sum + item.processed, 0),
         actorMapping: 'Referências ao VIP foram mapeadas para o VIP do destino; referências a outros utilizadores foram anuladas quando a coluna permite.'
       };
+    } catch (error) {
+      const wrapped = new Error(error && error.message ? error.message : String(error));
+      wrapped.completedTables = report.slice();
+      throw wrapped;
     } finally {
       closeContext(source);
       if (target) closeContext(target);
@@ -334,6 +338,17 @@
     root.appendChild(result);
 
     function selectedCategories() { return categoryInputs.filter(input => input.checked).map(input => input.value); }
+    let previewSignature = '';
+    function currentSignature() {
+      return source.value + '|' + target.value + '|' + selectedCategories().slice().sort().join(',');
+    }
+    function invalidatePreview() {
+      previewSignature = '';
+      transferButton.disabled = true;
+    }
+    source.addEventListener('change', invalidatePreview);
+    target.addEventListener('change', invalidatePreview);
+    categoryInputs.forEach(input => input.addEventListener('change', invalidatePreview));
     function setMessage(message, error) {
       result.textContent = message;
       result.className = 'alert mt ' + (error ? 'a-er' : 'a-in');
@@ -358,6 +373,11 @@
     transferButton.addEventListener('click', async () => {
       const cats = selectedCategories();
       const modeValue = mode.value;
+      if (!previewSignature || previewSignature !== currentSignature()) {
+        transferButton.disabled = true;
+        setMessage('As escolhas mudaram desde a pré-visualização. Faz uma nova pré-visualização antes de transferir.', true);
+        return;
+      }
       const warning = 'A transferência irá copiar ' + cats.join(', ') + ' de ' + source.value + ' para ' + target.value + '.\n\n' +
         (modeValue === 'overwrite' ? 'Registos coincidentes serão substituídos. Faz backup do destino antes de continuar.\n\n' : 'Registos já existentes no destino serão preservados.\n\n') +
         'A origem não será alterada. A operação pode ficar parcialmente concluída se houver uma falha. Continuar?';
