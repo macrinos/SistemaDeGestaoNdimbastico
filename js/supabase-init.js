@@ -346,6 +346,8 @@ window.SGEProjectRegistry = {
     if (cfg.status !== 'ready') throw new Error('Valida primeiro a ligação e a estrutura SGE deste projecto.');
     localStorage.setItem(_ACTIVE_PROJECT_KEY, cfg.projectId);
     localStorage.setItem(_SCHOOL_KEY, cfg.projectId);
+    window._SGE_ACTIVE_CFG = cfg;
+    window._SGE_PROJECTS = _readProjectRegistry();
     return { projectId: cfg.projectId, label: cfg.label };
   },
   remove: projectId => {
