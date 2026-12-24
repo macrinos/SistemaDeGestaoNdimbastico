@@ -18312,7 +18312,8 @@ async function _injectResetSenhaSection() {
 
   async function decorar(el, profs) {
     const versao = ++versaoDesenho;
-    await ler(true);
+    // A cache de 10 s é suficiente para a apresentação; o servidor continua a impor o bloqueio.
+    await ler(false);
     if (versao !== versaoDesenho) return;
     actualizarBotaoTodos();
 
