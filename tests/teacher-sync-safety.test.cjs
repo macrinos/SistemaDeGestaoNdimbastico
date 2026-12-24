@@ -277,11 +277,11 @@ test('a versão monotónica evita colisões no mesmo milissegundo e rejeita escr
     const asyncAt = edge.indexOf('async function ' + name + '(');
     const at = asyncAt >= 0 ? asyncAt : edge.indexOf('function ' + name + '(');
     assert.ok(at >= 0, name + ' não encontrada.');
-    const end = edge.indexOf('\\n}', at);
+    const end = edge.indexOf('\n}', at);
     assert.ok(end > at, 'Fim de ' + name + ' não encontrado.');
     return edge.slice(at, end + 2).replace(/(previous|db|roster|expectedUpdatedAt):(?:unknown|any)/g, '$1');
   };
-  const code = extract('nextTeacherRosterUpdatedAt') + '\\n' + extract('saveTeacherRosterVersioned') + '\\n({nextTeacherRosterUpdatedAt,saveTeacherRosterVersioned})';
+  const code = extract('nextTeacherRosterUpdatedAt') + '\n' + extract('saveTeacherRosterVersioned') + '\\n({nextTeacherRosterUpdatedAt,saveTeacherRosterVersioned})';
   const api = vm.runInNewContext(code);
   const initial = { id: 'main', data: { marker: 'initial' }, updated_at: '2099-01-01T00:00:00.123456Z' };
   let row = { ...initial };
