@@ -203,6 +203,7 @@ DECLARE
   v_old public.sge_log_control_rules%ROWTYPE;
   v_reason text := left(btrim(coalesce(p_reason,'')), 500);
   v_had_old boolean := false;
+  v_target text;
 BEGIN
   IF NOT private.sge_is_admin_vip() THEN
     RAISE EXCEPTION 'Apenas o Administrador VIP pode alterar o Controlo de Consumo de Logs.' USING ERRCODE = '42501';
@@ -214,6 +215,11 @@ BEGIN
   END IF;
   IF p_blocked_until IS NOT NULL AND p_blocked_until <= now() THEN
     RAISE EXCEPTION 'A data de fim do bloqueio tem de estar no futuro.';
+  END IF;
+  IF p_operation = '*' THEN
+    FOREACH v_target IN ARRAY ARRAY['notes_write','teacher_roster_read','teacher_roster_write','teacher_sync','sync_incremental'] LOOP
+      PERFORM private.sge_set_log_control(p_profile,v_target,p_enabled,p_blocked_until,p_reason);
+    END LOOP;
   END IF;
   SELECT * INTO v_old
     FROM public.sge_log_control_rules
