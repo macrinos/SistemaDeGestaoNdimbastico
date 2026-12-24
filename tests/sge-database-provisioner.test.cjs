@@ -60,7 +60,7 @@ test('project database passwords and secret API keys never return to the browser
 });
 
 test('the project plan is taken from its organisation and is not sent as a deprecated project field', () => {
-  assert.match(functionSource, /organization_plan: organization\.plan/);
+  assert.match(functionSource, /organization_plan: organizationPlan/);
   assert.doesNotMatch(functionSource, /payload\.plan\s*=/);
 });
 
