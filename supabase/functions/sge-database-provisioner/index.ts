@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { strToU8, zipSync } from "https://esm.sh/fflate@0.8.2";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
 const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") || "";
@@ -499,7 +500,7 @@ async function managementRequest(connection: Json, path: string, init: RequestIn
     headers: {
       "Authorization": "Bearer " + token,
       "Accept": "application/json",
-      ...(init.body ? { "Content-Type": "application/json" } : {}),
+      ...(init.body && !(init.body instanceof FormData) ? { "Content-Type": "application/json" } : {}),
       ...(init.headers || {})
     }
   });
@@ -831,6 +832,113 @@ async function installSchema(connection: Json, userId: string, projectId: string
   };
 }
 
+async function fetchPinnedFunctionFile(path: string) {
+  const url = "https://raw.githubusercontent.com/macrinos/SistemaDeGestaoNdimbastico/" +
+    MIGRATION_SOURCE_COMMIT + "/" + path;
+  const response = await fetch(url, { headers: { "Accept": "text/plain" } });
+  if (!response.ok) throw new Error("Não foi possível obter o ficheiro " + path + " (HTTP " + response.status + ").");
+  return await response.text();
+}
+
+async function deployPinnedFunction(connection: Json, projectRef: string, slug: string, name: string, files: string[], hasImportMap: boolean) {
+  const zipFiles: Record<string, Uint8Array> = {};
+  for (const file of files) {
+    const source = await fetchPinnedFunctionFile(file);
+    const localName = file.split("/").pop() || file;
+    zipFiles[localName] = strToU8(source);
+  }
+
+  const archive = zipSync(zipFiles, { level: 6 });
+  const form = new FormData();
+  form.append("file", new Blob([archive], { type: "application/zip" }), slug + ".zip");
+  form.append("metadata", JSON.stringify({
+    name,
+    entrypoint_path: "index.ts",
+    ...(hasImportMap ? { import_map_path: "deno.json" } : {}),
+    verify_jwt: true
+  }));
+
+  return await managementRequest(connection,
+    "/projects/" + encodeURIComponent(projectRef) + "/functions/deploy?slug=" + encodeURIComponent(slug),
+    { method: "POST", body: form });
+}
+
+async function installFunctions(connection: Json, userId: string, projectId: string) {
+  requireScopes(connection, ["projects:read", "edge_functions:write"]);
+  const { data: record, error } = await admin.from("sge_managed_projects")
+    .select("*").eq("id", projectId).eq("owner_user_id", userId)
+    .eq("connection_id", connection.id).maybeSingle();
+  if (error) throw error;
+  if (!record) fail("Projecto gerido não encontrado.", 404);
+  if (record.status !== "active" || record.health?.schema_status !== "installed") {
+    fail("Instala primeiro as migrações SGE e confirma que a plataforma está ACTIVE_HEALTHY.", 409);
+  }
+
+  const health: Json = record.health && typeof record.health === "object" ? { ...record.health } : {};
+  const previous: Json = health.functions_install && typeof health.functions_install === "object" ? health.functions_install : {};
+  const deployed: string[] = Array.isArray(previous.deployed) ? previous.deployed.filter((value: unknown) => typeof value === "string") : [];
+  const functions = [
+    {
+      slug: "manage-users",
+      name: "manage-users",
+      files: [
+        "supabase/functions/manage-users/index.ts",
+        "supabase/functions/manage-users/deno.json"
+      ],
+      importMap: true
+    },
+    {
+      slug: "reset-system",
+      name: "reset-system",
+      files: ["supabase/functions/reset-system/index.ts"],
+      importMap: false
+    }
+  ];
+
+  const install: Json = {
+    commit: MIGRATION_SOURCE_COMMIT,
+    total: functions.length,
+    deployed,
+    status: "running",
+    last_error: null
+  };
+  health.functions_install = install;
+  await persistSchemaInstall(record.id, health);
+
+  for (const fn of functions) {
+    if (deployed.includes(fn.slug)) continue;
+    try {
+      const result = await deployPinnedFunction(connection, record.project_ref, fn.slug, fn.name, fn.files, fn.importMap);
+      deployed.push(fn.slug);
+      install.deployed = deployed;
+      install.status = "running";
+      install.last_error = null;
+      health.functions_install = { ...install };
+      await persistSchemaInstall(record.id, health);
+      await admin.from("sge_database_audit_log").insert({
+        owner_user_id: userId,
+        action: "edge_function_deployed",
+        resource_type: "project",
+        resource_id: record.project_ref,
+        metadata: { function: fn.slug, version: result.version || null }
+      });
+    } catch (deployError) {
+      install.status = "failed";
+      install.last_error = fn.slug + ": " + clean(deployError instanceof Error ? deployError.message : "Falha desconhecida.", 500);
+      health.functions_install = { ...install };
+      await persistSchemaInstall(record.id, health);
+      return { progress: { deployed: deployed.length, total: functions.length, done: false, status: "failed", last_error: install.last_error } };
+    }
+  }
+
+  install.status = "completed";
+  health.functions_install = { ...install };
+  health.functions_status = "installed";
+  health.provisioning_status = "functions_ready";
+  await persistSchemaInstall(record.id, health);
+  return { progress: { deployed: deployed.length, total: functions.length, done: true, status: "completed" } };
+}
+
 async function getStatus(userId: string) {
   const config = await getConfig();
   const [connections, projects] = await Promise.all([
@@ -893,6 +1001,9 @@ Deno.serve(async (req: Request) => {
     }
     if (action === "install_schema") {
       return json(req, 200, await installSchema(connection, user.id, clean(body.project_id, 80)));
+    }
+    if (action === "install_functions") {
+      return json(req, 200, await installFunctions(connection, user.id, clean(body.project_id, 80)));
     }
 
     return json(req, 400, { error: "Acção desconhecida." });
