@@ -274,7 +274,8 @@ test('todos os escritores do roster usam compare-and-swap e nenhum rollback grav
 test('a versão monotónica evita colisões no mesmo milissegundo e rejeita escritores concorrentes obsoletos', async () => {
   const vm = require('node:vm');
   const extract = name => {
-    const at = edge.indexOf('function ' + name + '(');
+    const asyncAt = edge.indexOf('async function ' + name + '(');
+    const at = asyncAt >= 0 ? asyncAt : edge.indexOf('function ' + name + '(');
     assert.ok(at >= 0, name + ' não encontrada.');
     const end = edge.indexOf('\\n}', at);
     assert.ok(end > at, 'Fim de ' + name + ' não encontrado.');
