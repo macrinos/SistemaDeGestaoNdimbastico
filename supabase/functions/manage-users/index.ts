@@ -132,6 +132,22 @@ async function restoreAccountSnapshots(db:any,snapshots:any[],id:string){
  }
  return failures;
 }
+async function rollbackGeneratedAccountChanges(db:any,changes:any[],authAdmin:any){
+ const failures:string[]=[];
+ for(const change of [...changes].reverse()){
+  try{
+   const restored=await restoreAccountSnapshots(db,change.snapshots,change.id);
+   failures.push(...restored.map((failure:string)=>change.id+": "+failure));
+  }catch(error){failures.push(change.id+": reposição: "+(error instanceof Error?error.message:String(error)));}
+  if(change.createdAuth){
+   try{
+    const {error}=await authAdmin.deleteUser(change.id);
+    if(error)failures.push("Auth "+change.id+": "+error.message);
+   }catch(error){failures.push("Auth "+change.id+": "+(error instanceof Error?error.message:String(error)));}
+  }
+ }
+ return failures;
+}
 function authUserIsBanned(user:any){
  const until=Date.parse(String(user?.banned_until||""));
  return Number.isFinite(until)&&until>Date.now();
@@ -554,6 +570,7 @@ Deno.serve(async(req:Request)=>{
    const authUsers=await listAllAuthUsers(db.auth.admin,1000);
    let reconciledTeachers=0,reconciledStaff=0,skipped=0;
    const failed:any[]=[];
+   const accountChanges:any[]=[];
    for(const authUser of authUsers){
     const meta=authUser.user_metadata||{};
     if(String(meta.sge_password_setup_required)!=="true")continue;
@@ -566,22 +583,36 @@ Deno.serve(async(req:Request)=>{
       if(matches.length!==1)throw new Error("Não existe correspondência única na lista de professores para o identificador "+String(meta.sge_teacher_id)+".");
       const teacher=matches[0],expected=str(teacher.email||teacherIdentity(str(teacher.nome,160)).email,254).toLowerCase();
       if(normalizedPersonName(teacher.nome)!==normalizedPersonName(name)||email!==expected)throw new Error("Nome ou e-mail não corresponde inequivocamente ao registo do professor.");
-      await upsertTeacherProfile(db,teacher,String(authUser.id),email,false);
-      teacher.authUserId=String(authUser.id);teacher.email=email;reconciledTeachers++;
+      const accountId=String(authUser.id),snapshots=await readAccountSnapshots(db,accountId);
+      await upsertTeacherProfile(db,teacher,accountId,email,false);
+      accountChanges.push({id:accountId,snapshots,createdAuth:false});
+      teacher.authUserId=accountId;teacher.email=email;reconciledTeachers++;
      }else if(meta.sge_staff_group){
       const matches=staffRows.filter((t:any)=>String(t.grupo||"")===String(meta.sge_staff_group)&&String(t.categoria||"")===String(meta.sge_staff_category||"")&&normalizedPersonName(t.nome)===normalizedPersonName(name));
       if(matches.length!==1)throw new Error("Não existe correspondência única na lista da Direcção/pessoal administrativo.");
       const staff=matches[0],expected=str(staff.email||teacherIdentity(str(staff.nome,160)).email,254).toLowerCase();
       if(email!==expected)throw new Error("O e-mail Auth não corresponde ao registo do funcionário.");
       const role=staff.grupo==="Direcção do Colégio"?"director":"admin";
-      await upsertStaffProfile(db,staff,String(authUser.id),email,role,false);
-      staff.authUserId=String(authUser.id);staff.email=email;reconciledStaff++;
+      const accountId=String(authUser.id),snapshots=await readAccountSnapshots(db,accountId);
+      await upsertStaffProfile(db,staff,accountId,email,role,false);
+      accountChanges.push({id:accountId,snapshots,createdAuth:false});
+      staff.authUserId=accountId;staff.email=email;reconciledStaff++;
      }else{skipped++;}
     }catch(error){failed.push({name:name||email,email,reason:error instanceof Error?error.message:"Falha na reconciliação."});}
    }
    if(reconciledTeachers||reconciledStaff){
-    const rosterWrite=await saveTeacherRosterVersioned(db,roster,rosterRow.updated_at);
-     if(rosterWrite.conflict)throw new Error("Os perfis foram reconciliados, mas o roster foi alterado durante a operação. Os vínculos não foram gravados; actualize a lista e volte a sincronizar.");
+    let rosterWrite:any;
+    try{rosterWrite=await saveTeacherRosterVersioned(db,roster,rosterRow.updated_at);}
+    catch(error){
+     const rollbackFailures=await rollbackGeneratedAccountChanges(db,accountChanges,db.auth.admin);
+     if(rollbackFailures.length)return response(500,{error:"A gravação do roster falhou e a reposição dos perfis ficou incompleta.",rollbackFailures});
+     return response(500,{error:error instanceof Error?error.message:"Falha ao guardar o roster. Os perfis foram repostos."});
+    }
+    if(rosterWrite.conflict){
+     const rollbackFailures=await rollbackGeneratedAccountChanges(db,accountChanges,db.auth.admin);
+     if(rollbackFailures.length)return response(500,{error:"O roster mudou durante a operação e a reposição dos perfis ficou incompleta.",rollbackFailures});
+     return response(409,{error:"O roster foi alterado durante a reconciliação. Os perfis foram repostos; actualize a lista e volte a sincronizar."});
+    }
    }
    return response(failed.length?207:200,{reconciledTeachers,reconciledStaff,reconciled:reconciledTeachers+reconciledStaff,skipped,failed,firstAccessRequired:true,passwordsChanged:false});
   }
@@ -593,7 +624,7 @@ Deno.serve(async(req:Request)=>{
    if(teachers.length!==72||direction.length!==3||administrative.length!==9)return response(400,{error:"Mapa incompleto ou inconsistente. Esperados: 72 professores frente ao aluno, 3 membros da Direcção e 9 funcionários administrativos. Não foram criadas contas."});
    const allAuthUsers=await listAllAuthUsers(db.auth.admin,1000);
    const authByEmail=new Map(allAuthUsers.map((u:any)=>[String(u.email||"").toLowerCase(),u]));
-   const credentials:any[]=[],skipped:any[]=[],conflicts:any[]=[];
+   const credentials:any[]=[],skipped:any[]=[],conflicts:any[]=[],accountChanges:any[]=[];
    for(const t of teachers){
     const name=str(t.nome,160),teacherId=String(t.id);
     try{
@@ -603,11 +634,18 @@ Deno.serve(async(req:Request)=>{
       const {data:profile,error:pe}=await db.from("profiles").select("id,role,teacher_id,email,full_name").eq("id",authUser.id).maybeSingle();if(pe)throw pe;
       const profileMatches=!!profile&&profile.id===authUser.id&&profile.role==="teacher"&&String(profile.teacher_id||"")===teacherId&&normalizedPersonName(profile.full_name)===normalizedPersonName(name)&&String(profile.email||"").trim().toLowerCase()===email&&String(authUser.email||"").trim().toLowerCase()===email;
       if(!profileMatches){conflicts.push({name,email,reason:"A conta existente não tem perfil, nome, e-mail ou vínculo de professor inequivocamente correspondente. Não foi reutilizada nem alterada."});continue;}
-      authUserId=authUser.id;await upsertTeacherProfile(db,t,authUserId,email,true);t.authUserId=authUserId;t.email=email;skipped.push({name,email,role:"teacher",reason:"A conta já existia; a palavra-passe não foi alterada."});continue;
+      authUserId=authUser.id;
+      const snapshots=await readAccountSnapshots(db,authUserId);
+      await upsertTeacherProfile(db,t,authUserId,email,true);
+      accountChanges.push({id:authUserId,snapshots,createdAuth:false});
+      t.authUserId=authUserId;t.email=email;skipped.push({name,email,role:"teacher",reason:"A conta já existia; a palavra-passe não foi alterada."});continue;
      }
      const {data:created,error:ce}=await db.auth.admin.createUser({email,password:identity.password,email_confirm:true,user_metadata:{full_name:name,sge_teacher_id:teacherId,sge_password_setup_required:true}});
      if(ce||!created.user)throw ce||new Error("O Supabase Auth não devolveu o utilizador criado.");authUserId=created.user.id;
-     try{await upsertTeacherProfile(db,t,authUserId,email);}catch(e){const cleanup=await db.auth.admin.deleteUser(authUserId);if(cleanup.error)throw new Error("Falha ao criar o perfil e não foi possível reverter a conta Auth criada: "+cleanup.error.message);throw e;}
+     let snapshots:any[]=[];
+     try{snapshots=await readAccountSnapshots(db,authUserId);await upsertTeacherProfile(db,t,authUserId,email);}
+     catch(e){const cleanup=await db.auth.admin.deleteUser(authUserId);if(cleanup.error)throw new Error("Falha ao criar o perfil e não foi possível reverter a conta Auth criada: "+cleanup.error.message);throw e;}
+     accountChanges.push({id:authUserId,snapshots,createdAuth:true});
      t.authUserId=authUserId;t.email=email;t.accountCreatedAt=new Date().toISOString();credentials.push({name,email,password:identity.password,teacherId,role:"teacher",cargo:"Professor"});authByEmail.set(email,created.user);
     }catch(e){conflicts.push({name,error:e instanceof Error?e.message:"Falha ao criar conta"});}
    }
@@ -620,16 +658,33 @@ Deno.serve(async(req:Request)=>{
       const {data:profile,error:pe}=await db.from("profiles").select("id,role,teacher_id,full_name,email").eq("id",authUser.id).maybeSingle();if(pe)throw pe;
       const profileMatches=!!profile&&profile.id===authUser.id&&profile.role===role&&profile.teacher_id==null&&normalizedPersonName(profile.full_name)===normalizedPersonName(name)&&String(profile.email||"").trim().toLowerCase()===email&&String(authUser.email||"").trim().toLowerCase()===email;
       if(!profileMatches){conflicts.push({name,email,reason:"A conta existente não tem perfil, nome, e-mail ou vínculo de funcionário inequivocamente correspondente. Não foi reutilizada nem alterada."});continue;}
-      authUserId=authUser.id;await upsertStaffProfile(db,t,authUserId,email,role,true);t.authUserId=authUserId;t.email=email;skipped.push({name,email,role,cargo,reason:"A conta já existia; a palavra-passe não foi alterada."});continue;
+      authUserId=authUser.id;
+      const snapshots=await readAccountSnapshots(db,authUserId);
+      await upsertStaffProfile(db,t,authUserId,email,role,true);
+      accountChanges.push({id:authUserId,snapshots,createdAuth:false});
+      t.authUserId=authUserId;t.email=email;skipped.push({name,email,role,cargo,reason:"A conta já existia; a palavra-passe não foi alterada."});continue;
      }
      const {data:created,error:ce}=await db.auth.admin.createUser({email,password:identity.password,email_confirm:true,user_metadata:{full_name:name,sge_staff_group:t.grupo,sge_staff_category:t.categoria,sge_password_setup_required:true}});
      if(ce||!created.user)throw ce||new Error("O Supabase Auth não devolveu o utilizador criado.");authUserId=created.user.id;
-     try{await upsertStaffProfile(db,t,authUserId,email,role);}catch(e){const cleanup=await db.auth.admin.deleteUser(authUserId);if(cleanup.error)throw new Error("Falha ao criar o perfil e não foi possível reverter a conta Auth criada: "+cleanup.error.message);throw e;}
+     let snapshots:any[]=[];
+     try{snapshots=await readAccountSnapshots(db,authUserId);await upsertStaffProfile(db,t,authUserId,email,role);}
+     catch(e){const cleanup=await db.auth.admin.deleteUser(authUserId);if(cleanup.error)throw new Error("Falha ao criar o perfil e não foi possível reverter a conta Auth criada: "+cleanup.error.message);throw e;}
+     accountChanges.push({id:authUserId,snapshots,createdAuth:true});
      t.authUserId=authUserId;t.email=email;t.accountCreatedAt=new Date().toISOString();credentials.push({name,email,password:identity.password,teacherId:"",role,cargo,grupo:t.grupo});authByEmail.set(email,created.user);
     }catch(e){conflicts.push({name,error:e instanceof Error?e.message:"Falha ao criar conta de funcionário"});}
    }
-   const rosterWrite=await saveTeacherRosterVersioned(db,roster,row.updated_at);
-    if(rosterWrite.conflict)return response(207,{created:credentials.length,createdTeachers:credentials.filter((x:any)=>x.role==="teacher").length,createdStaff:credentials.filter((x:any)=>x.role!=="teacher").length,alreadyExisted:skipped.length,failed:conflicts.length,credentials,skipped,conflicts,rosterSaved:false,rosterSaveError:"O roster foi alterado durante a criação das contas.",message:"As contas criadas foram preservadas, mas os vínculos não foram gravados porque o roster mudou durante a operação. Actualize a lista e execute novamente a reconciliação."});
+   let rosterWrite:any;
+   try{rosterWrite=await saveTeacherRosterVersioned(db,roster,row.updated_at);}
+   catch(error){
+    const rollbackFailures=await rollbackGeneratedAccountChanges(db,accountChanges,db.auth.admin);
+    if(rollbackFailures.length)return response(500,{error:"A gravação do roster falhou e a reposição das contas/perfis ficou incompleta.",rollbackFailures});
+    return response(500,{error:error instanceof Error?error.message:"Falha ao guardar o roster. As alterações às contas/perfis foram repostas."});
+   }
+   if(rosterWrite.conflict){
+    const rollbackFailures=await rollbackGeneratedAccountChanges(db,accountChanges,db.auth.admin);
+    if(rollbackFailures.length)return response(500,{error:"O roster mudou durante a operação e a reposição das contas/perfis ficou incompleta.",rollbackFailures});
+    return response(409,{created:0,createdTeachers:0,createdStaff:0,alreadyExisted:0,failed:conflicts.length,credentials:[],skipped:[],conflicts,rosterSaved:false,rosterSaveError:"O roster foi alterado durante a criação das contas.",message:"As alterações aos perfis foram repostas e as contas Auth novas foram removidas. Actualize a lista e execute novamente."});
+   }
    return response(200,{created:credentials.length,createdTeachers:credentials.filter((x:any)=>x.role==="teacher").length,createdStaff:credentials.filter((x:any)=>x.role!=="teacher").length,alreadyExisted:skipped.length,failed:conflicts.length,credentials,skipped,conflicts,rosterSaved:true});
   }
   if(action==="list"){
