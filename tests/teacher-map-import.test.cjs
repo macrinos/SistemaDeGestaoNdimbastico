@@ -302,3 +302,34 @@ test('a reconciliação operacional bloqueia agente e nome que apontam para perf
     /Conflito de identidade/
   );
 });
+
+test('editar dados na Força de Trabalho actualiza o perfil e os campos equivalentes da Planificação Docente', () => {
+  const start = html.indexOf('function forcaSet(');
+  const end = html.indexOf('\\nfunction forcaNovo(', start);
+  assert.ok(start >= 0 && end > start, 'Função forcaSet não encontrada.');
+  const plan = {
+    professorId: 7, professorNome: 'Nome Antigo', nomeExcel: 'Nome Antigo',
+    habilitacoes: 'Antigas', especialidade: 'Antiga', instituicao: 'Antiga',
+    observacao: 'Antiga'
+  };
+  const profile = { id: 7, nome: 'Nome Antigo', planificacaoImportada: plan };
+  const sandbox = {
+    DB: { profs: [profile], planificacaoDocente: [plan] },
+    formacaoGarantir() {}, formacaoFTGarantir(row) { row.formacao = row.formacao || {}; row.formacao.medio = row.formacao.medio || {}; return row.formacao; },
+    save() {}
+  };
+  vm.runInNewContext(html.slice(start, end) + '\\nthis.setForca=forcaSet;', sandbox);
+  const row = { operacionalProfessorId: 7 };
+  sandbox.setForca(row, 'nome', 'Nome Actualizado');
+  sandbox.setForca(row, 'habilitacoes', 'Licenciatura');
+  sandbox.setForca(row, 'especialidade', 'Matemática');
+  sandbox.setForca(row, 'instituicao', 'Instituto Actualizado');
+  sandbox.setForca(row, 'observacoes', 'Dados revistos');
+  assert.equal(profile.nome, 'Nome Actualizado');
+  assert.equal(plan.professorNome, 'Nome Actualizado');
+  assert.equal(plan.nomeExcel, 'Nome Actualizado');
+  assert.equal(plan.habilitacoes, 'Licenciatura');
+  assert.equal(plan.especialidade, 'Matemática');
+  assert.equal(plan.instituicao, 'Instituto Actualizado');
+  assert.equal(plan.observacao, 'Dados revistos');
+});
