@@ -184,7 +184,7 @@
     callbackBox.appendChild(callbackValue);
     panel.appendChild(callbackBox);
 
-    const setupNote = el('p', 'text-muted', 'Na organização Supabase, publica uma OAuth App, activa Scoped access e configura exactamente os âmbitos: organizations:read, projects:read, projects:write, secrets:read, database:write, auth:write, edge_functions:write e storage:read. Inclui também a permissão fina organization_admin_read para consultar o plano real da organização. Não uses o âmbito global `all`; se Scoped access não estiver disponível, a Supabase poderá exigir activação pelo suporte. A publicação da OAuth App é uma etapa manual exigida pela Supabase.');
+    const setupNote = el('p', 'text-muted', 'Na organização Supabase, publica uma OAuth App e activa Scoped access. Âmbitos OAuth: organizations:read, projects:read, projects:write, secrets:read, database:write, auth:write, edge_functions:write e storage:read. Permissões finas necessárias: organizations_read, organization_admin_read, organization_projects_create, project_admin_read, project_admin_write, api_gateway_keys_read, api_gateway_keys_secret_read, database_migrations_write, edge_functions_write, auth_config_write e storage_read. Não uses o âmbito global `all`; Scoped access pode exigir activação pela Supabase Support. A publicação da OAuth App é uma etapa manual.');
     panel.appendChild(setupNote);
 
     const message = el('div', 'alert a-in');
