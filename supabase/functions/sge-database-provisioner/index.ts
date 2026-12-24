@@ -939,6 +939,212 @@ async function installFunctions(connection: Json, userId: string, projectId: str
   return { progress: { deployed: deployed.length, total: functions.length, done: true, status: "completed" } };
 }
 
+async function projectAuthRequest(projectRef: string, secretKey: string, path: string, method = "GET", body?: Json) {
+  const response = await fetch("https://" + projectRef + ".supabase.co/auth/v1" + path, {
+    method,
+    headers: {
+      "apikey": secretKey,
+      "Authorization": "Bearer " + secretKey,
+      "Accept": "application/json",
+      ...(body ? { "Content-Type": "application/json" } : {})
+    },
+    ...(body ? { body: JSON.stringify(body) } : {})
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const message = clean(payload.msg || payload.message || payload.error_description || "A API Auth rejeitou a operação.", 400);
+    fail("Auth do projecto (" + response.status + "): " + message, response.status >= 500 ? 502 : response.status);
+  }
+  return payload;
+}
+
+async function projectRestRequest(projectRef: string, apiKey: string, path: string, accessToken?: string, method = "GET", body?: Json) {
+  const response = await fetch("https://" + projectRef + ".supabase.co/rest/v1" + path, {
+    method,
+    headers: {
+      "apikey": apiKey,
+      "Authorization": "Bearer " + (accessToken || apiKey),
+      "Accept": "application/json",
+      ...(body ? { "Content-Type": "application/json" } : {})
+    },
+    ...(body ? { body: JSON.stringify(body) } : {})
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const message = clean(payload.message || payload.details || payload.hint || "A Data API rejeitou a verificação.", 400);
+    fail("Data API do projecto (" + response.status + "): " + message, response.status >= 500 ? 502 : response.status);
+  }
+  return payload;
+}
+
+async function installAuthAndVip(connection: Json, userId: string, projectId: string, password: string) {
+  requireScopes(connection, ["projects:read", "auth:write", "storage:read"]);
+  if (password.length < 12 || password.length > 128) fail("A palavra-passe VIP tem de ter entre 12 e 128 caracteres.");
+  const { data: record, error } = await admin.from("sge_managed_projects")
+    .select("*").eq("id", projectId).eq("owner_user_id", userId)
+    .eq("connection_id", connection.id).maybeSingle();
+  if (error) throw error;
+  if (!record) fail("Projecto gerido não encontrado.", 404);
+  if (record.status !== "active" || record.health?.schema_status !== "installed" || record.health?.functions_status !== "installed") {
+    fail("Conclui primeiro a instalação do esquema e das Edge Functions SGE.", 409);
+  }
+  if (!record.secret_key_secret_id || !record.publishable_key) {
+    fail("As chaves do projecto ainda não estão disponíveis. Actualiza o estado do projecto e confirma o âmbito secrets:read.", 409);
+  }
+
+  const secretKey = await readSecret(record.secret_key_secret_id);
+  const publishableKey = String(record.publishable_key);
+  const appConfig = await requireConfigured();
+  const returnOrigin = safeReturnOrigin(appConfig.return_url);
+
+  await managementRequest(connection, "/projects/" + encodeURIComponent(record.project_ref) + "/config/auth", {
+    method: "PATCH",
+    body: JSON.stringify({
+      site_url: returnOrigin,
+      uri_allow_list: returnOrigin + "/**",
+      disable_signup: true,
+      external_email_enabled: true,
+      refresh_token_rotation_enabled: true
+    })
+  });
+
+  let userList = await projectAuthRequest(record.project_ref, secretKey, "/admin/users?page=1&per_page=100");
+  let users = Array.isArray(userList.users) ? userList.users : [];
+  let vipUser = users.find((item: Json) => clean(item.email, 254).toLowerCase() === VIP_EMAIL);
+
+  if (!vipUser) {
+    try {
+      vipUser = await projectAuthRequest(record.project_ref, secretKey, "/admin/users", "POST", {
+        email: VIP_EMAIL,
+        password,
+        email_confirm: true,
+        user_metadata: { sge_account_type: "administrator_vip" }
+      });
+    } catch (createError) {
+      const status = Number((createError as any)?.status) || 0;
+      if (status !== 409 && status !== 422) throw createError;
+      userList = await projectAuthRequest(record.project_ref, secretKey, "/admin/users?page=1&per_page=100");
+      users = Array.isArray(userList.users) ? userList.users : [];
+      vipUser = users.find((item: Json) => clean(item.email, 254).toLowerCase() === VIP_EMAIL);
+      if (!vipUser) throw createError;
+    }
+  }
+
+  const vipId = clean(vipUser.id, 80);
+  if (!vipId) fail("A Auth API não devolveu o identificador do Administrador VIP.", 502);
+
+  const profileParams = new URLSearchParams({
+    select: "id,email,role,status",
+    id: "eq." + vipId
+  });
+  const profiles = await projectRestRequest(
+    record.project_ref,
+    secretKey,
+    "/profiles?" + profileParams.toString()
+  );
+  const profile = Array.isArray(profiles) ? profiles[0] : null;
+  if (!profile || profile.role !== "admin" || profile.status !== "active" ||
+      clean(profile.email, 254).toLowerCase() !== VIP_EMAIL) {
+    fail("A conta Auth existe, mas o trigger não criou um perfil Administrador VIP activo. Não vou elevar privilégios automaticamente.", 409);
+  }
+
+  const loginResponse = await fetch("https://" + record.project_ref + ".supabase.co/auth/v1/token?grant_type=password", {
+    method: "POST",
+    headers: { "apikey": publishableKey, "Content-Type": "application/json", "Accept": "application/json" },
+    body: JSON.stringify({ email: VIP_EMAIL, password })
+  });
+  const loginData = await loginResponse.json().catch(() => ({}));
+  if (!loginResponse.ok || !loginData.access_token) {
+    fail("Não foi possível validar a palavra-passe da conta VIP. Se a conta já existia, usa a palavra-passe actual; a palavra-passe existente não é alterada.", 401);
+  }
+
+  const generation = await projectRestRequest(
+    record.project_ref,
+    publishableKey,
+    "/rpc/sge_get_reset_generation",
+    loginData.access_token,
+    "POST",
+    {}
+  );
+  const cfgRows = await projectRestRequest(
+    record.project_ref,
+    publishableKey,
+    "/cfg?select=*&limit=1",
+    loginData.access_token
+  );
+  if (!Array.isArray(cfgRows)) fail("A leitura autenticada de cfg devolveu um formato inesperado.", 502);
+
+  const manageUsersResponse = await fetch("https://" + record.project_ref + ".supabase.co/functions/v1/manage-users", {
+    method: "POST",
+    headers: {
+      "apikey": publishableKey,
+      "Authorization": "Bearer " + loginData.access_token,
+      "Content-Type": "application/json",
+      "x-client-info": "sge-auth-validation/1 sge-generation=" + String(generation),
+      "x-sge-generation": String(generation)
+    },
+    body: JSON.stringify({ action: "list" })
+  });
+  const manageUsersPayload = await manageUsersResponse.json().catch(() => ({}));
+  if (!manageUsersResponse.ok) {
+    fail("A Edge Function manage-users não passou no teste autenticado VIP (HTTP " + manageUsersResponse.status + ").", 409);
+  }
+
+  const buckets = await managementRequest(connection, "/projects/" + encodeURIComponent(record.project_ref) + "/storage/buckets");
+  const bucketRows = Array.isArray(buckets) ? buckets : Array.isArray(buckets?.data) ? buckets.data : [];
+  const bucketNames = bucketRows.map((bucket: Json) => clean(bucket.name, 120));
+  const requiredBuckets = ["academic-year-archives", "school-assets"];
+  const missingBuckets = requiredBuckets.filter(name => !bucketNames.includes(name));
+  if (missingBuckets.length) fail("A Storage não contém os buckets esperados: " + missingBuckets.join(", ") + ".", 409);
+
+  const health: Json = record.health && typeof record.health === "object" ? { ...record.health } : {};
+  health.auth_status = "verified";
+  health.vip_profile_status = "verified";
+  health.vip_login_status = "verified";
+  health.vip_generation = generation;
+  health.cfg_read_status = "verified";
+  health.manage_users_vip_status = "verified";
+  health.storage_status = "verified";
+  health.storage_buckets = bucketNames;
+  health.realtime_status = Array.isArray(health.schema_install?.applied) &&
+    health.schema_install.applied.some((path: string) => path.endsWith("_enable_sge_realtime_publication.sql"))
+    ? "configured_by_migration"
+    : "not_verified";
+  if (health.realtime_status !== "configured_by_migration") {
+    fail("A migração da publicação Realtime não consta no manifesto aplicado.", 409);
+  }
+  health.provisioning_status = "ready";
+  health.provisioned_at = new Date().toISOString();
+  await persistSchemaInstall(record.id, health);
+
+  await admin.from("sge_database_audit_log").insert({
+    owner_user_id: userId,
+    action: "project_provisioning_verified",
+    resource_type: "project",
+    resource_id: record.project_ref,
+    metadata: {
+      vip_user_id: vipId,
+      generation,
+      cfg_read: true,
+      manage_users: manageUsersResponse.status,
+      storage_buckets: bucketNames,
+      realtime: health.realtime_status
+    }
+  });
+
+  return {
+    ready: true,
+    project: record.project_ref,
+    vip_email: VIP_EMAIL,
+    vip_profile: "admin/active",
+    generation,
+    cfg_read: "verified",
+    manage_users: "verified",
+    storage_buckets: bucketNames,
+    realtime: health.realtime_status
+  };
+}
+
 async function getStatus(userId: string) {
   const config = await getConfig();
   const [connections, projects] = await Promise.all([
@@ -1004,6 +1210,9 @@ Deno.serve(async (req: Request) => {
     }
     if (action === "install_functions") {
       return json(req, 200, await installFunctions(connection, user.id, clean(body.project_id, 80)));
+    }
+    if (action === "install_auth_vip") {
+      return json(req, 200, await installAuthAndVip(connection, user.id, clean(body.project_id, 80), String(body.vip_password || "")));
     }
 
     return json(req, 400, { error: "Acção desconhecida." });
