@@ -417,8 +417,7 @@ BEGIN
 
   RETURN v_result;
 END;
-$function$
-
+$function$;
 
 CREATE OR REPLACE FUNCTION public.sge_sync_minipauta_notes(p_notes jsonb)
  RETURNS jsonb
