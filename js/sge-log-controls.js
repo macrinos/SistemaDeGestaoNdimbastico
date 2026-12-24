@@ -45,7 +45,10 @@
     const rules = Array.isArray(data.rules) ? data.rules : [];
     const audit = Array.isArray(data.audit) ? data.audit : [];
     root.innerHTML = PROFILES.map(profile => {
-      const rows = OPERATIONS.map(op => {
+      const profileOperations = profile.key === 'teacher'
+        ? OPERATIONS.filter(op => !['teacher_roster_read','teacher_roster_write','teacher_sync'].includes(op.key))
+        : OPERATIONS;
+      const rows = profileOperations.map(op => {
         const rule = effectiveRule(rules, profile.key, op.key);
         const isBlocked = rule.enabled === false;
         return '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--br)">' +
