@@ -525,14 +525,27 @@ async function listOrganizations(connection: Json) {
   })).filter((org: Json) => org.slug);
 }
 
-async function listRegions(connection: Json, organizationSlug: string) {
-  requireScopes(connection, ["projects:read"]);
+async function getOrganizationDetails(connection: Json, organizationSlug: string) {
+  requireScopes(connection, ["organizations:read"]);
   if (!/^[a-z0-9_-]{3,100}$/i.test(organizationSlug)) fail("Organização inválida.");
-  const data = await managementRequest(connection, "/projects/available-regions?organization_slug=" + encodeURIComponent(organizationSlug));
+  return await managementRequest(connection, "/organizations/" + encodeURIComponent(organizationSlug));
+}
+
+async function listRegions(connection: Json, organizationSlug: string) {
+  requireScopes(connection, ["projects:read", "organizations:read"]);
+  if (!/^[a-z0-9_-]{3,100}$/i.test(organizationSlug)) fail("Organização inválida.");
+  const [data, organization] = await Promise.all([
+    managementRequest(connection, "/projects/available-regions?organization_slug=" + encodeURIComponent(organizationSlug)),
+    getOrganizationDetails(connection, organizationSlug)
+  ]);
   const all = data?.all || {};
   const specific = Array.isArray(all.specific) ? all.specific : [];
   const smart = Array.isArray(all.smartGroup) ? all.smartGroup : [];
   return {
+    organization: {
+      name: clean(organization.name || organizationSlug, 160),
+      plan: clean(organization.plan, 80)
+    },
     recommendations: data?.recommendations || {},
     specific: specific.map((item: any) => typeof item === "string" ? { code: item, name: item } : {
       code: clean(item.code || item.region || item.id, 80),
@@ -566,6 +579,14 @@ async function createProject(connection: Json, userId: string, body: Json) {
   const organizations = await listOrganizations(connection);
   const organization = organizations.find((org: Json) => org.slug === organizationSlug);
   if (!organization) fail("A organização seleccionada não está acessível nesta autorização.", 403);
+  const organizationDetails = await getOrganizationDetails(connection, organizationSlug);
+  const organizationPlan = clean(organizationDetails.plan, 80).toLowerCase();
+  if (!["free", "pro", "team", "enterprise", "platform"].includes(organizationPlan)) {
+    fail("Não foi possível confirmar o plano da organização seleccionada.");
+  }
+  if (organizationPlan === "free" && size) {
+    fail("No plano Free, deixa a Supabase escolher a computação predefinida; não envies desired_instance_size.");
+  }
 
   const regions = await listRegions(connection, organizationSlug);
   if (!regions.specific.some((item: Json) => item.code === region)) fail("A região seleccionada não está disponível para esta organização.");
@@ -597,8 +618,8 @@ async function createProject(connection: Json, userId: string, body: Json) {
     connection_id: connection.id,
     project_ref: projectRef,
     organization_slug: organizationSlug,
-    organization_name: organization.name,
-    organization_plan: organization.plan,
+    organization_name: organizationDetails.name || organization.name,
+    organization_plan: organizationPlan,
     project_name: name,
     region,
     compute_instance_size: size || null,
