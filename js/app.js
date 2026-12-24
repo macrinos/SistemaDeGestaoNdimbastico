@@ -1209,7 +1209,7 @@ async function loadDefProfDiscs(forceServer=true) {
   let profs=_sgeActiveTeacherRoster(roster).map(p=>{
     const assignments=_sgeTeacherAssignments(p),disciplines=[...new Set(assignments.map(x=>x.disciplina).filter(Boolean))];
     const classes=[...new Set(assignments.map(x=>x.classe))],turmas=[...new Set(assignments.map(x=>x.turma))];
-    const match=accountUsers.find(u=>_sgeNormTeacherName(u.nome)===_sgeNormTeacherName(p.nome))||accountUsers.find(u=>String(u.ag||u.agente||u.numeroAgente||u.nAgente||'').trim()&&String(u.ag||u.agente||u.numeroAgente||u.nAgente).trim()===String(p.ag||'').trim());
+    const match=accountUsers.find(u=>String(u.id)===String(p.authUserId||''))||accountUsers.find(u=>_sgeNormTeacherName(u.nome)===_sgeNormTeacherName(p.nome))||accountUsers.find(u=>String(u.ag||u.agente||u.numeroAgente||u.nAgente||'').trim()&&String(u.ag||u.agente||u.numeroAgente||u.nAgente).trim()===String(p.ag||'').trim());
     return {...p,_assignments:assignments,_uid:match&&match.id,_account:match,disciplinas:disciplines.length?disciplines:(p.ds||[]),classes:classes.length?classes:(match?.classes||[]),turmas:turmas.length?turmas:(match?.turmas||[])};
   }).filter(p=>_sgeTeacherHasClassOrSchedule(p,p._assignments));
   const cmp=(x,y)=>String(x||'').localeCompare(String(y||''),'pt',{numeric:true,sensitivity:'base'});
@@ -4181,13 +4181,13 @@ async function loadCart(){
 }
 
 // ========== USERS MANAGEMENT ==========
-async function loadUsers() {
+async function loadUsers(options={}) {
   if (!currentUser || currentUser.role !== 'admin') return;
 
   // O listener _iniciarListenerUsersPendentes já mantém o IndexedDB sincronizado.
   // Ao abrir a aba manualmente, fazer apenas uma leitura pontual da BD
   // se os dados locais puderem estar desactualizados (ex: primeiro carregamento da aba).
-  if (SB && isOnline) {
+  if (options.refreshFromServer !== false && SB && isOnline) {
     try {
       const { db, collection, query, where, getDocs } = SB;
       // Buscar apenas pendentes e aprovados em duas queries separadas — evitar getDocs completo
@@ -4222,32 +4222,31 @@ async function loadUsers() {
   const _uSearch = (document.getElementById('users-search')?.value||'').toLowerCase();
   let pending = users.filter(u => u.status === 'pending');
   let approved = users.filter(u => u.status === 'approved' && u.id !== currentUser.id);
-  if (_uSearch) {
-    const _uf = u => (u.nome||'').toLowerCase().includes(_uSearch)||(u.email||'').toLowerCase().includes(_uSearch);
-    pending = pending.filter(_uf);
-    approved = approved.filter(_uf);
-  }
+  const _uf = u => (u.nome||'').toLowerCase().includes(_uSearch)||(u.email||'').toLowerCase().includes(_uSearch);
+  if (_uSearch) pending = pending.filter(_uf);
   let _rosterForUsers=null;
   try{_rosterForUsers=await _sgeGetTeacherRoster(false);}catch(e){console.warn('[SGE] Pesquisa de professores indisponível:',e.message);}
+  const _rosterTeachersForUsers=_rosterForUsers?_sgeActiveTeacherRoster(_rosterForUsers):[];
+  const _resolveRosterTeacherForUser=u=>{
+    const linked=_rosterTeachersForUsers.filter(p=>String(p.authUserId||'')===String(u.id));
+    if(linked.length)return linked.length===1?linked[0]:null;
+    const matches=_rosterTeachersForUsers.filter(p=>_sgeNormTeacherName(p.nome)===_sgeNormTeacherName(u.nome));
+    return matches.length===1&&(!matches[0].authUserId||String(matches[0].authUserId)===String(u.id))?matches[0]:null;
+  };
   if(_rosterForUsers){
     const removedIds=new Set((Array.isArray(_rosterForUsers.removedTeacherAccountIds)?_rosterForUsers.removedTeacherAccountIds:[]).map(String));
     pending=pending.filter(u=>u.role!=='teacher'||!removedIds.has(String(u.id)));
-    const rosterTeachers=_sgeActiveTeacherRoster(_rosterForUsers);
-    approved=approved.filter(u=>{
-      if(u.role!=='teacher')return true;
-      if(removedIds.has(String(u.id)))return false;
-      const matches=rosterTeachers.filter(p=>_sgeNormTeacherName(p.nome)===_sgeNormTeacherName(u.nome));
-      return matches.length===1&&(!matches[0].authUserId||String(matches[0].authUserId)===String(u.id));
-    });
+    approved=approved.filter(u=>u.role!=='teacher'||(!removedIds.has(String(u.id))&&!!_resolveRosterTeacherForUser(u)));
   }else{
     pending=pending.filter(u=>u.role!=='teacher');
     approved=approved.filter(u=>u.role!=='teacher');
   }
   approved=approved.map(u=>{
-    const p=(u.role==='teacher'&&_rosterForUsers?.profs||[]).find(x=>_sgeNormTeacherName(x.nome)===_sgeNormTeacherName(u.nome));
+    const p=u.role==='teacher'?_resolveRosterTeacherForUser(u):null;
     const assignments=p?_sgeTeacherAssignments(p):[];
-    return {...u,_teacherRoster:p||null,_assignments:assignments,sexo:u.sexo||(p&&p.sexo)||''};
+    return {...u,nome:p?.nome||u.nome,_teacherRoster:p||null,_assignments:assignments,sexo:u.sexo||(p&&p.sexo)||''};
   });
+  if (_uSearch) approved = approved.filter(_uf);
   const _usSort=document.getElementById('users-sort'),_usClass=document.getElementById('users-filter-class'),_usTurma=document.getElementById('users-filter-turma'),_usGender=document.getElementById('users-filter-gender');
   const _sortVal=_usSort?.value||'alpha',_classVal=_usClass?.value||'',_turmaVal=_usTurma?.value||'',_genderVal=_usGender?.value||'';
   const _cmpUser=(a,b)=>String(a||'').localeCompare(String(b||''),'pt',{numeric:true,sensitivity:'base'});
@@ -5499,8 +5498,11 @@ function _sgeHandleLocalTeacherRosterChange(){
  if(document.getElementById('d-dt-list')&&typeof renderDT==='function'){
   Promise.resolve(renderDT()).catch(error=>console.warn('[SGE] Não foi possível actualizar o mapa de Directores de Turma:',error));
  }
- if(document.getElementById('controlo-juris')&&typeof loadJurisConselho==='function'){
+ if(document.getElementById('controlo-juris-lista')&&typeof loadJurisConselho==='function'){
   Promise.resolve(loadJurisConselho()).catch(error=>console.warn('[SGE] Não foi possível actualizar a lista de júris:',error));
+ }
+ if(currentUser&&currentUser.role==='admin'&&isVip&&document.getElementById('users-approved')&&typeof loadUsers==='function'){
+  Promise.resolve(loadUsers({refreshFromServer:false})).catch(error=>console.warn('[SGE] Não foi possível actualizar a lista de contas:',error));
  }
  if(currentUser&&currentUser.role==='admin'&&document.getElementById('tab-dashboard')?.classList.contains('active')&&typeof _sgeLoadTeacherDashboardStats==='function'){
   Promise.resolve(_sgeLoadTeacherDashboardStats()).catch(error=>console.warn('[SGE] Não foi possível actualizar as estatísticas de professores:',error));
@@ -15287,11 +15289,14 @@ async function loadJurisConselho() {
   const removedIds=new Set((Array.isArray(roster&&roster.removedTeacherAccountIds)?roster.removedTeacherAccountIds:[]).map(String));
   const rosterTeachers=_sgeActiveTeacherRoster(roster);
   const profs = allUsers.filter(u=>{
-    if(u.status!=='approved'||u.role!=='teacher')return false;
-    if(!roster)return false;
-    if(removedIds.has(String(u.id)))return false;
-    const matches=rosterTeachers.filter(p=>_sgeNormTeacherName(p.nome)===_sgeNormTeacherName(u.nome));
+    if(u.status!=='approved'||u.role!=='teacher'||!roster||removedIds.has(String(u.id)))return false;
+    const linked=rosterTeachers.filter(p=>String(p.authUserId||'')===String(u.id));
+    const matches=linked.length?linked:rosterTeachers.filter(p=>_sgeNormTeacherName(p.nome)===_sgeNormTeacherName(u.nome));
     return matches.length===1&&(!matches[0].authUserId||String(matches[0].authUserId)===String(u.id));
+  }).map(u=>{
+    const linked=rosterTeachers.filter(p=>String(p.authUserId||'')===String(u.id));
+    const matches=linked.length?linked:rosterTeachers.filter(p=>_sgeNormTeacherName(p.nome)===_sgeNormTeacherName(u.nome));
+    return {...u,nome:matches.length===1?matches[0].nome:u.nome};
   });
 
   if (!profs.length) {
