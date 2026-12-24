@@ -7,7 +7,7 @@
  * ══════════════════════════════════════════════════════════════════
  */
 
-const SW_VERSION = 'sge-v6.42-minipautas-global-lock-20261223-pt-fix-20261224';
+const SW_VERSION = 'sge-v6.42-minipautas-global-lock-20261223-pt-fix-20261224-graduation-cap-icon-20261224';
 const CACHE_STATIC = SW_VERSION + '-static';
 const CACHE_PAGES = SW_VERSION + '-pages';
 const CACHE_API = SW_VERSION + '-api';
@@ -21,14 +21,8 @@ const PRECACHE_ASSETS = [
   '/index.html',
   '/manifest.json',
   '/favicon.svg',
-  '/icons/icon-72.png',
-  '/icons/icon-96.png',
-  '/icons/icon-128.png',
-  '/icons/icon-144.png',
-  '/icons/icon-152.png',
-  '/icons/icon-192.png',
-  '/icons/icon-384.png',
-  '/icons/icon-512.png'
+  '/icons/icon-192x192.svg',
+  '/icons/icon-512x512.svg'
 ];
 
 // Domínios que NUNCA devem ser interceptados (sempre rede)
@@ -244,8 +238,8 @@ self.addEventListener('push', function(event) {
   const title = data.title || 'SGE Escolar';
   const options = {
     body: data.body || 'Nova notificação do sistema escolar.',
-    icon: data.icon || '/icons/icon-192.png',
-    badge: data.badge || '/icons/icon-96.png',
+    icon: data.icon || '/icons/icon-512x512.svg',
+    badge: data.badge || '/icons/icon-512x512.svg',
     tag: data.tag || 'sge-notification',
     renotify: true,
     requireInteraction: data.requireInteraction || false,
