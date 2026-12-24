@@ -2250,6 +2250,16 @@ function _fbDoWrite(col, id, data) {
       _marcarQuotaExcedida('_fbWriteLocal:' + col);
     } else if (!(err.message || '').includes('offline') && !(err.message || '').includes('unavailable') && !(err.message || '').includes('fetch')) {
       console.warn('[fbWrite] Erro server ' + col + '/' + id + ':', err.message || err);
+    } else if (String(err && err.code || '') === '42501' &&
+               /Administrador VIP/i.test(String(err && err.message || ''))) {
+      // Uma alteração do controlo VIP entre o preflight e o write não pode
+      // perder o registo pendente: repor a marca na IndexedDB e re-enfileirar.
+      _syncQueue.set(col + '/' + id, { col, id, data });
+      dbGet(col, id).then(local => {
+        if (!local || typeof local !== 'object') return;
+        local._syncPending = true;
+        return dbPutSafe(col, local);
+      }).catch(() => {});
     } else if ((err.message || '').includes('fetch') || (err.message || '').includes('ERR_INSUFFICIENT')) {
       // Re-enfileirar para tentar mais tarde
       _syncQueue.set(col + '/' + id, { col, id, data });
