@@ -857,6 +857,8 @@ async function gerarProcOpt() {
 
 // ── Carregar lista de professores na aba Definições ──
 window.addEventListener('focus',()=>{
+  _sgeTeacherRosterCache=null;_sgeTeacherRosterCacheAt=0;
+  _sgeApplyLocalTeacherRosterDirectors();
   if(currentUser&&currentUser.role==='admin'&&document.querySelector('#tab-professores.active')){
     _sgeTeacherRosterCache=null;_sgeTeacherRosterCacheAt=0;
     loadDefProfDiscs();
@@ -5488,6 +5490,12 @@ function _sgeApplyLocalTeacherRosterDirectors(){
   return _sgeApplyTeacherRosterDirectors(roster);
  }catch(_){return false;}
 }
+window.addEventListener('storage',event=>{
+ if(!event||event.key!=='rh_prof_v2_rqmkhnzuovpcgrsbbcdm')return;
+ _sgeTeacherRosterCache=null;_sgeTeacherRosterCacheAt=0;
+ _sgeTeacherDashboardStatsDirty=true;
+ _sgeApplyLocalTeacherRosterDirectors();
+});
 function _carregarTab(n) {
   const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
   if (isAdmin && !isVip && ['definicoes','users','controlo','historico'].includes(n)) return;
