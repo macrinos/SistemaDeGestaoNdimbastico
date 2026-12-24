@@ -744,8 +744,16 @@ async function installSchema(connection: Json, userId: string, projectId: string
     fail("A última chamada à Management API teve resultado incerto. Não vou repetir esta migração automaticamente; verifica o histórico de migrações do projecto antes de retomar.", 409);
   }
   const startedAt = Date.parse(String(previous.batch_started_at || ""));
-  if (previous.status === "running" && Number.isFinite(startedAt) && Date.now() - startedAt < 4 * 60 * 1000) {
-    fail("Já existe um lote de instalação em execução. Aguarda alguns minutos antes de repetir.", 409);
+  if (previous.status === "running" && Number.isFinite(startedAt)) {
+    if (Date.now() - startedAt < 4 * 60 * 1000) {
+      fail("Já existe um lote de instalação em execução. Aguarda alguns minutos antes de repetir.", 409);
+    }
+    previous.status = "ambiguous";
+    previous.last_error = "A execução anterior terminou sem confirmar o último lote. Verifica o histórico de migrações no Dashboard antes de retomar.";
+    previous.batch_started_at = null;
+    health.schema_install = { ...previous };
+    await persistSchemaInstall(record.id, health);
+    fail(previous.last_error, 409);
   }
 
   const install: Json = {
