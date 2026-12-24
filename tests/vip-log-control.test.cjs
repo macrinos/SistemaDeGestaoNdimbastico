@@ -45,7 +45,7 @@ test('as notas e a sincronização incremental têm enforcement no PostgreSQL', 
   assert.match(sql, /CREATE TRIGGER sge_notes_log_control_guard/);
   assert.match(sql, /sge_assert_log_operation\(v_operation\)/);
   assert.match(sql, /sge\.log_operation_checked/);
-  assert.match(sql, /p_operation NOT IN[\\s\\S]*manual_notes_sync[\\s\\S]*minipauta_sync/);
+  assert.match(sql, /p_operation NOT IN[\s\S]*manual_notes_sync[\s\S]*minipauta_sync/);
   assert.match(sql, /set_config\('sge\.log_operation', 'manual_notes_sync'/);
   assert.match(sql, /set_config\('sge\.log_operation', 'minipauta_sync'/);
   assert.match(sql, /CREATE POLICY sge_sync_changes_log_control[\s\S]*AS RESTRICTIVE[\s\S]*sge_log_operation_allowed\('sync_incremental'\)/);
