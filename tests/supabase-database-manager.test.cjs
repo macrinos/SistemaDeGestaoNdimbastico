@@ -42,7 +42,6 @@ function createHarness() {
     }
   };
   const setup = `
-    const _MCN_DEFAULT_CFG = { projectId: 'rqmkhnzuovpcgrsbbcdm', supabaseUrl: 'https://rqmkhnzuovpcgrsbbcdm.supabase.co', supabaseAnonKey: 'sb_publishable_mcn_test' };
     const _CFG_KEY = 'sge_supabase_config';
     const _SCHOOL_KEY = 'sge_school_id';
     const _CFG_PREFIX = 'sge_cfg_school_';
