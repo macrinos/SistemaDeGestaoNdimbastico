@@ -11,6 +11,10 @@ const managerSource = fs.readFileSync(
   path.join(__dirname, '..', 'js', 'sge-database-manager.js'),
   'utf8'
 );
+const seedMigrationSource = fs.readFileSync(
+  path.join(__dirname, '..', 'supabase', 'migrations', '20261224214028_sge_seed_reset_generation_state.sql'),
+  'utf8'
+);
 
 test('provisioner validates the authenticated VIP profile for every management action', () => {
   assert.match(functionSource, /caller\.auth\.getUser\(token\)/);
@@ -150,7 +154,7 @@ test('project creation uses the current region_selection field and not deprecate
 
 test('the reset generation row is seeded by the final migration', () => {
   assert.match(functionSource, /20261224214028_sge_seed_reset_generation_state\.sql/);
-  assert.match(functionSource, /sge_system_reset_state \(id, generation\)/);
-  assert.match(functionSource, /set_config\('sge\.allow_reset', 'on', true\)/);
-  assert.match(functionSource, /values \(true, 0\)\s+on conflict \(id\) do nothing/i);
+  assert.match(seedMigrationSource, /sge_system_reset_state \(id, generation\)/);
+  assert.match(seedMigrationSource, /set_config\('sge\.allow_reset', 'on', true\)/);
+  assert.match(seedMigrationSource, /values \(true, 0\)\s+on conflict \(id\) do nothing/i);
 });
