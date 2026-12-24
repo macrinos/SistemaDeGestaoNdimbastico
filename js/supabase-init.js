@@ -360,6 +360,7 @@ window.SGEProjectRegistry = {
       }
 
       const sessionResult = await probe.auth.getSession();
+      if (sessionResult.error) throw new Error('Não foi possível ler a sessão deste projecto: ' + sessionResult.error.message);
       const session = sessionResult.data && sessionResult.data.session;
       let validationLevel = 'rpc';
       if (session) {
