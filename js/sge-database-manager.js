@@ -192,6 +192,11 @@
     });
     root.appendChild(form);
 
+    const transferRoot = el('div');
+    transferRoot.id = 'sge-db-transfer-root';
+    root.appendChild(transferRoot);
+    window.dispatchEvent(new CustomEvent('sge-db-manager-rendered'));
+
     const roadmap = el('div','alert a-wa');
     roadmap.textContent = 'Provisionamento automático de projectos (organização, região e computação) e transferência selectiva de dados ainda dependem da integração segura com a Supabase Management API. Não estão activos nesta etapa; não é feita qualquer cópia ou eliminação de dados.';
     root.appendChild(roadmap);
