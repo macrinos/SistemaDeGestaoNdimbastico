@@ -411,7 +411,8 @@
               organization_slug: selectedOrganization,
               name: name.value.trim(),
               region: selectedRegion,
-              desired_instance_size: selectedSize
+              desired_instance_size: selectedSize,
+              confirm_create: true
             });
             show('Projecto criado na Supabase: ' + result.project.project_ref + '. Aguarda a activação e usa "Verificar estado" para continuar. O esquema SGE ainda precisa de ser instalado.', 'success');
             await loadStatus();
