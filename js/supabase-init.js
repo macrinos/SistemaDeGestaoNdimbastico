@@ -669,6 +669,7 @@ function _muxGetOrCreate(col) {
     const snap = await getDocs(listener.ref);
     const rows = snap.docs.map(doc => _docToSbRow(doc.id, doc.data()));
     listener.rows = new Map(rows.map(row => [String(row.id), row]));
+    listener.needsRefresh = false;
     const changes = rows.map(row => ({
       type: 'added',
       doc: { id: String(row.id), data: () => _sbRowToDoc(row), exists: () => true }
@@ -677,6 +678,10 @@ function _muxGetOrCreate(col) {
   }
 
   async function _applyRealtimeEvent(listener, eventType, newRow, oldRow, notify = true) {
+    if (listener.needsRefresh) {
+      await _refreshRealtimeListener(listener, notify);
+      return;
+    }
     // Queries ordenadas ou limitadas precisam de conhecer os restantes registos
     // para preservar exactamente a ordenação e a janela visível.
     if (listener.ref.limitN || listener.ref.orderByField) {
@@ -692,7 +697,7 @@ function _muxGetOrCreate(col) {
 
     const previous = listener.rows.get(id) || null;
     if (eventType !== 'DELETE' && (!newRow || !newRow.data || typeof newRow.data !== 'object' || Array.isArray(newRow.data))) {
-      await _refreshRealtimeListener(listener);
+      await _refreshRealtimeListener(listener, notify);
       return;
     }
 
@@ -814,7 +819,8 @@ function onSnapshot(queryOrDocRef, callback, errorCallback) {
     errCb: errorCallback,
     rows: new Map(),
     ready: false,
-    pendingEvents: []
+    pendingEvents: [],
+    needsRefresh: false
   };
 
   // Registar antes da leitura inicial para não perder eventos recebidos durante o fetch.
@@ -854,7 +860,12 @@ function onSnapshot(queryOrDocRef, callback, errorCallback) {
           });
       });
 
-  initialFetch.catch(err => { if (errorCallback) errorCallback(err); });
+  initialFetch.catch(err => {
+    listener.pendingEvents.splice(0);
+    listener.ready = true;
+    listener.needsRefresh = !queryOrDocRef._isDocRef;
+    if (errorCallback) errorCallback(err);
+  });
 
   return () => {
     const current = _tableMux[col];
