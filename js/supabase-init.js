@@ -686,7 +686,7 @@ function _muxGetOrCreate(col) {
 
     const id = String((newRow && newRow.id) || (oldRow && oldRow.id) || '');
     if (!id) {
-      await _refreshRealtimeListener(listener);
+      await _refreshRealtimeListener(listener, notify);
       return;
     }
 
