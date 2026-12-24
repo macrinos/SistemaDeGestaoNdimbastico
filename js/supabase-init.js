@@ -161,15 +161,18 @@ function _normalizarProjectConfig(raw) {
   if (projectId !== hostParts[0]) throw new Error('O identificador do projecto não corresponde ao URL indicado.');
   if (/^sb_secret_/i.test(supabaseAnonKey)) throw new Error('Não uses uma chave secret/service_role no navegador. Usa a chave publishable ou anon.');
   if (supabaseAnonKey.split('.').length === 3) {
+    let claims;
     try {
       const payload = supabaseAnonKey.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
-      const claims = JSON.parse(atob(payload + '='.repeat((4 - payload.length % 4) % 4)));
-      if (String(claims.role || '').toLowerCase() === 'service_role') {
-        throw new Error('A chave service_role nunca pode ser guardada no navegador. Usa a chave publishable ou anon.');
-      }
-    } catch (error) {
-      if (error && /service_role/.test(error.message || '')) throw error;
+      claims = JSON.parse(atob(payload + '='.repeat((4 - payload.length % 4) % 4)));
+    } catch (_) {
+      throw new Error('A chave JWT não é válida. Usa a chave publishable ou anon do projecto.');
     }
+    const role = String(claims.role || '').toLowerCase();
+    if (role === 'service_role') {
+      throw new Error('A chave service_role nunca pode ser guardada no navegador. Usa a chave publishable ou anon.');
+    }
+    if (role !== 'anon') throw new Error('A chave JWT não é uma chave anon pública. Usa a chave publishable ou anon.');
   }
   return {
     projectId,
@@ -213,8 +216,12 @@ function _singleSchoolBoot() {
   // A configuração activa é escolhida por projecto. O registo guarda apenas
   // URL e chave pública; nunca guarda service_role, tokens de gestão ou passwords.
   const projects = _readProjectRegistry();
-  if (!projects.some(item => item.projectId === _MCN_PROJECT_ID)) {
+  const mcnProject = projects.find(item => item.projectId === _MCN_PROJECT_ID);
+  if (!mcnProject) {
     projects.unshift(_normalizarProjectConfig(_MCN_DEFAULT_CFG));
+  } else {
+    mcnProject.status = 'ready';
+    if (!mcnProject.checkedAt) mcnProject.checkedAt = Date.now();
   }
   const requestedId = String(localStorage.getItem(_ACTIVE_PROJECT_KEY) || localStorage.getItem(_SCHOOL_KEY) || _MCN_PROJECT_ID);
   const active = projects.find(item => item.projectId === requestedId && item.status === 'ready') || projects.find(item => item.projectId === _MCN_PROJECT_ID);
