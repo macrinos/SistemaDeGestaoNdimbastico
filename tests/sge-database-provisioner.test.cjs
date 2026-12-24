@@ -139,3 +139,11 @@ test('the compute choice is based on the authoritative organization plan', () =>
   assert.match(managerSource, /Automático \(Nano\/escala zero quando elegível\)/);
   assert.match(managerSource, /organization_admin_read/);
 });
+
+test('project creation uses the current region_selection field and not deprecated region', () => {
+  assert.match(functionSource, /region_selection: \{ code: region, type: "specific" \}/);
+  assert.doesNotMatch(functionSource, /const payload: Json = \{ name, organization_slug: organizationSlug, db_pass: dbPassword, region \}/);
+  assert.match(managerSource, /organization_projects_create/);
+  assert.match(managerSource, /api_gateway_keys_secret_read/);
+  assert.match(managerSource, /database_migrations_write/);
+});
