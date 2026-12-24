@@ -443,8 +443,8 @@ Deno.serve(async(req:Request)=>{
    // Os tombstones são exclusivamente geridos pelo servidor; nunca confiar nos enviados pelo browser.
    const removedAccountIds=new Set((Array.isArray(old?.data?.removedTeacherAccountIds)?old.data.removedTeacherAccountIds:[]).map((id:any)=>str(id,80)).filter(Boolean));
    const removedTeacherIds=new Set((Array.isArray(old?.data?.removedTeacherIds)?old.data.removedTeacherIds:[]).map((id:any)=>str(id,100)).filter(Boolean));
-   if(removedAccountIds.size)roster.removedTeacherAccountIds=[...removedAccountIds];
-   if(removedTeacherIds.size)roster.removedTeacherIds=[...removedTeacherIds];
+   roster.removedTeacherAccountIds=[...removedAccountIds];
+   roster.removedTeacherIds=[...removedTeacherIds];
    if(removedTeacherIds.size||removedAccountIds.size){
     roster.profs=roster.profs.filter((t:any)=>!removedTeacherIds.has(String(t.id))&&!removedAccountIds.has(String(t.authUserId||"")));
     if(Array.isArray(roster.forcaTrabalho))roster.forcaTrabalho=roster.forcaTrabalho.filter((r:any)=>!removedTeacherIds.has(String(r.operacionalProfessorId||"")));
