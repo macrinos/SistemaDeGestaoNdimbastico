@@ -217,7 +217,12 @@ BEGIN
     RAISE EXCEPTION 'A data de fim do bloqueio tem de estar no futuro.';
   END IF;
   IF p_operation = '*' THEN
-    FOREACH v_target IN ARRAY ARRAY['notes_write','manual_notes_sync','minipauta_sync','teacher_roster_read','teacher_roster_write','teacher_sync','sync_incremental'] LOOP
+    FOREACH v_target IN ARRAY
+      CASE WHEN p_profile = 'teacher'
+        THEN ARRAY['notes_write','manual_notes_sync','minipauta_sync','sync_incremental']::text[]
+        ELSE ARRAY['notes_write','manual_notes_sync','minipauta_sync','teacher_roster_read','teacher_roster_write','teacher_sync','sync_incremental']::text[]
+      END
+    LOOP
       PERFORM private.sge_set_log_control(p_profile,v_target,p_enabled,p_blocked_until,p_reason);
     END LOOP;
   END IF;
