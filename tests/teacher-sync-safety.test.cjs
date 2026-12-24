@@ -126,7 +126,7 @@ test('a lista de júris exclui contas de professores eliminadas e fora do roster
 });
 
 test('os horários órfãos usam a disciplina guardada quando as células não a repetem', () => {
-  assert.match(app, /String\(t&&t\.disc\|\|'\'\)\.split\(\/\[;,\]\//);
+  assert.ok(app.includes("String(t&&t.disc||'').split(/[;,]/)"));
   assert.match(edge, /ds:Array\.isArray\(nextTeacher\.ds\)\?nextTeacher\.ds\.filter\(Boolean\):\[\]/);
 });
 
