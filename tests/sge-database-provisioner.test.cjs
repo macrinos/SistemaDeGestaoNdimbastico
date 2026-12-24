@@ -131,3 +131,11 @@ test('OAuth callback uses an exact clean URI with no query parameters', () => {
   assert.doesNotMatch(functionSource, /FUNCTION_NAME \+ "\?action=callback"/);
   assert.match(managerSource, /functions\/v1\/sge-database-provisioner';/);
 });
+
+test('the compute choice is based on the authoritative organization plan', () => {
+  assert.match(functionSource, /getOrganizationDetails\(connection, organizationSlug\)/);
+  assert.match(functionSource, /organizationPlan === "free" && size/);
+  assert.match(managerSource, /selectedOrganizationDetails \|\| organizations\.find/);
+  assert.match(managerSource, /Automático \(Nano\/escala zero quando elegível\)/);
+  assert.match(managerSource, /organization_admin_read/);
+});
