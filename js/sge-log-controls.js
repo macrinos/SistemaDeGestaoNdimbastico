@@ -5,7 +5,8 @@
     { key: 'notes_write', label: 'Gravar / sincronizar notas', detail: 'Inclui notas e Mini-Pautas' },
     { key: 'teacher_roster_read', label: 'Consultar Força de Trabalho', detail: 'Leitura do roster central' },
     { key: 'teacher_roster_write', label: 'Guardar Força de Trabalho', detail: 'Guardar alterações no roster' },
-    { key: 'teacher_sync', label: 'Sincronizar professores', detail: 'Sincronização de contas e perfis' }
+    { key: 'teacher_sync', label: 'Sincronizar professores', detail: 'Sincronização de contas e perfis' },
+    { key: 'sync_incremental', label: 'Sincronização incremental', detail: 'Leitura do registo incremental de alterações' }
   ];
   const PROFILES = [
     { key: 'teacher', label: 'Professores' },
