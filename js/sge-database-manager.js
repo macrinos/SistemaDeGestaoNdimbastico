@@ -594,7 +594,7 @@
                 });
                 vipPassword.value = '';
                 vipPasswordConfirm.value = '';
-                show('Provisionamento concluído: perfil VIP activo, login, leitura de cfg, manage-users, Storage e Realtime verificados.', 'success');
+                show('Provisionamento concluído: perfil VIP activo, login, leitura de cfg, manage-users, RPC de transferência, Storage e Realtime verificados.', 'success');
                 await loadStatus();
               } catch (error) {
                 show(error.message || String(error), 'error');
