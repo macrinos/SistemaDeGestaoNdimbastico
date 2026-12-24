@@ -88,3 +88,34 @@ test('stale running migration batches become ambiguous instead of being replayed
   assert.match(functionSource, /previous\.last_error = "A execução anterior terminou sem confirmar/);
   assert.match(managerSource, /await loadStatus\(\);/);
 });
+
+test('new projects receive only the two SGE operational Edge Functions with JWT verification', () => {
+  assert.match(functionSource, /slug: "manage-users"/);
+  assert.match(functionSource, /slug: "reset-system"/);
+  assert.match(functionSource, /verify_jwt: true/);
+  assert.match(functionSource, /functions\/deploy\?slug=/);
+  assert.match(functionSource, /zipSync\(zipFiles/);
+});
+
+test('Auth setup creates or verifies the VIP without persisting the supplied password', () => {
+  assert.match(functionSource, /disable_signup: true/);
+  assert.match(functionSource, /email_confirm: true/);
+  assert.match(functionSource, /profile\.role !== "admin"/);
+  assert.match(functionSource, /profile\.status !== "active"/);
+  assert.match(functionSource, /grant_type=password/);
+  assert.match(functionSource, /rpc\/sge_get_reset_generation/);
+  assert.match(functionSource, /cfg\?select=\*&limit=1/);
+  assert.match(functionSource, /functions\/v1\/manage-users/);
+  assert.match(functionSource, /provisioning_status = "ready"/);
+  assert.doesNotMatch(functionSource, /storeSecret\(password/);
+  assert.match(managerSource, /vip_password: vipPassword\.value/);
+  assert.match(managerSource, /vipPassword\.value = ''/);
+});
+
+test('final provisioning verifies both required Storage buckets and the Realtime migration', () => {
+  assert.match(functionSource, /academic-year-archives/);
+  assert.match(functionSource, /school-assets/);
+  assert.match(functionSource, /_enable_sge_realtime_publication\.sql/);
+  assert.match(functionSource, /storage_status = "verified"/);
+  assert.match(functionSource, /realtime_status = "configured_by_migration"/);
+});
