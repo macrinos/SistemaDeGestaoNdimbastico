@@ -646,12 +646,16 @@ function _muxGetOrCreate(col) {
   };
   _tableMux[col] = entry;
 
-  function _makeRealtimeSnapshot(rows, changes) {
-    const orderedRows = [...rows].sort((a, b) => {
-      const left = String(a && a.id || '');
-      const right = String(b && b.id || '');
-      return left < right ? -1 : left > right ? 1 : 0;
-    });
+  function _makeRealtimeSnapshot(rows, changes, ref) {
+    // getDocs já devolve a ordem pedida pelo servidor. Só aplicar a ordem
+    // por ID quando a query não definiu orderBy.
+    const orderedRows = ref && ref.orderByField
+      ? [...rows]
+      : [...rows].sort((a, b) => {
+          const left = String(a && a.id || '');
+          const right = String(b && b.id || '');
+          return left < right ? -1 : left > right ? 1 : 0;
+        });
     const docs = orderedRows.map(row => {
       const data = _sbRowToDoc(row);
       return { id: data.id, data: () => data, exists: () => true };
@@ -673,13 +677,31 @@ function _muxGetOrCreate(col) {
   async function _refreshRealtimeListener(listener, notify = true) {
     const snap = await getDocs(listener.ref);
     const rows = snap.docs.map(doc => _docToSbRow(doc.id, doc.data()));
-    listener.rows = new Map(rows.map(row => [String(row.id), row]));
+    const previousRows = listener.rows;
+    const nextRows = new Map(rows.map(row => [String(row.id), row]));
+    const changes = [];
+
+    for (const row of rows) {
+      const id = String(row.id);
+      const previous = previousRows.get(id);
+      if (!previous) {
+        const data = _sbRowToDoc(row);
+        changes.push({ type: 'added', doc: { id: data.id, data: () => data, exists: () => true } });
+      } else if (JSON.stringify(previous) !== JSON.stringify(row)) {
+        const data = _sbRowToDoc(row);
+        changes.push({ type: 'modified', doc: { id: data.id, data: () => data, exists: () => true } });
+      }
+    }
+    for (const [id, previous] of previousRows) {
+      if (!nextRows.has(id)) {
+        const data = _sbRowToDoc(previous);
+        changes.push({ type: 'removed', doc: { id: data.id, data: () => data, exists: () => true } });
+      }
+    }
+
+    listener.rows = nextRows;
     listener.needsRefresh = false;
-    const changes = rows.map(row => ({
-      type: 'added',
-      doc: { id: String(row.id), data: () => _sbRowToDoc(row), exists: () => true }
-    }));
-    if (notify) listener.cb(_makeRealtimeSnapshot(rows, changes));
+    if (notify && changes.length) listener.cb(_makeRealtimeSnapshot(rows, changes, listener.ref));
   }
 
   async function _applyRealtimeEvent(listener, eventType, newRow, oldRow, notify = true) {
@@ -726,7 +748,7 @@ function _muxGetOrCreate(col) {
 
     if (change) {
       const rows = [...listener.rows.values()];
-      if (notify) listener.cb(_makeRealtimeSnapshot(rows, [change]));
+      if (notify) listener.cb(_makeRealtimeSnapshot(rows, [change], listener.ref));
     }
   }
 
@@ -869,7 +891,7 @@ function onSnapshot(queryOrDocRef, callback, errorCallback) {
               type: 'added',
               doc: { id: String(row.id), data: () => _sbRowToDoc(row), exists: () => true }
             }));
-            callback(_makeRealtimeSnapshot(currentRows, changes));
+            callback(_makeRealtimeSnapshot(currentRows, changes, queryOrDocRef));
           });
       });
 
