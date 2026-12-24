@@ -42,6 +42,7 @@ function createHarness() {
     }
   };
   const setup = `
+    const _MCN_DEFAULT_CFG = { projectId: 'rqmkhnzuovpcgrsbbcdm', supabaseUrl: 'https://rqmkhnzuovpcgrsbbcdm.supabase.co', supabaseAnonKey: 'sb_publishable_mcn_test' };
     const _CFG_KEY = 'sge_supabase_config';
     const _SCHOOL_KEY = 'sge_school_id';
     const _CFG_PREFIX = 'sge_cfg_school_';
@@ -144,4 +145,20 @@ test('regressa à MCN sem apagar os dados locais do projecto secundário', async
   assert.ok(localStorage.getItem('sge_database_projects_v1'));
   assert.equal(window.SGEProjectRegistry.remove(project.projectId), true);
   assert.equal(localStorage.getItem(cacheKey), '42');
+});
+
+test('mantém o Control Plane central na MCN mesmo quando a base activa muda', async () => {
+  const { window } = createHarness();
+  const project = window.SGEProjectRegistry.register({
+    label: 'Base secundária',
+    supabaseUrl: 'https://abcdefghijklmno.supabase.co',
+    supabaseAnonKey: 'sb_publishable_test'
+  });
+  await window.SGEProjectRegistry.validate(project.projectId);
+  window.SGEProjectRegistry.activate(project.projectId);
+
+  const controlPlane = window.SGEProjectRegistry.getControlPlaneConfig();
+  assert.equal(controlPlane.projectId, 'rqmkhnzuovpcgrsbbcdm');
+  assert.equal(controlPlane.supabaseUrl, 'https://rqmkhnzuovpcgrsbbcdm.supabase.co');
+  assert.equal(window._SGE_ACTIVE_CFG.projectId, project.projectId);
 });
