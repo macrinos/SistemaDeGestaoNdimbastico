@@ -158,3 +158,9 @@ test('the reset generation row is seeded by the final migration', () => {
   assert.match(seedMigrationSource, /set_config\('sge\.allow_reset', 'on', true\)/);
   assert.match(seedMigrationSource, /values \(true, 0\)\s+on conflict \(id\) do nothing/i);
 });
+
+test('final VIP verification probes the selective transfer RPC without writing data', () => {
+  assert.match(functionSource, /__sge_capability_probe__/);
+  assert.match(functionSource, /transferProbeResponse\.status !== 400/);
+  assert.match(functionSource, /health\.transfer_rpc_status = "verified"/);
+});
