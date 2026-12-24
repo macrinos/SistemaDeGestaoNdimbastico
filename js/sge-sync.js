@@ -1867,7 +1867,7 @@
     await checkWritePermission('audit_log_write', auditWriteTables);
 
     for (const table of tabelas) {
-      if (blockedTables.has(table) || (table !== 'notas' && table !== 'historico' && blockedTables.has(table))) continue;
+      if (blockedTables.has(table)) continue;
       const batchItems = [...grouped.get(table).values()];
       for (let offset = 0; offset < batchItems.length; offset += 200) {
         const prioridadeNotas = !!(options && options.priorityNotes && table === 'notas');
