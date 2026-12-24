@@ -867,18 +867,20 @@ window.addEventListener('focus',()=>{
   }
 });
 async function _sgeGetTeacherRoster(force) {
-  if (_sgeTeacherRosterCache && Date.now()-_sgeTeacherRosterCacheAt < 30000) return _sgeTeacherRosterCache;
+  if (!force && _sgeTeacherRosterCache && Date.now()-_sgeTeacherRosterCacheAt < 30000) return _sgeTeacherRosterCache;
   // Leitura local primeiro: o módulo Gestão de Professores e o sistema principal
   // partilham a origem e a chave de armazenamento. Não consultar a rede ao abrir UI.
   let localRoster=null;
-  try {
-    const local=JSON.parse(localStorage.getItem('rh_prof_v2_rqmkhnzuovpcgrsbbcdm')||'null');
-    if(local&&Array.isArray(local.profs)&&local.dtm&&typeof local.dtm==='object'&&!Array.isArray(local.dtm))localRoster=local;
-  } catch(_) {}
-  if(localRoster){
-    const rosterRaw=JSON.stringify(localRoster);
-    if(rosterRaw!==_sgeTeacherDashboardStatsSourceRaw)_sgeTeacherDashboardStatsDirty=true;
-    _sgeTeacherRosterCache=localRoster;_sgeTeacherRosterCacheAt=Date.now();return localRoster;
+  if(!force){
+    try {
+      const local=JSON.parse(localStorage.getItem('rh_prof_v2_rqmkhnzuovpcgrsbbcdm')||'null');
+      if(local&&Array.isArray(local.profs)&&local.dtm&&typeof local.dtm==='object'&&!Array.isArray(local.dtm))localRoster=local;
+    } catch(_) {}
+    if(localRoster){
+      const rosterRaw=JSON.stringify(localRoster);
+      if(rosterRaw!==_sgeTeacherDashboardStatsSourceRaw)_sgeTeacherDashboardStatsDirty=true;
+      _sgeTeacherRosterCache=localRoster;_sgeTeacherRosterCacheAt=Date.now();return localRoster;
+    }
   }
   if(!force)return null;
   const client = window._SB && window._SB._client;
@@ -1090,10 +1092,10 @@ function _sgeOpenTeacherDetail(p) {
     box.innerHTML=status.length?'<table class="tbl"><thead><tr><th>Classe / Turma</th><th>Disciplina</th><th>Estado</th><th>Trimestres com notas</th><th>Alunos com notas</th></tr></thead><tbody>'+status.map(x=>'<tr><td>'+escHTML(x.classeLabel+' · '+x.turma)+'</td><td>'+escHTML(x.disciplina)+'</td><td>'+(x.lancamentoIdentificado?'<span style="color:#16a34a;font-weight:700">✓ Lançamento identificado</span>':'<span style="color:#d97706">Sem lançamento</span>')+'</td><td>'+(x.trimestres.length?x.trimestres.map(q=>q+'º trimestre ('+x.contagemTrimestres[q]+'/'+x.total+')').join(' · '):'—')+'</td><td>'+x.comNotas+'/'+x.total+'</td></tr>').join('')+'</tbody></table>':'Não foi possível identificar as turmas deste professor.';
   }).catch(e=>{const box=mo.querySelector('#teacher-launch-status');if(box)box.textContent='Não foi possível verificar as mini-pautas: '+e.message;});
 }
-async function loadDefProfDiscs() {
+async function loadDefProfDiscs(forceServer=false) {
   const el=document.getElementById('def-profs-list');if(!el)return;
   const users=await dbAll('users');
-  let roster=null;try{roster=await _sgeGetTeacherRoster(false);}catch(e){console.warn('[SGE] Lista central de professores:',e.message);}
+  let roster=null;try{roster=await _sgeGetTeacherRoster(!!forceServer);}catch(e){console.warn('[SGE] Lista central de professores:',e.message);}
   if(!roster){
     el.innerHTML='<div class="empty">A lista central de professores não está disponível. Actualize a lista na Gestão de Professores.</div>';
     return;
@@ -13849,7 +13851,15 @@ function bindEvents(){
   // Logout
   // Botão actualizar professores nas definições (VIP)
   const btnRefreshProfs = document.getElementById('btn-refresh-profs-discs');
-  if (btnRefreshProfs) btnRefreshProfs.addEventListener('click', loadDefProfDiscs);
+  if (btnRefreshProfs) btnRefreshProfs.addEventListener('click', () => {
+    btnRefreshProfs.disabled = true;
+    const label = btnRefreshProfs.textContent;
+    btnRefreshProfs.textContent = '⏳ A actualizar…';
+    loadDefProfDiscs(true).catch(error => toast('Não foi possível actualizar a lista central: ' + error.message, 'error')).finally(() => {
+      btnRefreshProfs.disabled = false;
+      btnRefreshProfs.textContent = label;
+    });
+  });
   const btnExportLancamentosProfs = document.getElementById('btn-exportar-lancamentos-profs');
   if (btnExportLancamentosProfs) btnExportLancamentosProfs.addEventListener('click', exportarEstadoLancamentosProfessores);
   const btnSalvarDiscsClasse = document.getElementById('btn-salvar-discs-classe');
