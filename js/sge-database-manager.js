@@ -473,10 +473,10 @@
               !(project.health && project.health.schema_install && project.health.schema_install.status === 'ambiguous')) {
             const install = el('button', 'btn btn-p btn-sm mt', project.health && project.health.schema_install && project.health.schema_install.applied
               ? '▶ Continuar instalação do SGE'
-              : '⚙ Instalar esquema SGE (83 migrações)');
+              : '⚙ Instalar esquema SGE (84 migrações)');
             install.type = 'button';
             install.addEventListener('click', async () => {
-              if (!confirm('Instalar as 83 migrações oficiais do SGE neste projecto novo? A operação altera o esquema da base de dados e não deve ser interrompida.')) return;
+              if (!confirm('Instalar as 84 migrações oficiais do SGE neste projecto novo? A operação altera o esquema da base de dados e não deve ser interrompida.')) return;
               install.disabled = true;
               try {
                 let complete = false;
@@ -488,7 +488,7 @@
                     project_id: project.id
                   });
                   const progress = result.progress || {};
-                  show('Instalação do esquema SGE: ' + (progress.applied || 0) + '/' + (progress.total || 83) +
+                  show('Instalação do esquema SGE: ' + (progress.applied || 0) + '/' + (progress.total || 84) +
                     ' migrações. Estado: ' + (progress.status || 'a processar') + '.', 'info');
                   if (progress.status === 'ambiguous') {
                     show('A Supabase não confirmou o resultado da última migração. Não repitas automaticamente. Verifica o histórico de migrações deste projecto no Dashboard antes de retomar. Detalhe: ' +
@@ -504,7 +504,7 @@
                   if (!progress.applied && progress.applied !== 0) break;
                 }
                 if (complete) {
-                  show('As 83 migrações foram aplicadas. Falta configurar Auth, conta VIP, Edge Functions, Storage e Realtime antes de registar a base no SGE.', 'success');
+                  show('As 84 migrações foram aplicadas. Falta configurar Auth, conta VIP, Edge Functions, Storage e Realtime antes de registar a base no SGE.', 'success');
                 } else if (attempts >= 32) {
                   show('O lote terminou sem concluir todas as migrações. Volta a carregar em Continuar instalação.', 'info');
                 }
@@ -519,7 +519,7 @@
             card.appendChild(install);
             const progress = project.health && project.health.schema_install;
             if (progress && Array.isArray(progress.applied)) {
-              card.appendChild(el('p', 'text-muted mt', 'Progresso: ' + progress.applied.length + '/' + (progress.total || 83) + ' migrações.'));
+              card.appendChild(el('p', 'text-muted mt', 'Progresso: ' + progress.applied.length + '/' + (progress.total || 84) + ' migrações.'));
             }
           } else if (project.status === 'active' && project.health && project.health.schema_install &&
                      project.health.schema_install.status === 'ambiguous') {
