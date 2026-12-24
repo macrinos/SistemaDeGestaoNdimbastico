@@ -89,14 +89,11 @@
     const blockedUntil = !enabled && hours ? new Date(Date.now() + hours * 3600000).toISOString() : null;
     const reason = window.prompt('Motivo da alteração (opcional):', '') || '';
     try {
-      const targets = operation === '*' ? OPERATIONS.map(item => item.key) : [operation];
-      for (const target of targets) {
-        const { error } = await sb.rpc('sge_set_log_control', {
-          p_profile: profile, p_operation: target, p_enabled: enabled,
-          p_blocked_until: blockedUntil, p_reason: reason
-        });
-        if (error) throw error;
-      }
+      const { error } = await sb.rpc('sge_set_log_control', {
+        p_profile: profile, p_operation: operation, p_enabled: enabled,
+        p_blocked_until: blockedUntil, p_reason: reason
+      });
+      if (error) throw error;
       await load();
     } catch (error) {
       window.alert('Não foi possível guardar a regra: ' + (error.message || String(error)));
