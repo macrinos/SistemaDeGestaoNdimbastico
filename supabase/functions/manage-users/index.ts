@@ -36,6 +36,11 @@ function assertNonVipRosterIntegrity(previousRows:any[],incomingRows:any[]){
  const incomingById=new Map<string,any>(incomingRows.map((t:any):[string,any]=>[String(t.id),t]));
  const previousById=new Map<string,any>(previousRows.map((t:any):[string,any]=>[String(t.id),t]));
  for(const previousRow of previousRows){
+  const next=incomingById.get(String(previousRow.id));
+  if(next&&String(next.func||"")!==String(previousRow.func||""))
+   throw new Error("Apenas o Administrador VIP pode alterar a categoria/função operacional de um professor.");
+ }
+ for(const previousRow of previousRows){
   if(!previousRow.authUserId)continue;
   const next=incomingById.get(String(previousRow.id));
   if(!next||String(next.authUserId||"")!==String(previousRow.authUserId))throw new Error("Apenas o Administrador VIP pode alterar ou desligar vínculos entre professores e contas existentes.");
@@ -305,7 +310,7 @@ function validatedTeacherEmail(profileEmailValue:any,authEmailValue:any,rosterEm
  return profileEmail;
 }
 async function syncTeacherRoster(db:any,roster:any,allowRemovals=true){
- const liveTeachers=(Array.isArray(roster?.profs)?roster.profs:[]).filter((t:any)=>t&&(!t.func||t.func==="Professor"));
+ const liveTeachers=(Array.isArray(roster?.profs)?roster.profs:[]).filter((t:any)=>t&&(!t.func||String(t.func).trim().toLowerCase()==="professor"));
  const liveIds=new Set(liveTeachers.map((t:any)=>String(t.id)));
  // Registos arquivados deixam de ser operacionais, mas não autorizam apagar contas antigas.
  const preservedIds=new Set<string>((Array.isArray(roster?.profs)?roster.profs:[])
@@ -391,7 +396,7 @@ Deno.serve(async(req:Request)=>{
    const {data:old,error:oldError}=await db.from("teachers").select("data,updated_at").eq("id","main").maybeSingle();if(oldError)throw oldError;
    if(!old?.data||!Array.isArray(old.data.profs))throw new Error("A lista central de professores não está disponível.");
    if(!sameTimestamp(old.updated_at,expectedUpdatedAt))return response(409,{error:"A lista central foi alterada noutro dispositivo. Actualize a lista antes de eliminar o professor."});
-   const matches=old.data.profs.filter((t:any)=>t&&String(t.id)===teacherId&&(!t.func||t.func==="Professor"));
+   const matches=old.data.profs.filter((t:any)=>t&&String(t.id)===teacherId&&(!t.func||String(t.func).trim().toLowerCase()==="professor"));
    if(matches.length!==1)return response(404,{error:matches.length?"O identificador do professor não é único.":"Professor não encontrado na lista central."});
    const teacher=matches[0];
    let authUserId=str(teacher.authUserId,80);
@@ -549,7 +554,7 @@ Deno.serve(async(req:Request)=>{
   if(action==="reconcile_generated_accounts"){
    const {data:rosterRow,error:rosterError}=await db.from("teachers").select("data").eq("id","main").maybeSingle();if(rosterError)throw rosterError;
    const roster=rosterRow?.data;if(!roster||!Array.isArray(roster.profs))throw new Error("A lista da Força de Trabalho não está disponível.");
-   const teacherRows=roster.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor"));
+   const teacherRows=roster.profs.filter((t:any)=>t&&(!t.func||String(t.func).trim().toLowerCase()==="professor"));
    const staffRows=Array.isArray(roster.forcaTrabalho)?roster.forcaTrabalho:[];
    const profiles=await listAllRows(db,"profiles","id,role,status","created_at",500);
    const profileById=new Map<string,any>(profiles.map((p:any):[string,any]=>[String(p.id),p]));
@@ -603,7 +608,7 @@ Deno.serve(async(req:Request)=>{
   if(action==="generate_teacher_accounts"){
    const {data:row,error:re}=await db.from("teachers").select("data").eq("id","main").maybeSingle();if(re)throw re;
    if(!row?.data||!Array.isArray(row.data.profs))return response(400,{error:"A lista da Força de Trabalho ainda não foi sincronizada. Abra primeiro «Gerir Professores»."});
-   const roster=row.data,teachers=roster.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor"));
+   const roster=row.data,teachers=roster.profs.filter((t:any)=>t&&(!t.func||String(t.func).trim().toLowerCase()==="professor"));
    const force=Array.isArray(roster.forcaTrabalho)?roster.forcaTrabalho:[],direction=force.filter((t:any)=>t&&t.grupo==="Direcção do Colégio"),administrative=force.filter((t:any)=>t&&t.grupo==="Pessoal administrativo"),staff=[...direction,...administrative];
    if(teachers.length!==72||direction.length!==3||administrative.length!==9)return response(400,{error:"Mapa incompleto ou inconsistente. Esperados: 72 professores frente ao aluno, 3 membros da Direcção e 9 funcionários administrativos. Não foram criadas contas."});
    const allAuthUsers=await listAllAuthUsers(db.auth.admin,1000);
