@@ -65,6 +65,47 @@ function assertNonVipTeacherAssignmentsStable(previousRows:any[],incomingRows:an
    throw new Error("Apenas o Administrador VIP pode alterar as atribuições de turma e disciplina dos professores.");
  }
 }
+function assertNonVipTeacherRosterLinksStable(previousRoster:any,incomingRoster:any){
+ const groups=new Set(["Professores frente ao aluno","Professores sem horários"]);
+ const rows=(roster:any)=>Array.isArray(roster?.forcaTrabalho)?roster.forcaTrabalho.filter((r:any)=>r&&groups.has(String(r.grupo||""))):[];
+ const key=(r:any)=>{
+  const ftId=str(r.ftId,120),agent=str(r.agente,120),name=normalizedPersonName(str(r.nome,160));
+  return ftId?"ft:"+ftId:agent?"agent:"+agent:name?"name:"+name:"";
+ };
+ const makeMap=(items:any[])=>{
+  const map=new Map<string,any>();
+  for(const row of items){
+   const id=key(row);
+   if(!id||map.has(id))throw new Error("Não é possível validar a identidade única dos registos de professores da Força de Trabalho.");
+   map.set(id,row);
+  }
+  return map;
+ };
+ const before=makeMap(rows(previousRoster)),after=makeMap(rows(incomingRoster));
+ const beforeKeys=[...before.keys()].sort(),afterKeys=[...after.keys()].sort();
+ if(JSON.stringify(beforeKeys)!==JSON.stringify(afterKeys))
+  throw new Error("Apenas o Administrador VIP pode adicionar, arquivar, remover ou reclassificar professores na Força de Trabalho.");
+ for(const id of beforeKeys){
+  const a=before.get(id),b=after.get(id);
+  if(String(a.operacionalProfessorId||"")!==String(b.operacionalProfessorId||"")||
+     String(a.nome||"")!==String(b.nome||"")||
+     String(a.agente||"")!==String(b.agente||"")||
+     String(a.grupo||"")!==String(b.grupo||"")||
+     (a.ativo!==false)!==(b.ativo!==false))
+   throw new Error("Apenas o Administrador VIP pode alterar a identidade, o estado ou o vínculo operacional de um professor da Força de Trabalho.");
+ }
+ const mapEntries=(value:any)=>Object.entries(value&&typeof value==="object"&&!Array.isArray(value)?value:{}).map(([k,v])=>[String(k),String(v??"")]).sort((a,b)=>a[0].localeCompare(b[0]));
+ if(JSON.stringify(mapEntries(previousRoster?.dtm))!==JSON.stringify(mapEntries(incomingRoster?.dtm)))
+  throw new Error("Apenas o Administrador VIP pode alterar a atribuição de Directores de Turma.");
+ const planProjection=(roster:any)=>(Array.isArray(roster?.planificacaoDocente)?roster.planificacaoDocente:[]).map((r:any)=>({
+  professorId:String(r?.professorId||""),disciplina:String(r?.disciplina||""),classe:String(r?.classe||""),
+  turma:String(r?.turma||""),turno:String(r?.turno||""),disciplinaAdicional:String(r?.disciplinaAdicional||""),
+  lectiva:String(r?.lectiva??""),cargo:String(r?.cargo||"")
+ })).map((r:any)=>JSON.stringify(r)).sort();
+ if(String(previousRoster?.planificacaoDocenteAno||"")!==String(incomingRoster?.planificacaoDocenteAno||"")||
+    JSON.stringify(planProjection(previousRoster))!==JSON.stringify(planProjection(incomingRoster)))
+  throw new Error("Apenas o Administrador VIP pode alterar as atribuições da Planificação Docente.");
+}
 function assertRosterAccountEmailsStable(previousRows:any[],incomingRows:any[]){
  const previousById=new Map<string,any>(previousRows.map((t:any):[string,any]=>[String(t.id),t]));
  for(const next of incomingRows){
@@ -531,6 +572,7 @@ Deno.serve(async(req:Request)=>{
    if(!isVip){
     assertNonVipRosterIntegrity(previousRows,incomingRows);
     assertNonVipTeacherAssignmentsStable(previousRows,incomingRows);
+    assertNonVipTeacherRosterLinksStable(old?.data||{},roster);
    }
    const updatedAt=new Date().toISOString();
    const {error:saveError}=await db.from("teachers").upsert({id:"main",data:roster,updated_at:updatedAt},{onConflict:"id"});if(saveError)throw saveError;
