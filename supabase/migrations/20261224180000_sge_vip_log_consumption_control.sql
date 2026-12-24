@@ -137,6 +137,7 @@ AS $$
 DECLARE
   v_old public.sge_log_control_rules%ROWTYPE;
   v_reason text := left(btrim(coalesce(p_reason,'')), 500);
+  v_had_old boolean := false;
 BEGIN
   IF NOT private.sge_is_admin_vip() THEN
     RAISE EXCEPTION 'Apenas o Administrador VIP pode alterar o Controlo de Consumo de Logs.' USING ERRCODE = '42501';
@@ -153,6 +154,7 @@ BEGIN
     FROM public.sge_log_control_rules
    WHERE profile_key = p_profile AND operation_key = p_operation
    FOR UPDATE;
+  v_had_old := FOUND;
   INSERT INTO public.sge_log_control_rules(profile_key,operation_key,enabled,blocked_until,reason,updated_by,updated_at)
   VALUES (p_profile,p_operation,p_enabled,p_blocked_until,v_reason,(SELECT auth.uid()),now())
   ON CONFLICT (profile_key,operation_key) DO UPDATE
@@ -165,9 +167,9 @@ BEGIN
     profile_key,operation_key,old_enabled,new_enabled,old_blocked_until,new_blocked_until,reason,actor_id
   ) VALUES (
     p_profile,p_operation,
-    CASE WHEN FOUND THEN v_old.enabled ELSE NULL END,
+    CASE WHEN v_had_old THEN v_old.enabled ELSE NULL END,
     p_enabled,
-    CASE WHEN FOUND THEN v_old.blocked_until ELSE NULL END,
+    CASE WHEN v_had_old THEN v_old.blocked_until ELSE NULL END,
     p_blocked_until,v_reason,(SELECT auth.uid())
   );
   RETURN jsonb_build_object('saved',true);
