@@ -982,12 +982,12 @@ function _sgeTeacherHasClassOrSchedule(p, assignments) {
   const hasTurma=assigned.some(x=>String(x&&x.turma||'').trim())||
     (Array.isArray(p&&p.turmas)&&p.turmas.some(x=>String(x||'').trim()))||
     (typeof (p&&p.turmas)==='string'&&p.turmas.trim()!=='')||
-    !!(p&&p.man&&/(?:^|[(),\\s])([A-R])(?:$|[(),\\s])/i.test(String(p.man.turma||'')));
+    !!(p&&p.man&&/(?:^|[(),\s])([A-R])(?:$|[(),\s])/i.test(String(p.man.turma||'')));
   const hasSchedule=Array.isArray(p&&p.hor)&&p.hor.some(row=>Array.isArray(row)&&row.some(cell=>{
     if(typeof cell!=='string')return false;
-    return cell.split(/\\r?\\n/).some(line=>{
-      const value=line.trim().normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase();
-      return !!value&&!/^sem horario\\b/.test(value)&&!/^sem professor\\b/.test(value)&&!['-','—','–','null','undefined'].includes(value);
+    return cell.split(/\r?\n/).some(line=>{
+      const value=line.trim().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+      return !!value&&!/^sem horario\b/.test(value)&&!/^sem professor\b/.test(value)&&!['-','—','–','null','undefined'].includes(value);
     });
   }));
   return hasTurma||hasSchedule;
