@@ -177,7 +177,7 @@
     callbackBox.appendChild(callbackValue);
     panel.appendChild(callbackBox);
 
-    const setupNote = el('p', 'text-muted', 'Na organização Supabase, publica uma OAuth App e configura os âmbitos: organizations:read, projects:read, projects:write, secrets:read, database:write, auth:read, auth:write, edge_functions:write, storage:read, storage:write, realtime:write e rest:write. A publicação da OAuth App é uma etapa manual exigida pela Supabase.');
+    const setupNote = el('p', 'text-muted', 'Na organização Supabase, publica uma OAuth App e configura os âmbitos: organizations:read, projects:read, projects:write, secrets:read, database:write, auth:write, edge_functions:write e storage:read. A publicação da OAuth App é uma etapa manual exigida pela Supabase.');
     panel.appendChild(setupNote);
 
     const message = el('div', 'alert a-in');
