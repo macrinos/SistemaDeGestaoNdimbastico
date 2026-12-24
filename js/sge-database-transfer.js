@@ -129,6 +129,90 @@
     return copy;
   }
 
+  function storageValueIsPending(value) {
+    if (value == null || value === '') return false;
+    const normalized = String(value).trim().toLowerCase();
+    return !['0','false','null','undefined','[]','{}'].includes(normalized);
+  }
+
+  async function readStoreRows(db, storeName) {
+    if (!db.objectStoreNames.contains(storeName)) return [];
+    return await new Promise((resolve, reject) => {
+      const transaction = db.transaction(storeName, 'readonly');
+      const request = transaction.objectStore(storeName).getAll();
+      request.onsuccess = () => resolve(request.result || []);
+      request.onerror = () => reject(request.error || new Error('Não foi possível ler a fila local ' + storeName + '.'));
+      transaction.onabort = () => reject(transaction.error || new Error('A leitura da fila local foi interrompida.'));
+    });
+  }
+
+  async function hasPendingLocalChanges(projectId) {
+    const active = window._SGE_ACTIVE_CFG && window._SGE_ACTIVE_CFG.projectId;
+    if (active === projectId && window.SGESync && typeof window.SGESync.temAlteracoesPendentes === 'function') {
+      if (await window.SGESync.temAlteracoesPendentes()) return true;
+    }
+
+    const pendingPrefixes = [
+      window._sgeProjectStorageKeyForProject('sge_sync_pending', projectId) + '_',
+      window._sgeProjectStorageKeyForProject('sge_pending_profile_emoji', projectId) + '_'
+    ];
+    const pendingExact = [
+      window._sgeProjectStorageKeyForProject('rh_prof_v2_pending', projectId),
+      window._sgeProjectStorageKeyForProject('rh_prof_v2_local_dirty', projectId)
+    ];
+    try {
+      for (const key of pendingExact) if (storageValueIsPending(localStorage.getItem(key))) return true;
+      for (let index = 0; index < localStorage.length; index++) {
+        const key = localStorage.key(index);
+        if (key && pendingPrefixes.some(prefix => key.startsWith(prefix)) && storageValueIsPending(localStorage.getItem(key))) return true;
+      }
+    } catch (_) {
+      throw new Error('Não foi possível verificar as alterações locais pendentes do projecto ' + projectId + '.');
+    }
+
+    if (!window.indexedDB && typeof indexedDB === 'undefined') {
+      throw new Error('Este navegador não permite verificar a fila offline; a transferência foi bloqueada por segurança.');
+    }
+    const dbName = window._sgeIndexedDbNameForProject(projectId);
+    const db = await new Promise((resolve, reject) => {
+      let created = false;
+      const request = indexedDB.open(dbName);
+      request.onupgradeneeded = () => {
+        created = true;
+        try { request.transaction.abort(); } catch (_) {}
+      };
+      request.onsuccess = () => {
+        if (created) {
+          try { request.result.close(); } catch (_) {}
+          resolve(null);
+        } else resolve(request.result);
+      };
+      request.onerror = () => {
+        if (created || (request.error && request.error.name === 'AbortError')) resolve(null);
+        else reject(request.error || new Error('Não foi possível abrir a IndexedDB do projecto ' + projectId + '.'));
+      };
+    });
+    if (!db) return false;
+    try {
+      const queue = await readStoreRows(db, 'sync_queue');
+      if (queue.length) return true;
+      const deletions = await readStoreRows(db, 'sync_deletions');
+      return deletions.length > 0;
+    } finally {
+      try { db.close(); } catch (_) {}
+    }
+  }
+
+  async function assertNoPendingChanges(sourceId, targetId) {
+    const pending = [];
+    if (await hasPendingLocalChanges(sourceId)) pending.push(sourceId);
+    if (await hasPendingLocalChanges(targetId)) pending.push(targetId);
+    if (pending.length) {
+      throw new Error('Existem alterações ou eliminações locais por sincronizar em: ' + pending.join(', ') +
+        '. Executa a sincronização manual em cada projecto e volta a pré-visualizar. O gestor não envia nem descarta filas automaticamente.');
+    }
+  }
+
   async function countRows(client, table) {
     const result = await client.from(table).select('*', { count: 'exact', head: true });
     if (result.error) throw new Error(table + ': ' + result.error.message);
@@ -138,6 +222,7 @@
   async function preview(sourceId, targetId, categories) {
     if (!sourceId || !targetId || sourceId === targetId) throw new Error('Escolhe duas bases de dados diferentes.');
     if (!categories.length) throw new Error('Selecciona pelo menos uma categoria de dados.');
+    await assertNoPendingChanges(sourceId, targetId);
     const source = await openProjectContext(sourceId);
     let target;
     try {
@@ -176,6 +261,7 @@
     if (!['skip', 'overwrite'].includes(conflictMode)) throw new Error('Modo de conflito inválido.');
     if (sourceId === targetId) throw new Error('A origem e o destino têm de ser projectos diferentes.');
     if (!categories.length) throw new Error('Selecciona pelo menos uma categoria.');
+    await assertNoPendingChanges(sourceId, targetId);
     const source = await openProjectContext(sourceId);
     let target;
     const report = [];
@@ -248,7 +334,7 @@
     heading.textContent = 'Transferência selectiva de dados';
     root.appendChild(heading);
     const intro = document.createElement('p');
-    intro.textContent = 'Copia apenas as categorias seleccionadas. A origem nunca é alterada. A transferência usa sessões VIP dos dois projectos e respeita RLS; não utiliza service_role no navegador. Inicia sessão como VIP em ambos os projectos antes de pré-visualizar.';
+    intro.textContent = 'Copia apenas as categorias seleccionadas. A origem nunca é alterada. A transferência usa sessões VIP dos dois projectos e respeita RLS; não utiliza service_role no navegador. Inicia sessão como VIP em ambos os projectos e sincroniza as filas locais pendentes antes de pré-visualizar.';
     root.appendChild(intro);
 
     const projects = (window.SGEProjectRegistry && window.SGEProjectRegistry.list() || []).filter(p => p.status === 'ready');
