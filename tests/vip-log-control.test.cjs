@@ -52,6 +52,12 @@ test('o painel usa RPCs e não escreve directamente nas tabelas de controlo', ()
   const legacyRead = app.indexOf('SB.getDoc(ref)', legacyFlushStart);
   assert.ok(legacyFlushStart >= 0 && legacyPreflight > legacyFlushStart && legacyRead > legacyPreflight, 'preflight antes das leituras da fila legada');
   assert.match(app, /As alterações continuam guardadas localmente/);
+  const allUnsyncedStart = app.indexOf('async function _syncAllUnsyncedDocs');
+  const allUnsyncedPreflight = app.indexOf('sge_check_log_operation', allUnsyncedStart);
+  const allUnsyncedRead = app.indexOf('SB.getDoc(SB.doc(SB.collection(SB.db, item.col), item.id))', allUnsyncedStart);
+  assert.ok(allUnsyncedStart >= 0 && allUnsyncedPreflight > allUnsyncedStart && allUnsyncedRead > allUnsyncedPreflight, 'preflight antes das leituras da reconciliação local');
+  assert.match(app, /const changedAllowed = changed\.filter/);
+  assert.match(app, /if \(!changedAllowed\.length\)/);
 });
 
 test('a migração mantém regras privadas e defaults permissivos', () => {
