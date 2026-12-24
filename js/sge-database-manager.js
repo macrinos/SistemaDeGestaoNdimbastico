@@ -139,7 +139,7 @@
     root.replaceChildren();
 
     const intro = el('div', 'alert a-in');
-    intro.textContent = 'Esta etapa permite registar e alternar entre projectos Supabase que já tenham a estrutura SGE instalada. Cada projecto mantém a sua própria sessão, IndexedDB e fila offline. Não introduzas aqui chaves service_role, secret keys, tokens de gestão ou passwords.';
+    intro.textContent = 'Esta etapa permite registar e alternar entre projectos Supabase com a RPC base do SGE. Sem sessão, valida-se a RPC; com sessão VIP, também se confirma o perfil e a tabela cfg. Cada projecto mantém a sua própria sessão, IndexedDB e fila offline. Não introduzas aqui chaves service_role, secret keys, tokens de gestão ou passwords.';
     root.appendChild(intro);
 
     const activeBox = el('div', 'card');
