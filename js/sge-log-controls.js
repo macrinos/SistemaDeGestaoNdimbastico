@@ -6,6 +6,7 @@
     { key: 'minipauta_sync', label: 'Sincronização Mini-Pautas', detail: 'RPC sge_sync_minipauta_notes' },
     { key: 'notes_write', label: 'Outras gravações directas de notas', detail: 'Protecção de segurança para escritas fora das RPCs habituais' },
     { key: 'data_sync_write', label: 'Enviar alterações locais (dados gerais)', detail: 'Alunos, utilizadores, configurações e histórico; a fila local é preservada' },
+    { key: 'academic_history_write', label: 'Importar / gerir Histórico Escolar', detail: 'Preparação, revisão, gravação e arquivo de históricos' },
     { key: 'teacher_roster_read', label: 'Consultar Força de Trabalho', detail: 'Leitura do roster central' },
     { key: 'teacher_roster_write', label: 'Guardar Força de Trabalho', detail: 'Guardar alterações no roster' },
     { key: 'teacher_sync', label: 'Sincronizar professores', detail: 'Sincronização de contas e perfis' },
@@ -47,7 +48,7 @@
     const audit = Array.isArray(data.audit) ? data.audit : [];
     root.innerHTML = PROFILES.map(profile => {
       const profileOperations = profile.key === 'teacher'
-        ? OPERATIONS.filter(op => !['teacher_roster_read','teacher_roster_write','teacher_sync'].includes(op.key))
+        ? OPERATIONS.filter(op => !['teacher_roster_read','teacher_roster_write','teacher_sync','academic_history_write'].includes(op.key))
         : OPERATIONS;
       const rows = profileOperations.map(op => {
         const rule = effectiveRule(rules, profile.key, op.key);
