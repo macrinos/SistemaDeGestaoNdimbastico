@@ -463,6 +463,7 @@ function makeDatabasePassword() {
 }
 
 async function createProject(connection: Json, userId: string, body: Json) {
+  if (body.confirm_create !== true) fail("A criação do projecto exige confirmação explícita no SGE.", 409);
   requireScopes(connection, ["organizations:read", "projects:read", "projects:write"]);
   const name = clean(body.name, 80);
   const organizationSlug = clean(body.organization_slug, 100);
