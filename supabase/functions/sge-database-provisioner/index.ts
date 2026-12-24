@@ -1113,6 +1113,26 @@ async function installAuthAndVip(connection: Json, userId: string, projectId: st
   );
   if (!Array.isArray(cfgRows)) fail("A leitura autenticada de cfg devolveu um formato inesperado.", 502);
 
+  const transferProbeResponse = await fetch("https://" + record.project_ref + ".supabase.co/rest/v1/rpc/sge_transfer_rows", {
+    method: "POST",
+    headers: {
+      "apikey": publishableKey,
+      "Authorization": "Bearer " + loginData.access_token,
+      "Content-Type": "application/json",
+      "Accept": "application/json"
+    },
+    body: JSON.stringify({
+      p_table_name: "__sge_capability_probe__",
+      p_rows: [],
+      p_conflict_mode: "skip"
+    })
+  });
+  const transferProbePayload = await transferProbeResponse.json().catch(() => ({}));
+  const transferProbeMessage = clean(transferProbePayload.message || transferProbePayload.details || "", 400);
+  if (transferProbeResponse.status !== 400 || !transferProbeMessage.includes("Tabela não autorizada")) {
+    fail("A RPC VIP de transferência selectiva não passou no teste de capacidade/autorização.", 409);
+  }
+
   const manageUsersResponse = await fetch("https://" + record.project_ref + ".supabase.co/functions/v1/manage-users", {
     method: "POST",
     headers: {
@@ -1143,6 +1163,7 @@ async function installAuthAndVip(connection: Json, userId: string, projectId: st
   health.vip_generation = generation;
   health.cfg_read_status = "verified";
   health.manage_users_vip_status = "verified";
+  health.transfer_rpc_status = "verified";
   health.storage_status = "verified";
   health.storage_buckets = bucketNames;
   health.realtime_status = Array.isArray(health.schema_install?.applied) &&
@@ -1179,6 +1200,7 @@ async function installAuthAndVip(connection: Json, userId: string, projectId: st
     generation,
     cfg_read: "verified",
     manage_users: "verified",
+    transfer_rpc: "verified",
     storage_buckets: bucketNames,
     realtime: health.realtime_status
   };
