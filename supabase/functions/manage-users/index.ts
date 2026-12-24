@@ -54,13 +54,15 @@ function assertNonVipRosterIntegrity(previousRows:any[],incomingRows:any[]){
 function assertNonVipTeacherAssignmentsStable(previousRows:any[],incomingRows:any[]){
  const incomingById=new Map<string,any>(incomingRows.map((t:any):[string,any]=>[String(t.id),t]));
  for(const previousRow of previousRows){
-  if(!previousRow.authUserId)continue;
   const next=incomingById.get(String(previousRow.id));
   if(!next)continue;
-  const before=teacherAssignments(previousRow).assignments.map((x:any)=>JSON.stringify(x)).sort();
-  const after=teacherAssignments(next).assignments.map((x:any)=>JSON.stringify(x)).sort();
-  if(JSON.stringify(before)!==JSON.stringify(after))
-   throw new Error("Apenas o Administrador VIP pode alterar as atribuições de turma e disciplina dos professores com conta ligada.");
+  const beforeAssignments=teacherAssignments(previousRow).assignments.map((x:any)=>JSON.stringify(x)).sort();
+  const afterAssignments=teacherAssignments(next).assignments.map((x:any)=>JSON.stringify(x)).sort();
+  const beforeDisciplines=arr(previousRow.ds).map(canonicalTeacherDisc).sort();
+  const afterDisciplines=arr(next.ds).map(canonicalTeacherDisc).sort();
+  if(JSON.stringify(beforeAssignments)!==JSON.stringify(afterAssignments)||
+     JSON.stringify(beforeDisciplines)!==JSON.stringify(afterDisciplines))
+   throw new Error("Apenas o Administrador VIP pode alterar as atribuições de turma e disciplina dos professores.");
  }
 }
 function assertRosterAccountEmailsStable(previousRows:any[],incomingRows:any[]){
