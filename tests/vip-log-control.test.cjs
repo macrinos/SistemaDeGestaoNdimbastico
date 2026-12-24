@@ -12,12 +12,14 @@ test('painel VIP só é carregado dentro do Controlo de Acessos', () => {
   const html = read('index.html');
   const app = read('js/app.js');
   const moduleSource = read('js/sge-log-controls.js');
+  const sw = read('sw.js');
   const tab = html.indexOf('<div class="tab-pane" id="tab-controlo">');
   const panel = html.indexOf('id="sge-log-control-panel"');
   assert.ok(tab >= 0 && panel > tab, 'painel dentro da aba protegida');
   assert.match(html, /js\/sge-log-controls\.js\?v=/);
   assert.match(app, /n === 'controlo'.*?SGELogControls\.load/s);
   assert.match(moduleSource, /macrinondimba@gmail\.com/);
+  assert.match(sw, /SW_VERSION = '[^']*vip-log-control-20261224/);
 });
 
 test('o painel usa RPCs e não escreve directamente nas tabelas de controlo', () => {
@@ -28,6 +30,8 @@ test('o painel usa RPCs e não escreve directamente nas tabelas de controlo', ()
   assert.match(source, /minipauta_sync/);
   assert.doesNotMatch(source, /from\(['"]sge_log_control_(rules|audit)['"]\)/);
   assert.match(source, /p_operation: operation/);
+  assert.match(source, /Number\.isInteger\(hours\)/);
+  assert.match(source, /button type="button"/);
 });
 
 test('a migração mantém regras privadas e defaults permissivos', () => {
