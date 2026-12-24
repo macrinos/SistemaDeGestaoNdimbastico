@@ -866,6 +866,39 @@ window.addEventListener('focus',()=>{
     else loadUsers();
   }
 });
+function _sgeMergeAuthoritativeTeacherRemovals(localRoster,remoteRoster){
+  const local=localRoster&&typeof localRoster==='object'?JSON.parse(JSON.stringify(localRoster)):null;
+  if(!local||!Array.isArray(local.profs))return remoteRoster;
+  const removedTeacherIds=new Set(
+    (Array.isArray(remoteRoster.removedTeacherIds)?remoteRoster.removedTeacherIds:[])
+      .filter(id=>id!==null&&id!==undefined&&String(id).trim()!=='').map(String)
+  );
+  const removedAccountIds=new Set(
+    (Array.isArray(remoteRoster.removedTeacherAccountIds)?remoteRoster.removedTeacherAccountIds:[])
+      .filter(id=>id!==null&&id!==undefined&&String(id).trim()!=='').map(String)
+  );
+  local.removedTeacherIds=[...removedTeacherIds];
+  local.removedTeacherAccountIds=[...removedAccountIds];
+  local.profs=local.profs.filter(p=>p&&!removedTeacherIds.has(String(p.id))&&!removedAccountIds.has(String(p.authUserId||'')));
+  if(Array.isArray(local.forcaTrabalho))local.forcaTrabalho=local.forcaTrabalho.filter(r=>!removedTeacherIds.has(String(r&&r.operacionalProfessorId||'')));
+  if(local.dtm&&typeof local.dtm==='object'&&!Array.isArray(local.dtm)){
+    for(const key of Object.keys(local.dtm))if(removedTeacherIds.has(String(local.dtm[key])))local.dtm[key]=null;
+  }
+  if(Array.isArray(local.planificacaoDocente)){
+    local.planificacaoDocente=local.planificacaoDocente.map(row=>{
+      if(!row||!removedTeacherIds.has(String(row.professorId)))return row;
+      return {...row,professorId:null,professorNome:'Sem professor',nomeExcel:'Sem professor'};
+    });
+  }
+  const orphanSchedules=(Array.isArray(remoteRoster.hs)?remoteRoster.hs:[]).filter(h=>h&&removedTeacherIds.has(String(h.removedTeacherId||'')));
+  if(orphanSchedules.length){
+    if(!Array.isArray(local.hs))local.hs=[];
+    const key=h=>JSON.stringify([h&&h.removedTeacherId||'',h&&h.disc||'',h&&h.ds||[],h&&h.hor||[],h&&h.hrs||[]]);
+    const seen=new Set(local.hs.map(key));
+    orphanSchedules.forEach(h=>{const k=key(h);if(!seen.has(k)){seen.add(k);local.hs.push(h);}});
+  }
+  return local;
+}
 async function _sgeGetTeacherRoster(force) {
   if (!force && _sgeTeacherRosterCache && Date.now()-_sgeTeacherRosterCacheAt < 30000) return _sgeTeacherRosterCache;
   // A leitura forçada ignora ambas as caches para obter a versão central actual.
@@ -887,13 +920,21 @@ async function _sgeGetTeacherRoster(force) {
   const {data,error} = await client.functions.invoke('manage-users',{body:{action:'get_teacher_roster'}});
   if (error) throw new Error(error.message || 'Não foi possível obter a lista central de professores.');
   if (data && data.error) throw new Error(data.error);
-  const roster = data && data.roster && Array.isArray(data.roster.profs) ? data.roster : null;
+  const remoteRoster = data && data.roster && Array.isArray(data.roster.profs) ? data.roster : null;
   window._sgeTeacherRosterUpdatedAt = data && data.updated_at ? data.updated_at : null;
-  if (roster) {
+  let roster=remoteRoster;
+  if (remoteRoster) {
+    let pending=false,localDirty=false,localRoster=null;
+    try {
+      pending=localStorage.getItem('rh_prof_v2_pending_rqmkhnzuovpcgrsbbcdm')==='1';
+      localDirty=localStorage.getItem('rh_prof_v2_local_dirty_rqmkhnzuovpcgrsbbcdm')==='1';
+      localRoster=JSON.parse(localStorage.getItem('rh_prof_v2_rqmkhnzuovpcgrsbbcdm')||'null');
+    } catch(_) {}
+    if(pending||localDirty)roster=_sgeMergeAuthoritativeTeacherRemovals(localRoster,remoteRoster);
     const rosterRaw = JSON.stringify(roster);
     if (rosterRaw !== _sgeTeacherDashboardStatsSourceRaw) _sgeTeacherDashboardStatsDirty = true;
     _sgeTeacherRosterCache=roster; _sgeTeacherRosterCacheAt=Date.now();
-    // Cache local partilhada com o módulo Gestão de Professores e disponível offline.
+    // Preserva alterações locais pendentes e aplica apenas remoções confirmadas pelo servidor.
     try { localStorage.setItem('rh_prof_v2_rqmkhnzuovpcgrsbbcdm', JSON.stringify(roster)); }
     catch(error) { console.warn('[SGE] Não foi possível guardar o roster local:', error); }
   }
