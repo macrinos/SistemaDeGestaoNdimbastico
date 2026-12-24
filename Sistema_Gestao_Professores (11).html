@@ -288,14 +288,14 @@ function formacaoFTSet(r,nivel,campo,valor){
  save();
 }
 function formacaoValor(p,nivel,campo){formacaoGarantir(p);const a={medio:p.fm,superior:p.fs,mestrado:p.ms}[nivel];return a[{habilitacoes:0,especialidade:1,instituicao:2}[campo]]||'';}
-function formacaoDefinir(p,nivel,campo,valor){formacaoGarantir(p);const a={medio:p.fm,superior:p.fs,mestrado:p.ms}[nivel],i={habilitacoes:0,especialidade:1,instituicao:2}[campo];a[i]=valor;if(nivel==='medio'&&campo==='especialidade')p.espMed=valor;if(nivel==='superior'&&campo==='especialidade')p.espFac=valor;const ft=(DB.forcaTrabalho||[]).filter(r=>String(r.operacionalProfessorId||'')===String(p.id));if(ft.length===1)formacaoFTGarantir(ft[0])[nivel][campo]=valor;}
+function formacaoDefinir(p,nivel,campo,valor){formacaoGarantir(p);const a={medio:p.fm,superior:p.fs,mestrado:p.ms}[nivel],i={habilitacoes:0,especialidade:1,instituicao:2}[campo];a[i]=valor;if(nivel==='medio'&&campo==='especialidade')p.espMed=valor;if(nivel==='superior'&&campo==='especialidade')p.espFac=valor;const ft=(DB.forcaTrabalho||[]).filter(r=>String(r.operacionalProfessorId||'')===String(p.id));if(ft.length===1){formacaoFTGarantir(ft[0])[nivel][campo]=valor;forcaActualizarPlanificacaoFormacao(ft[0],p);}}
 function fichaRegistoForca(p){if(!p)return null;const links=(DB.forcaTrabalho||[]).filter(r=>String(r.operacionalProfessorId||'')===String(p.id));return links.length===1?links[0]:null;}
 function professorSet(p,key,value){
  if(!p)return;
  p[key]=value;
  const r=fichaRegistoForca(p);if(!r)return;
  const fields={nome:'nome',ag:'agente',ss:'segurançaSocial',sexo:'sexo',cat:'categoria',hab:'habilitacoes',esp:'especialidade',inst:'instituicao',inicio:'inicioFuncoes',obs:'observacoes'};
- if(fields[key])r[fields[key]]=value;
+ if(fields[key])forcaSet(r,fields[key],value);
 }
 function fichaSincronizarFontes(p){
  const r=fichaRegistoForca(p);if(!r)return p;
