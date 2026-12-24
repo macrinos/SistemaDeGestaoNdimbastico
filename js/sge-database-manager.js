@@ -122,6 +122,368 @@
     }
   }
 
+  async function provisionerCall(action, payload) {
+    const active = window.SGEProjectRegistry && window.SGEProjectRegistry.getActive();
+    if (!active) throw new Error('Não existe projecto SGE activo.');
+    const cfg = window.SGEProjectRegistry.getConfig(active.projectId);
+    if (!cfg || cfg.status !== 'ready') throw new Error('Valida primeiro a ligação ao projecto SGE activo.');
+    const client = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, {
+      auth: {
+        persistSession: true,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+        storageKey: 'sb-' + cfg.projectId + '-auth-token'
+      }
+    });
+    try {
+      const sessionResult = await client.auth.getSession();
+      const session = sessionResult.data && sessionResult.data.session;
+      if (sessionResult.error || !session) throw new Error('Inicia sessão como Administrador VIP no projecto SGE activo.');
+      const response = await fetch(cfg.supabaseUrl.replace(/\/+$/, '') + '/functions/v1/sge-database-provisioner', {
+        method: 'POST',
+        headers: {
+          'apikey': cfg.supabaseAnonKey,
+          'Authorization': 'Bearer ' + session.access_token,
+          'Content-Type': 'application/json',
+          'x-client-info': 'sge-database-manager/1'
+        },
+        body: JSON.stringify({ action, ...(payload || {}) })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || ('O provisionador respondeu HTTP ' + response.status + '.'));
+      return data;
+    } finally {
+      try { client.auth.stopAutoRefresh(); } catch (_) {}
+      try { client.removeAllChannels(); } catch (_) {}
+    }
+  }
+
+  function renderProvisioning(root) {
+    root.replaceChildren();
+    const panel = el('section', 'card');
+    panel.style.cssText = 'padding:14px;margin:12px 0;border:1px solid var(--bd,#334155)';
+    panel.appendChild(el('h4', '', 'Provisionamento automático de projectos Supabase'));
+    panel.appendChild(el('p', 'text-muted', 'Cria projectos dentro das organizações autorizadas na tua conta Supabase. O SGE usa OAuth 2.0 + PKCE; os tokens e passwords ficam no servidor, protegidos pelo Vault.'));
+
+    const callback = (window._SGE_ACTIVE_CFG?.supabaseUrl || '').replace(/\/+$/, '') +
+      '/functions/v1/sge-database-provisioner?action=callback';
+    const callbackBox = el('div', 'alert a-in');
+    callbackBox.appendChild(el('strong', '', 'URL de retorno OAuth (registar exactamente na Supabase)'));
+    const callbackValue = el('div', 'mt', callback);
+    callbackValue.style.cssText = 'word-break:break-all;font-family:monospace;font-size:12px';
+    callbackBox.appendChild(callbackValue);
+    panel.appendChild(callbackBox);
+
+    const setupNote = el('p', 'text-muted', 'Na organização Supabase, publica uma OAuth App e configura os âmbitos: organizations:read, projects:read, projects:write, secrets:read, database:write, auth:read, auth:write, edge_functions:write, storage:read, storage:write, realtime:write e rest:write. A publicação da OAuth App é uma etapa manual exigida pela Supabase.');
+    panel.appendChild(setupNote);
+
+    const message = el('div', 'alert a-in');
+    message.style.display = 'none';
+    const show = (value, kind) => {
+      message.textContent = value || '';
+      message.className = 'alert ' + (kind === 'error' ? 'a-er' : kind === 'success' ? 'a-ok' : 'a-in');
+      message.style.display = value ? 'block' : 'none';
+    };
+
+    const configForm = el('form', 'card');
+    configForm.style.cssText = 'padding:12px;margin:10px 0';
+    configForm.appendChild(el('strong', '', 'Configurar OAuth App'));
+    const clientIdGroup = el('div', 'fg mt');
+    const clientIdLabel = el('label', 'fl', 'OAuth Client ID');
+    clientIdLabel.htmlFor = 'sge-oauth-client-id';
+    const clientId = el('input', 'fc');
+    clientId.id = 'sge-oauth-client-id';
+    clientId.type = 'text';
+    clientId.autocomplete = 'off';
+    clientId.placeholder = 'Client ID da OAuth App';
+    clientIdGroup.append(clientIdLabel, clientId);
+    configForm.appendChild(clientIdGroup);
+
+    const clientSecretGroup = el('div', 'fg mt');
+    const clientSecretLabel = el('label', 'fl', 'OAuth Client Secret');
+    clientSecretLabel.htmlFor = 'sge-oauth-client-secret';
+    const clientSecret = el('input', 'fc');
+    clientSecret.id = 'sge-oauth-client-secret';
+    clientSecret.type = 'password';
+    clientSecret.autocomplete = 'new-password';
+    clientSecret.placeholder = 'O segredo é enviado directamente ao servidor';
+    clientSecretGroup.append(clientSecretLabel, clientSecret);
+    configForm.appendChild(clientSecretGroup);
+
+    const saveConfig = el('button', 'btn btn-p mt', 'Guardar configuração OAuth');
+    saveConfig.type = 'submit';
+    configForm.appendChild(saveConfig);
+    configForm.addEventListener('submit', async event => {
+      event.preventDefault();
+      saveConfig.disabled = true;
+      try {
+        const result = await provisionerCall('configure', {
+          client_id: clientId.value.trim(),
+          client_secret: clientSecret.value
+        });
+        clientSecret.value = '';
+        show('OAuth configurado. Confirma na Supabase que a URL de retorno registada é exactamente: ' + result.redirect_uri, 'success');
+        await loadStatus();
+      } catch (error) {
+        show(error.message || String(error), 'error');
+      } finally {
+        saveConfig.disabled = false;
+      }
+    });
+    panel.appendChild(configForm);
+
+    const connect = el('button', 'btn btn-p mt', '🔗 Ligar conta Supabase');
+    connect.type = 'button';
+    connect.addEventListener('click', async () => {
+      connect.disabled = true;
+      try {
+        const result = await provisionerCall('connect');
+        window.location.assign(result.authorization_url);
+      } catch (error) {
+        show(error.message || String(error), 'error');
+        connect.disabled = false;
+      }
+    });
+    panel.appendChild(connect);
+
+    const workspace = el('div');
+    workspace.style.marginTop = '14px';
+    panel.appendChild(workspace);
+    panel.appendChild(message);
+    root.appendChild(panel);
+
+    let statusData = null;
+    let organizations = [];
+    let selectedConnection = '';
+    let selectedOrganization = '';
+    let selectedRegion = '';
+
+    function field(labelText, id, control) {
+      const group = el('div', 'fg mt');
+      const label = el('label', 'fl', labelText);
+      label.htmlFor = id;
+      control.id = id;
+      control.classList.add('fc');
+      group.append(label, control);
+      return group;
+    }
+
+    async function loadStatus() {
+      const result = await provisionerCall('status');
+      statusData = result;
+      if (!result.configured) {
+        show('Configura primeiro a OAuth App da Supabase. A URL de callback acima deve ser registada sem alterações.', 'info');
+      } else {
+        show('Configuração OAuth encontrada no Control Plane.', 'success');
+      }
+      renderWorkspace();
+    }
+
+    async function loadOrganizations() {
+      if (!selectedConnection) return;
+      const result = await provisionerCall('organizations', { connection_id: selectedConnection });
+      organizations = result.organizations || [];
+      renderWorkspace();
+    }
+
+    async function loadRegions() {
+      if (!selectedConnection || !selectedOrganization) return;
+      const result = await provisionerCall('regions', {
+        connection_id: selectedConnection,
+        organization_slug: selectedOrganization
+      });
+      renderWorkspace(result.regions || {});
+    }
+
+    function renderWorkspace(regionsData) {
+      workspace.replaceChildren();
+      if (!statusData) return;
+
+      const callbackResult = new URLSearchParams(window.location.search).get('sge_supabase_oauth');
+      if (callbackResult) {
+        show(callbackResult === 'connected'
+          ? 'Conta Supabase ligada com sucesso. Já podes escolher a organização.'
+          : callbackResult === 'cancelled'
+            ? 'A autorização OAuth foi cancelada.'
+            : 'Não foi possível concluir a autorização OAuth.', callbackResult === 'connected' ? 'success' : 'error');
+        const cleanUrl = new URL(window.location.href);
+        cleanUrl.searchParams.delete('sge_supabase_oauth');
+        cleanUrl.searchParams.delete('sge_supabase_connection');
+        window.history.replaceState({}, '', cleanUrl.toString());
+      }
+
+      const connections = statusData.connections || [];
+      if (connections.length) {
+        const connectionSelect = document.createElement('select');
+        connectionSelect.className = 'fc';
+        connectionSelect.appendChild(new Option('Seleccionar conta Supabase…', ''));
+        connections.forEach(item => connectionSelect.appendChild(new Option(
+          item.label + ' · ' + (Array.isArray(item.granted_scopes) ? item.granted_scopes.length + ' permissões' : 'ligação'),
+          item.id
+        )));
+        if (!selectedConnection || !connections.some(item => item.id === selectedConnection)) {
+          selectedConnection = new URLSearchParams(window.location.search).get('sge_supabase_connection') || connections[0].id;
+        }
+        connectionSelect.value = selectedConnection;
+        connectionSelect.addEventListener('change', async () => {
+          selectedConnection = connectionSelect.value;
+          selectedOrganization = '';
+          organizations = [];
+          try { await loadOrganizations(); } catch (error) { show(error.message || String(error), 'error'); }
+        });
+        workspace.appendChild(field('Conta autorizada', 'sge-oauth-connection', connectionSelect));
+        if (!organizations.length) {
+          const loadOrg = el('button', 'btn btn-s mt', 'Carregar organizações');
+          loadOrg.type = 'button';
+          loadOrg.addEventListener('click', async () => {
+            loadOrg.disabled = true;
+            try { await loadOrganizations(); } catch (error) { show(error.message || String(error), 'error'); }
+            finally { loadOrg.disabled = false; }
+          });
+          workspace.appendChild(loadOrg);
+        }
+      }
+
+      if (organizations.length) {
+        const orgSelect = document.createElement('select');
+        orgSelect.appendChild(new Option('Seleccionar organização…', ''));
+        organizations.forEach(org => orgSelect.appendChild(new Option(
+          org.name + ' · Plano ' + org.plan,
+          org.slug
+        )));
+        orgSelect.value = selectedOrganization;
+        orgSelect.addEventListener('change', async () => {
+          selectedOrganization = orgSelect.value;
+          selectedRegion = '';
+          try { await loadRegions(); } catch (error) { show(error.message || String(error), 'error'); }
+        });
+        workspace.appendChild(field('Organização Supabase (o plano é definido na organização)', 'sge-oauth-organization', orgSelect));
+      }
+
+      if (regionsData && Array.isArray(regionsData.specific)) {
+        const regionSelect = document.createElement('select');
+        regionSelect.appendChild(new Option('Seleccionar região…', ''));
+        regionsData.specific.forEach(region => regionSelect.appendChild(new Option(region.name, region.code)));
+        regionSelect.value = selectedRegion;
+        regionSelect.addEventListener('change', () => { selectedRegion = regionSelect.value; });
+        workspace.appendChild(field('Região', 'sge-oauth-region', regionSelect));
+      }
+
+      if (selectedConnection && selectedOrganization && regionsData && Array.isArray(regionsData.specific)) {
+        const projectForm = el('form', 'card');
+        projectForm.style.cssText = 'padding:12px;margin-top:12px';
+        projectForm.appendChild(el('strong', '', 'Novo projecto Supabase'));
+        const name = el('input', 'fc');
+        name.type = 'text';
+        name.placeholder = 'Nome do projecto';
+        name.required = true;
+        projectForm.appendChild(field('Nome', 'sge-new-project-name', name));
+
+        const org = organizations.find(item => item.slug === selectedOrganization);
+        const freePlan = /free/i.test(String(org && org.plan));
+        const size = document.createElement('select');
+        const sizes = freePlan
+          ? [['nano', 'Nano (Free)']]
+          : [['micro', 'Micro'], ['small', 'Small'], ['medium', 'Medium'], ['large', 'Large'], ['xlarge', 'XLarge'], ['2xlarge', '2XLarge']];
+        sizes.forEach(item => size.appendChild(new Option(item[1], item[0])));
+        projectForm.appendChild(field('Computação (instância)', 'sge-new-project-size', size));
+        projectForm.appendChild(el('p', 'text-muted', 'Plano Supabase: ' + (org ? org.plan : 'definido pela organização') + '. O plano de subscrição é aplicado à organização, não pode ser escolhido por projecto nesta API. O tamanho de computação é escolhido aqui e pode alterar os custos.'));
+
+        const create = el('button', 'btn btn-p mt', '＋ Criar projecto Supabase');
+        create.type = 'submit';
+        projectForm.appendChild(create);
+        projectForm.addEventListener('submit', async event => {
+          event.preventDefault();
+          if (!selectedRegion) {
+            show('Selecciona primeiro uma região disponível.', 'error');
+            return;
+          }
+          const selectedSize = size.value;
+          const confirmation = 'Criar o projecto "' + name.value.trim() + '"?\\n\\nOrganização: ' + org.name +
+            '\\nPlano da organização: ' + org.plan + '\\nRegião: ' + selectedRegion +
+            '\\nComputação: ' + selectedSize +
+            '\\n\\nA operação cria um projecto remoto e pode gerar custos. Não será criada nenhuma base de dados sem esta confirmação.';
+          if (!confirm(confirmation)) return;
+          create.disabled = true;
+          try {
+            const result = await provisionerCall('create_project', {
+              connection_id: selectedConnection,
+              organization_slug: selectedOrganization,
+              name: name.value.trim(),
+              region: selectedRegion,
+              desired_instance_size: selectedSize
+            });
+            show('Projecto criado na Supabase: ' + result.project.project_ref + '. Aguarda a activação e usa "Verificar estado" para continuar. O esquema SGE ainda precisa de ser instalado.', 'success');
+            await loadStatus();
+          } catch (error) {
+            show(error.message || String(error), 'error');
+          } finally {
+            create.disabled = false;
+          }
+        });
+        workspace.appendChild(projectForm);
+      }
+
+      const projects = statusData.projects || [];
+      if (projects.length) {
+        workspace.appendChild(el('h5', 'mt', 'Projectos criados pelo SGE'));
+        projects.forEach(project => {
+          const card = el('div', 'card');
+          card.style.cssText = 'padding:12px;margin:8px 0';
+          card.appendChild(el('strong', '', project.project_name));
+          card.appendChild(el('div', 'text-muted mt', project.project_ref + ' · ' + project.region + ' · Plano ' + (project.organization_plan || 'da organização')));
+          card.appendChild(el('div', 'text-muted', 'Estado: ' + project.status + ' · Esquema SGE: ' + ((project.health && project.health.schema_status) || 'não instalado')));
+          const refresh = el('button', 'btn btn-s btn-sm mt', '↻ Verificar estado');
+          refresh.type = 'button';
+          refresh.addEventListener('click', async () => {
+            refresh.disabled = true;
+            try {
+              const result = await provisionerCall('refresh_project', {
+                connection_id: project.connection_id,
+                project_id: project.id
+              });
+              show('Estado actualizado: ' + result.project.status + '. A chave pública é obtida apenas quando a plataforma está pronta.', 'success');
+              await loadStatus();
+            } catch (error) {
+              show(error.message || String(error), 'error');
+            } finally {
+              refresh.disabled = false;
+            }
+          });
+          card.appendChild(refresh);
+          if (project.status === 'active' && project.health && project.health.schema_status === 'installed' && project.publishable_key) {
+            const register = el('button', 'btn btn-p btn-sm mt', 'Registar no SGE');
+            register.type = 'button';
+            register.addEventListener('click', async () => {
+              try {
+                const registered = window.SGEProjectRegistry.register({
+                  label: project.project_name,
+                  projectId: project.project_ref,
+                  supabaseUrl: 'https://' + project.project_ref + '.supabase.co',
+                  supabaseAnonKey: project.publishable_key
+                });
+                await window.SGEProjectRegistry.validate(registered.projectId);
+                render();
+                status(root, 'Projecto provisionado, validado e registado localmente. Inicia sessão VIP no novo projecto antes de o activar.', 'success');
+              } catch (error) {
+                show(error.message || String(error), 'error');
+              }
+            });
+            card.appendChild(register);
+          } else if (project.status === 'active') {
+            card.appendChild(el('p', 'text-muted mt', 'A plataforma está activa, mas o esquema e a configuração SGE ainda não foram instalados. O registo no SGE permanece bloqueado.'));
+          }
+          workspace.appendChild(card);
+        });
+      }
+    }
+
+    loadStatus().catch(error => {
+      show(error.message || String(error), 'error');
+      workspace.appendChild(el('p', 'text-muted', 'O Control Plane OAuth ainda não está disponível neste projecto SGE. Instala as migrações e a Edge Function do gestor neste projecto antes de activar o provisionamento.'));
+    });
+  }
+
   function render() {
     const root = document.getElementById(ROOT_ID);
     if (!root) return;
@@ -200,10 +562,14 @@
     const transferRoot = el('div');
     transferRoot.id = 'sge-db-transfer-root';
     root.appendChild(transferRoot);
+    const provisioningRoot = el('div');
+    provisioningRoot.id = 'sge-db-provisioning-root';
+    root.appendChild(provisioningRoot);
+    renderProvisioning(provisioningRoot);
     window.dispatchEvent(new CustomEvent('sge-db-manager-rendered'));
 
     const roadmap = el('div','alert a-wa');
-    roadmap.textContent = 'O registo e a alternância entre projectos existentes estão disponíveis. A transferência selectiva já está disponível para as categorias apresentadas abaixo, usando sessões VIP e RLS. O provisionamento automático de novos projectos ainda depende da integração OAuth segura com a Supabase Management API; a instalação automática do esquema SGE também está pendente.';
+    roadmap.textContent = 'A alternância e a transferência selectiva estão disponíveis. O provisionador OAuth já permite ligar a conta Supabase, listar organizações/regiões e criar projectos com selecção de computação. A instalação automática das migrações, Edge Functions, Auth, Storage e Realtime continua pendente; por isso, projectos novos ainda não podem ser registados como bases SGE activas.';
     root.appendChild(roadmap);
 
     const message = el('div','alert a-in');
