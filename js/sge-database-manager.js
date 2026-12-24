@@ -266,6 +266,7 @@
     let organizations = [];
     let selectedConnection = '';
     let selectedOrganization = '';
+    let selectedOrganizationDetails = null;
     let selectedRegion = '';
 
     function field(labelText, id, control) {
@@ -293,6 +294,7 @@
       if (!selectedConnection) return;
       const result = await provisionerCall('organizations', { connection_id: selectedConnection });
       organizations = result.organizations || [];
+      selectedOrganizationDetails = null;
       renderWorkspace();
     }
 
@@ -302,6 +304,7 @@
         connection_id: selectedConnection,
         organization_slug: selectedOrganization
       });
+      selectedOrganizationDetails = result.regions && result.regions.organization || null;
       renderWorkspace(result.regions || {});
     }
 
@@ -364,6 +367,7 @@
         orgSelect.value = selectedOrganization;
         orgSelect.addEventListener('change', async () => {
           selectedOrganization = orgSelect.value;
+          selectedOrganizationDetails = null;
           selectedRegion = '';
           try { await loadRegions(); } catch (error) { show(error.message || String(error), 'error'); }
         });
@@ -389,7 +393,8 @@
         name.required = true;
         projectForm.appendChild(field('Nome', 'sge-new-project-name', name));
 
-        const org = organizations.find(item => item.slug === selectedOrganization);
+        const org = selectedOrganizationDetails || organizations.find(item => item.slug === selectedOrganization);
+        const planKnown = !!(org && org.plan);
         const freePlan = /free/i.test(String(org && org.plan));
         const size = document.createElement('select');
         const sizes = freePlan
@@ -397,10 +402,12 @@
           : [['micro', 'Micro'], ['small', 'Small'], ['medium', 'Medium'], ['large', 'Large'], ['xlarge', 'XLarge'], ['2xlarge', '2XLarge']];
         sizes.forEach(item => size.appendChild(new Option(item[1], item[0])));
         projectForm.appendChild(field('Computação (instância)', 'sge-new-project-size', size));
-        projectForm.appendChild(el('p', 'text-muted', 'Plano Supabase: ' + (org ? org.plan : 'definido pela organização') + '. O plano de subscrição é aplicado à organização, não pode ser escolhido por projecto nesta API. O tamanho de computação é escolhido aqui e pode alterar os custos.'));
+        projectForm.appendChild(el('p', 'text-muted', 'Plano Supabase: ' + (planKnown ? org.plan : 'não confirmado') + '. O plano de subscrição é aplicado à organização, não pode ser escolhido por projecto nesta API. O tamanho de computação é escolhido aqui e pode alterar os custos.'));
+        if (!planKnown) projectForm.appendChild(el('p', 'text-muted', 'A Supabase não devolveu o plano desta organização; a criação fica bloqueada para evitar escolher uma dimensão de computação incompatível.'));
 
         const create = el('button', 'btn btn-p mt', '＋ Criar projecto Supabase');
         create.type = 'submit';
+        create.disabled = !planKnown;
         projectForm.appendChild(create);
         projectForm.addEventListener('submit', async event => {
           event.preventDefault();
