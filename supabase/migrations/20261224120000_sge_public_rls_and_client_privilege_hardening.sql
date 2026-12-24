@@ -188,20 +188,24 @@ BEGIN
     RAISE EXCEPTION 'anon/authenticated retain MAINTAIN on a public table';
   END IF;
 
-  -- Per-schema default REVOKE cannot cancel a global default GRANT.
-  -- Fail closed if a global default ACL would reintroduce prohibited rights
-  -- on future public tables created by either supported owner role.
+  -- A per-schema REVOKE cannot cancel a global default GRANT. Also
+  -- inspect schema-local PUBLIC grants and grants inherited through roles.
+  -- Fail closed if future public tables could regain prohibited privileges.
   IF EXISTS (
     SELECT 1
     FROM pg_catalog.pg_default_acl AS d
     CROSS JOIN LATERAL pg_catalog.aclexplode(d.defaclacl) AS a
     WHERE d.defaclobjtype = 'r'
-      AND d.defaclnamespace = 0
+      AND d.defaclnamespace IN (0, 'public'::regnamespace)
       AND d.defaclrole IN ('postgres'::regrole, 'supabase_admin'::regrole)
-      AND a.grantee IN (0, 'anon'::regrole, 'authenticated'::regrole)
+      AND CASE
+        WHEN a.grantee = 0 THEN true
+        ELSE pg_catalog.pg_has_role('anon', a.grantee, 'USAGE')
+          OR pg_catalog.pg_has_role('authenticated', a.grantee, 'USAGE')
+      END
       AND a.privilege_type IN ('TRUNCATE', 'REFERENCES', 'TRIGGER')
   ) THEN
-    RAISE EXCEPTION 'Global default ACL grants prohibited table privileges to PUBLIC/anon/authenticated';
+    RAISE EXCEPTION 'Default ACL grants prohibited table privileges to PUBLIC/anon/authenticated or inherited roles';
   END IF;
 
   IF current_setting('server_version_num')::integer >= 170000 AND EXISTS (
@@ -209,12 +213,16 @@ BEGIN
     FROM pg_catalog.pg_default_acl AS d
     CROSS JOIN LATERAL pg_catalog.aclexplode(d.defaclacl) AS a
     WHERE d.defaclobjtype = 'r'
-      AND d.defaclnamespace = 0
+      AND d.defaclnamespace IN (0, 'public'::regnamespace)
       AND d.defaclrole IN ('postgres'::regrole, 'supabase_admin'::regrole)
-      AND a.grantee IN (0, 'anon'::regrole, 'authenticated'::regrole)
+      AND CASE
+        WHEN a.grantee = 0 THEN true
+        ELSE pg_catalog.pg_has_role('anon', a.grantee, 'USAGE')
+          OR pg_catalog.pg_has_role('authenticated', a.grantee, 'USAGE')
+      END
       AND a.privilege_type = 'MAINTAIN'
   ) THEN
-    RAISE EXCEPTION 'Global default ACL grants MAINTAIN to PUBLIC/anon/authenticated';
+    RAISE EXCEPTION 'Default ACL grants MAINTAIN to PUBLIC/anon/authenticated or inherited roles';
   END IF;
 END;
 $;
