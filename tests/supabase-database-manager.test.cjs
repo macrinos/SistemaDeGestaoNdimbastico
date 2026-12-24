@@ -30,6 +30,11 @@ function createHarness() {
       createClient() {
         return {
           rpc: async () => ({ data: 0, error: null }),
+          auth: {
+            getSession: async () => ({ data: { session: null }, error: null }),
+            getUser: async () => ({ data: { user: null }, error: null }),
+            stopAutoRefresh() {}
+          },
           from() { return { select() { return { limit: async () => ({ error: null }) }; } }; },
           removeAllChannels() {}
         };
@@ -108,6 +113,7 @@ test('exige validação SGE antes de permitir alternância', async () => {
   const validation = await window.SGEProjectRegistry.validate(project.projectId);
   assert.equal(validation.status, 'ready');
   assert.equal(validation.generation, 0);
+  assert.equal(validation.validationLevel, 'rpc');
 
   window.SGEProjectRegistry.activate(project.projectId);
   assert.equal(window._SGE_ACTIVE_CFG.projectId, project.projectId);
