@@ -58,6 +58,8 @@ test('o painel usa RPCs e não escreve directamente nas tabelas de controlo', ()
   assert.ok(allUnsyncedStart >= 0 && allUnsyncedPreflight > allUnsyncedStart && allUnsyncedRead > allUnsyncedPreflight, 'preflight antes das leituras da reconciliação local');
   assert.match(app, /const changedAllowed = changed\.filter/);
   assert.match(app, /if \(!changedAllowed\.length\)/);
+  assert.match(app, /Administrador VIP[\s\S]*_syncQueue\.set[\s\S]*_syncPending = true/);
+  assert.match(app, /dbPutSafe\(col, local\)/);
 });
 
 test('a migração mantém regras privadas e defaults permissivos', () => {
