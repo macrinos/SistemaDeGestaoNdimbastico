@@ -7787,11 +7787,15 @@ async function _sgeLoadTeacherDashboardStats(force){
   assignments.forEach(x=>{const key=x.classe+'_'+x.turma;if(!groups.some(g=>g.key===key))groups.push({key,label:(CLASSES_MAP[x.classe]||x.classe)+' · '+x.turma});});
   return {nome:p.nome||'Sem professor',groups};
  }).sort((a,b)=>a.nome.localeCompare(b.nome,'pt'));
+ const assignedScheduleKeys=new Set(profs.flatMap(p=>_sgeAssignmentsForTeacher(p).map(x=>[
+  _sgeNormalizeClass(x.classe),String(x.turma).trim().toUpperCase(),_sgeCanonicalDisc(x.disciplina)
+ ].join('|'))));
  const orphanGroups=[];
  (Array.isArray(roster.hs)?roster.hs:[]).forEach(schedule=>{
   _sgeAssignmentsForTeacher(schedule).forEach(x=>{
+   const assignmentKey=[_sgeNormalizeClass(x.classe),String(x.turma).trim().toUpperCase(),_sgeCanonicalDisc(x.disciplina)].join('|');
    const key=x.classe+'_'+x.turma;
-   if(!orphanGroups.some(g=>g.key===key))orphanGroups.push({key,label:(CLASSES_MAP[x.classe]||x.classe)+' · '+x.turma});
+   if(!assignedScheduleKeys.has(assignmentKey)&&!orphanGroups.some(g=>g.key===key))orphanGroups.push({key,label:(CLASSES_MAP[x.classe]||x.classe)+' · '+x.turma});
   });
  });
  const displayRows=rows.slice();
