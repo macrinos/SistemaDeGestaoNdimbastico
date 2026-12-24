@@ -920,6 +920,9 @@ async function installFunctions(connection: Json, userId: string, projectId: str
     if (deployed.includes(fn.slug)) continue;
     try {
       const result = await deployPinnedFunction(connection, record.project_ref, fn.slug, fn.name, fn.files, fn.importMap);
+      if (result.status !== "ACTIVE" || result.verify_jwt !== true) {
+        throw new Error("A Edge Function " + fn.slug + " não ficou ACTIVE com verify_jwt=true.");
+      }
       deployed.push(fn.slug);
       install.deployed = deployed;
       install.status = "running";
