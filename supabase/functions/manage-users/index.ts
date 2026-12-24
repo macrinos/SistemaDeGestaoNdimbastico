@@ -506,8 +506,8 @@ Deno.serve(async(req:Request)=>{
      roster.hs=incoming;
     }
    }
-   const previousRows=Array.isArray(old?.data?.profs)?old.data.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor")):[];
-   const incomingRows=roster.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor"));
+   const previousRows=Array.isArray(old?.data?.profs)?old.data.profs.filter((t:any)=>t&&(!t.func||String(t.func).trim().toLowerCase()==="professor")):[];
+   const incomingRows=roster.profs.filter((t:any)=>t&&(!t.func||String(t.func).trim().toLowerCase()==="professor"));
    assertRosterAccountEmailsStable(previousRows,incomingRows);
    if(!isVip)assertNonVipRosterIntegrity(previousRows,incomingRows);
    const updatedAt=new Date().toISOString();
