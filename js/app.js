@@ -124,8 +124,8 @@ let syncPending = false;
 let _lastNotasSyncAt = 0;
 const NOTAS_SYNC_INTERVAL = 10000; // 10 s entre sincronizacoes manuais de notas (onSnapshot faz o tempo real)
 
-function getLastSyncAt() { return parseInt(localStorage.getItem('sge_adm_lastSyncAt_rqmkhnzuovpcgrsbbcdm')||'0'); }
-function setLastSyncAt(ts) { localStorage.setItem('sge_adm_lastSyncAt_rqmkhnzuovpcgrsbbcdm', String(ts)); }
+function getLastSyncAt() { return parseInt(localStorage.getItem(window._sgeProjectStorageKey('sge_adm_lastSyncAt'))||'0'); }
+function setLastSyncAt(ts) { localStorage.setItem(window._sgeProjectStorageKey('sge_adm_lastSyncAt'), String(ts)); }
 let autoSyncTimer = null;
 let autoSyncInterval = null;
 let _quotaBackoffUntil = 0;     // timestamp até quando evitar sync por quota-exceeded
@@ -297,7 +297,7 @@ function _applyUpgrades(db, e) {
 
 function _openDB(version) {
   return new Promise((res, rej) => {
-    const r = indexedDB.open('SGEv4_MCN_rqmkhnzuovpcgrsbbcdm', version);
+    const r = indexedDB.open(window._sgeIndexedDbName(), version);
     r.onupgradeneeded = e => _applyUpgrades(e.target.result, e);
     r.onsuccess = e => res(e.target.result);
     r.onerror = () => rej(r.error);
@@ -320,7 +320,7 @@ function _dbHasRequiredStores(db) {
 
 function _openDB(version) {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open('SGEv4_MCN_rqmkhnzuovpcgrsbbcdm', version);
+    const req = indexedDB.open(window._sgeIndexedDbName(), version);
     req.onupgradeneeded = event => _applyUpgrades(event.target.result, event);
     req.onsuccess = event => resolve(event.target.result);
     req.onerror = () => reject(req.error);
@@ -335,7 +335,7 @@ async function initDB() {
   _dbInitPromise = (async () => {
     // A sonda identifica a versão e os stores sem fechar a ligação principal.
     const info = await new Promise((resolve, reject) => {
-      const probe = indexedDB.open('SGEv4_MCN_rqmkhnzuovpcgrsbbcdm');
+      const probe = indexedDB.open(window._sgeIndexedDbName());
       probe.onupgradeneeded = event => _applyUpgrades(event.target.result, event);
       probe.onsuccess = event => {
         const db = event.target.result;
@@ -899,7 +899,7 @@ async function _sgeGetTeacherRoster(force) {
   let localRoster=null;
   if(!force){
     try {
-      const local=JSON.parse(localStorage.getItem('rh_prof_v2_rqmkhnzuovpcgrsbbcdm')||'null');
+      const local=JSON.parse(localStorage.getItem(window._sgeProjectStorageKey('rh_prof_v2'))||'null');
       if(local&&Array.isArray(local.profs)&&local.dtm&&typeof local.dtm==='object'&&!Array.isArray(local.dtm))localRoster=local;
     } catch(_) {}
     if(localRoster){
@@ -922,14 +922,14 @@ async function _sgeGetTeacherRoster(force) {
     try {
       pending=localStorage.getItem('rh_prof_v2_pending_rqmkhnzuovpcgrsbbcdm')==='1';
       localDirty=localStorage.getItem('rh_prof_v2_local_dirty_rqmkhnzuovpcgrsbbcdm')==='1';
-      localRoster=JSON.parse(localStorage.getItem('rh_prof_v2_rqmkhnzuovpcgrsbbcdm')||'null');
+      localRoster=JSON.parse(localStorage.getItem(window._sgeProjectStorageKey('rh_prof_v2'))||'null');
     } catch(_) {}
     if(pending||localDirty)roster=_sgeMergeAuthoritativeTeacherRemovals(localRoster,remoteRoster);
     const rosterRaw = JSON.stringify(roster);
     if (rosterRaw !== _sgeTeacherDashboardStatsSourceRaw) _sgeTeacherDashboardStatsDirty = true;
     _sgeTeacherRosterCache=roster; _sgeTeacherRosterCacheAt=Date.now();
     // Preserva alterações locais pendentes e aplica apenas remoções confirmadas pelo servidor.
-    try { localStorage.setItem('rh_prof_v2_rqmkhnzuovpcgrsbbcdm', JSON.stringify(roster)); }
+    try { localStorage.setItem(window._sgeProjectStorageKey('rh_prof_v2'), JSON.stringify(roster)); }
     catch(error) { console.warn('[SGE] Não foi possível guardar o roster local:', error); }
   }
   return roster;
@@ -1162,7 +1162,7 @@ async function _sgeReconcileDeletedTeacherReferences(teacherId){
   if(!updated||!Array.isArray(updated.profs))throw new Error('O servidor não devolveu um roster válido.');
   window._sgeTeacherRosterUpdatedAt=result.data.updated_at||null;
   _sgeTeacherRosterCache=updated;_sgeTeacherRosterCacheAt=Date.now();
-  localStorage.setItem('rh_prof_v2_rqmkhnzuovpcgrsbbcdm',JSON.stringify(updated));
+  localStorage.setItem(window._sgeProjectStorageKey('rh_prof_v2'),JSON.stringify(updated));
   _sgeApplyLocalTeacherRosterDirectors();
   toast('Referências antigas regularizadas. Os horários foram preservados como «Sem professor».','success');
   await loadDefProfDiscs(true);
@@ -1929,7 +1929,7 @@ let _sbManualPaused = false; // true = utilizador pausou manualmente
 
 function _pausarSupabaseManual() {
   _sbManualPaused = true;
-  try { localStorage.setItem('sge_sb_manual_paused', '1'); } catch(_) {}
+  try { localStorage.setItem(window._sgeProjectStorageKey('sge_sb_manual_paused'), '1'); } catch(_) {}
 
   // 1. Parar todos os listeners onSnapshot
   if (_histListenerUnsubscribe)   { try { _histListenerUnsubscribe();   } catch(_) {} _histListenerUnsubscribe   = null; }
@@ -1968,7 +1968,7 @@ function _pausarSupabaseManual() {
 async function _retomarSupabaseManual() {
   if (!SB || !isOnline) { toast('Sem ligação à internet. Verifique a sua rede.', 'warning'); return; }
   _sbManualPaused = false;
-  try { localStorage.removeItem('sge_sb_manual_paused'); } catch(_) {}
+  try { localStorage.removeItem(window._sgeProjectStorageKey('sge_sb_manual_paused')); } catch(_) {}
 
   const ss = document.getElementById('sync-status');
   if (ss) ss.textContent = '🔄 A reconectar à BD...';
@@ -2674,9 +2674,9 @@ async function _syncToSupabaseManual(silent) {
       throw new Error(reason);
     }
     try {
-      localStorage.setItem('sge_sync_secondary_check_rqmkhnzuovpcgrsbbcdm', String(Date.now()));
+      localStorage.setItem(window._sgeProjectStorageKey('sge_sync_secondary_check'), String(Date.now()));
       const historyUserId = String(currentUser && currentUser.id || '').replace(/[^a-zA-Z0-9_-]/g, '_');
-      if (historyUserId) localStorage.setItem('sge:academic-history:sync-generation:' + historyUserId, String(Date.now()));
+      if (historyUserId) localStorage.setItem(window._sgeProjectStorageKey('sge_academic_history_sync_generation') + ':' + historyUserId, String(Date.now()));
     } catch(_) {}
     const pendentes = typeof service.flushPendentes === 'function'
       ? await service.flushPendentes(true) : null;
@@ -3233,7 +3233,7 @@ async function login() {
     _clearRateLimit(email);
     currentUser = user;
     isVip = await calcIsVip(user); user.isVip = isVip;
-    try { localStorage.setItem('sge_adm_session_id', user.id); } catch(e) {}
+    try { localStorage.setItem(window._sgeProjectStorageKey('sge_adm_session_id'), user.id); } catch(e) {}
     logAction('login', 'sistema', user.nome + ' entrou (nova senha após reset)');
     toast('✅ Nova senha definida com sucesso!', 'success');
     await iniciarSessaoUI(user);
@@ -3268,7 +3268,7 @@ async function login() {
   currentUser = user;
   isVip = await calcIsVip(user); user.isVip = isVip;
   // Guardar ID da sessão para restauração automática ao recarregar (não é usado para autenticação)
-  try { localStorage.setItem('sge_adm_session_id', user.id); } catch(e) {}
+  try { localStorage.setItem(window._sgeProjectStorageKey('sge_adm_session_id'), user.id); } catch(e) {}
   logAction('login', 'sistema', user.nome + ' entrou no sistema (' + user.cargo + ')');
   await iniciarSessaoUI(user);
 }
@@ -3655,7 +3655,7 @@ async function limparHistorico() {
       await Promise.all(snap.docs.map(d => deleteDoc(doc(collection(db,'historico'), d.id))));
     } catch(e) { console.warn('Erro ao limpar histórico BD:', e); }
   }
-  localStorage.removeItem('sge_adm_lastSyncAt_rqmkhnzuovpcgrsbbcdm');
+  localStorage.removeItem(window._sgeProjectStorageKey('sge_adm_lastSyncAt'));
   toast('Histórico apagado.', 'success');
   loadHistorico();
 }
@@ -5478,7 +5478,7 @@ function _sgeApplyTeacherRosterDirectors(roster){
 }
 function _sgeApplyLocalTeacherRosterDirectors(){
  try{
-  const roster=JSON.parse(localStorage.getItem('rh_prof_v2_rqmkhnzuovpcgrsbbcdm')||'null');
+  const roster=JSON.parse(localStorage.getItem(window._sgeProjectStorageKey('rh_prof_v2'))||'null');
   return _sgeApplyTeacherRosterDirectors(roster);
  }catch(_){return false;}
 }
@@ -5504,7 +5504,7 @@ function _sgeHandleLocalTeacherRosterChange(){
  }
 }
 window.addEventListener('storage',event=>{
- if(!event||event.key!=='rh_prof_v2_rqmkhnzuovpcgrsbbcdm')return;
+ if(!event||event.key!==window._sgeProjectStorageKey('rh_prof_v2'))return;
  _sgeHandleLocalTeacherRosterChange();
 });
 function _carregarTab(n) {
@@ -5526,7 +5526,7 @@ function _carregarTab(n) {
     // Se offline, restaurar snapshot do cache local antes de tentar carregar
     if (!isOnline) {
       try {
-        const _c = JSON.parse(localStorage.getItem('sge_dash_cache') || 'null');
+        const _c = JSON.parse(localStorage.getItem(window._sgeProjectStorageKey('sge_dash_cache')) || 'null');
         if (_c) {
           sv_inner('ds-tot', _c.tot);
           sv_inner('ds-mf', 'M:'+_c.masc+' F:'+_c.fem);
@@ -5861,7 +5861,7 @@ async function loadDash(){
   sv_inner('ds-bkp',S.bkpDate?'Backup: '+new Date(S.bkpDate).toLocaleDateString('pt-AO'):'Backup: --');
 
   const _dashSnap = { tot:alunos.length, masc, fem, cls:clSet.size, trm:trSet.size, ts:Date.now() };
-  try { localStorage.setItem('sge_dash_cache', JSON.stringify(_dashSnap)); } catch(e) {}
+  try { localStorage.setItem(window._sgeProjectStorageKey('sge_dash_cache'), JSON.stringify(_dashSnap)); } catch(e) {}
 
   // Gráficos, estatísticas de professores e histórico são complementares.
   // Executá-los quando o navegador tiver oportunidade, sem bloquear a navegação.
@@ -7777,7 +7777,7 @@ async function _sgeLoadTeacherRoster(force, localOnly){
  if(localOnly){
   if(_sgeTeacherRosterCache&&Date.now()-_sgeTeacherRosterCacheAt<30000)return _sgeTeacherRosterCache;
   try{
-   const local=JSON.parse(localStorage.getItem('rh_prof_v2_rqmkhnzuovpcgrsbbcdm')||'null');
+   const local=JSON.parse(localStorage.getItem(window._sgeProjectStorageKey('rh_prof_v2'))||'null');
    if(local&&Array.isArray(local.profs)&&local.dtm&&typeof local.dtm==='object'&&!Array.isArray(local.dtm)){
     _sgeTeacherRosterCache=local;_sgeTeacherRosterCacheAt=Date.now();return local;
    }
@@ -7929,12 +7929,12 @@ async function _sgeLoadTeacherDashboardStats(force){
  sv_inner('ds-prof-turmas',total);
  const box=document.getElementById('ds-prof-list');
  if(box)box.innerHTML=displayRows.length?displayRows.map(x=>'<div style="display:flex;justify-content:space-between;gap:12px;padding:8px 4px;border-bottom:1px solid var(--br)"><b>'+escHTML(x.nome)+'</b><span style="text-align:right;color:var(--tx2)">'+x.groups.length+' turma(s)'+(x.groups.length?' · '+x.groups.map(g=>escHTML(g.label)).join(', '):' · Sem turma no horário')+'</span></div>').join(''):'<div class="empty">Ainda não existe uma lista de professores sincronizada.</div>';
- _sgeTeacherDashboardStatsSourceRaw = localStorage.getItem('rh_prof_v2_rqmkhnzuovpcgrsbbcdm') || null;
+ _sgeTeacherDashboardStatsSourceRaw = localStorage.getItem(window._sgeProjectStorageKey('rh_prof_v2')) || null;
  _sgeTeacherDashboardStatsDirty = false;
 }
 
 window.addEventListener('focus',function(){
- const rosterRaw = localStorage.getItem('rh_prof_v2_rqmkhnzuovpcgrsbbcdm') || null;
+ const rosterRaw = localStorage.getItem(window._sgeProjectStorageKey('rh_prof_v2')) || null;
  if (rosterRaw !== _sgeTeacherDashboardStatsSourceRaw) {
   _sgeTeacherDashboardStatsDirty = true;
   _sgeTeacherRosterCache = null; _sgeTeacherRosterCacheAt = 0;
@@ -8673,7 +8673,7 @@ async function _sgeGuardarVotoConselho(ano, classe, turma, alunoId, voto) {
     }
   } finally { window.__SGE_SUPPRESS_AUTO_SYNC = anterior || false; }
   try {
-    localStorage.setItem('cn_acta_' + ano + '_' + classe + '_' + turma, JSON.stringify(data));
+    localStorage.setItem(window._sgeProjectStorageKey('cn_acta') + '_' + ano + '_' + classe + '_' + turma, JSON.stringify(data));
   } catch (e) {}
   return data;
 }
@@ -8770,7 +8770,7 @@ async function loadConselho(){
   // Depois da aprovação oficial, os alunos votados deixam de ser candidatos;
   // a acta tem, ainda assim, de continuar acessível para consulta/impressão.
   const _estadoCN = await _sgeCarregarEstadoConselho(S.ano, c, t);
-  const _actaKey = 'cn_acta_'+S.ano+'_'+c+'_'+t;
+  const _actaKey = window._sgeProjectStorageKey('cn_acta')+'_'+S.ano+'_'+c+'_'+t;
   let _actaSalva = _estadoCN.acta || _estadoCN.draft || {};
   if (!Object.keys(_actaSalva).length) {
     try { const _raw=localStorage.getItem(_actaKey); if(_raw) _actaSalva=JSON.parse(_raw); } catch(e){}
@@ -11136,22 +11136,23 @@ async function limparDadosNavegacao() {
 
   const protectedKeys = new Set([
     'sge_supabase_config', 'sge_active_fb_config', 'sge_lic_state',
+    'sge_database_projects_v1', 'sge_active_database_project_id', 'sge_school_id', 'sge_last_project_id',
     'sge_supabase_active_label', 'sge_cfg_k', 'sge_cfg_p',
     'sge_cfg_a', 'sge_cfg_l', 'sge_c_param', 'sge_lic_param'
   ]);
-  const dbName = 'SGEv4_MCN_rqmkhnzuovpcgrsbbcdm';
+  const dbName = window._sgeIndexedDbName();
 
   try {
     // Remover apenas chaves pertencentes ao SGE; preservar ligação e licença.
     let localRemoved = 0;
     for (const key of Object.keys(localStorage)) {
-      if (/^sge/i.test(key) && !protectedKeys.has(key)) {
+      if (window._sgeIsCurrentProjectStorageKey(key) && !protectedKeys.has(key)) {
         localStorage.removeItem(key);
         localRemoved++;
       }
     }
     for (const key of Object.keys(sessionStorage)) {
-      if (/^sge/i.test(key) && !protectedKeys.has(key)) sessionStorage.removeItem(key);
+      if (window._sgeIsCurrentProjectStorageKey(key) && !protectedKeys.has(key)) sessionStorage.removeItem(key);
     }
 
     // Cookies próprios do SGE. Cookies de autenticação Supabase (sb-*) não são tocados.
@@ -11284,7 +11285,7 @@ async function resetarSistemaEscolar() {
 
     // Ao remover o marcador, o arranque seguinte força a limpeza de todos os
     // stores operacionais antes de qualquer sincronização, sem apagar a sessão.
-    try { localStorage.removeItem('sge_reset_generation'); } catch (e) {}
+    try { localStorage.removeItem(window._sgeProjectStorageKey('sge_reset_generation')); } catch (e) {}
     try {
       for (let i = localStorage.length - 1; i >= 0; i--) {
         const key = localStorage.key(i);
@@ -11303,7 +11304,7 @@ async function resetarSistemaEscolar() {
     } catch (e) {}
     if (Number.isSafeInteger(generationBefore) && Number.isSafeInteger(generationAfter) && generationAfter > generationBefore) {
       show('O servidor avançou a geração para ' + generationAfter + ', pelo que a limpeza da base de dados foi executada. A resposta final perdeu-se; os passos de contas/ficheiros podem necessitar de auditoria. A aplicação será recarregada para invalidar caches antigos.');
-      try { localStorage.removeItem('sge_reset_generation'); } catch (e) {}
+      try { localStorage.removeItem(window._sgeProjectStorageKey('sge_reset_generation')); } catch (e) {}
       setTimeout(() => window.location.reload(), 3000);
       return;
     }
@@ -14016,7 +14017,7 @@ function bindEvents(){
     if (typeof window._sgeLimparCachePautas === 'function') window._sgeLimparCachePautas();
     currentUser = null;
     isVip = false;
-    localStorage.removeItem('sge_adm_session_id');
+    localStorage.removeItem(window._sgeProjectStorageKey('sge_adm_session_id'));
     document.getElementById('login-email').value = '';
     document.getElementById('login-password').value = '';
     document.getElementById('login-error').textContent = '';
@@ -15148,7 +15149,7 @@ if (btnAddDt) btnAddDt.addEventListener('click', async ()=>{
 // Funções para obter permissões
 function getPermTabsAcesso() {
   try {
-    const raw = localStorage.getItem('sge_adm_permissoes_tabs_acesso_rqmkhnzuovpcgrsbbcdm');
+    const raw = localStorage.getItem(window._sgeProjectStorageKey('sge_adm_permissoes_tabs_acesso'));
     if (raw) return JSON.parse(raw);
   } catch(e) {}
   return [...DEFAULT_TEACHER_TABS_ACESSO];
@@ -15156,7 +15157,7 @@ function getPermTabsAcesso() {
 
 function getPermTabsEdicao() {
   try {
-    const raw = localStorage.getItem('sge_adm_permissoes_tabs_edicao_rqmkhnzuovpcgrsbbcdm');
+    const raw = localStorage.getItem(window._sgeProjectStorageKey('sge_adm_permissoes_tabs_edicao'));
     if (raw) return JSON.parse(raw);
   } catch(e) {}
   return [...DEFAULT_TEACHER_TABS_EDICAO];
@@ -15164,7 +15165,7 @@ function getPermTabsEdicao() {
 
 function getPermBtns() {
   try {
-    const raw = localStorage.getItem('sge_adm_permissoes_btns_rqmkhnzuovpcgrsbbcdm');
+    const raw = localStorage.getItem(window._sgeProjectStorageKey('sge_adm_permissoes_btns'));
     if (raw) return JSON.parse(raw);
   } catch(e) {}
   // Acções administrativas críticas ficam ocultas por padrão para professores.
@@ -15172,15 +15173,15 @@ function getPermBtns() {
 }
 
 function setPermTabsAcesso(arr) {
-  localStorage.setItem('sge_adm_permissoes_tabs_acesso_rqmkhnzuovpcgrsbbcdm', JSON.stringify(arr));
+  localStorage.setItem(window._sgeProjectStorageKey('sge_adm_permissoes_tabs_acesso'), JSON.stringify(arr));
 }
 
 function setPermTabsEdicao(arr) {
-  localStorage.setItem('sge_adm_permissoes_tabs_edicao_rqmkhnzuovpcgrsbbcdm', JSON.stringify(arr));
+  localStorage.setItem(window._sgeProjectStorageKey('sge_adm_permissoes_tabs_edicao'), JSON.stringify(arr));
 }
 
 function setPermBtns(arr) {
-  localStorage.setItem('sge_adm_permissoes_btns_rqmkhnzuovpcgrsbbcdm', JSON.stringify(arr));
+  localStorage.setItem(window._sgeProjectStorageKey('sge_adm_permissoes_btns'), JSON.stringify(arr));
 }
 
 // Carregar permissões da BD
@@ -15202,9 +15203,9 @@ async function carregarPermissoesDoSupabase() {
     if (!Array.isArray(data.tabsAcesso) || !Array.isArray(data.tabsEdicao) || !Array.isArray(data.btns)) {
       throw new Error('O registo de permissões existe, mas tem uma estrutura incompleta.');
     }
-    localStorage.setItem('sge_adm_permissoes_tabs_acesso_rqmkhnzuovpcgrsbbcdm', JSON.stringify(data.tabsAcesso));
-    localStorage.setItem('sge_adm_permissoes_tabs_edicao_rqmkhnzuovpcgrsbbcdm', JSON.stringify(data.tabsEdicao));
-    localStorage.setItem('sge_adm_permissoes_btns_rqmkhnzuovpcgrsbbcdm', JSON.stringify(data.btns));
+    localStorage.setItem(window._sgeProjectStorageKey('sge_adm_permissoes_tabs_acesso'), JSON.stringify(data.tabsAcesso));
+    localStorage.setItem(window._sgeProjectStorageKey('sge_adm_permissoes_tabs_edicao'), JSON.stringify(data.tabsEdicao));
+    localStorage.setItem(window._sgeProjectStorageKey('sge_adm_permissoes_btns'), JSON.stringify(data.btns));
     return true;
   } catch(e) {
     console.error('[SGE] Erro ao carregar permissões do Supabase:', e);
@@ -15545,13 +15546,13 @@ function setupPermissoesListener() {
         console.log('🔄 Permissões atualizadas:', data);
         
         if (data.tabsAcesso) {
-          localStorage.setItem('sge_adm_permissoes_tabs_acesso_rqmkhnzuovpcgrsbbcdm', JSON.stringify(data.tabsAcesso));
+          localStorage.setItem(window._sgeProjectStorageKey('sge_adm_permissoes_tabs_acesso'), JSON.stringify(data.tabsAcesso));
         }
         if (data.tabsEdicao) {
-          localStorage.setItem('sge_adm_permissoes_tabs_edicao_rqmkhnzuovpcgrsbbcdm', JSON.stringify(data.tabsEdicao));
+          localStorage.setItem(window._sgeProjectStorageKey('sge_adm_permissoes_tabs_edicao'), JSON.stringify(data.tabsEdicao));
         }
         if (data.btns) {
-          localStorage.setItem('sge_adm_permissoes_btns_rqmkhnzuovpcgrsbbcdm', JSON.stringify(data.btns));
+          localStorage.setItem(window._sgeProjectStorageKey('sge_adm_permissoes_btns'), JSON.stringify(data.btns));
         }
         
         // Aplicar em tempo real a professores activos
@@ -16760,14 +16761,14 @@ function _iniciarCheckerPrazo() {
 
 function _carregarNotifLidas() {
   try {
-    const raw = localStorage.getItem('sge_notif_lidas');
+    const raw = localStorage.getItem(window._sgeProjectStorageKey('sge_notif_lidas'));
     _notifLidas = raw ? new Set(JSON.parse(raw)) : new Set();
   } catch(e) { _notifLidas = new Set(); }
 }
 
 function _guardarNotifLidas() {
   try {
-    localStorage.setItem('sge_notif_lidas', JSON.stringify([..._notifLidas]));
+    localStorage.setItem(window._sgeProjectStorageKey('sge_notif_lidas'), JSON.stringify([..._notifLidas]));
   } catch(e) {}
 }
 
@@ -17079,7 +17080,7 @@ async function init(){
   try{
     // ── BLOQUEIO IMEDIATO se licença foi revogada na sessão anterior ──────────
     try {
-      if (localStorage.getItem('sge_licence_revoked') === '1') {
+      if (localStorage.getItem(window._sgeProjectStorageKey('sge_licence_revoked')) === '1') {
         // Verificar se continua revogado no servidor antes de bloquear permanentemente
         // Por segurança, bloquear imediatamente e deixar o listener de licença desbloquear se necessário
         document.getElementById('main-system') && (document.getElementById('main-system').style.display = 'none');
@@ -17105,52 +17106,15 @@ async function init(){
       document.body.appendChild(toastContainer);
     }
     
-    // ── RESET DO INDEXEDDB QUANDO MUDA A ESCOLA ─────────────────────────────
-    // O IndexedDB 'SGEv4' é partilhado por todo o domínio. Se a escola activa
-    // mudou (projectId diferente do último registado), apagar o IDB inteiro antes
-    // de abrir, para que a nova escola comece com dados limpos da sua BD.
-    await (async function _resetIDBIfSchoolChanged() {
-      try {
-        // v6: usar sge_school_id como fonte de verdade (isolamento por escola)
-        // Fallback para sge_active_fb_config por retrocompatibilidade
-        let currentProjectId = localStorage.getItem('sge_school_id');
-        if (!currentProjectId) {
-          const activeCfgRaw = localStorage.getItem('sge_active_fb_config');
-          if (activeCfgRaw) {
-            try {
-              const activeCfg = JSON.parse(activeCfgRaw);
-              currentProjectId = activeCfg && activeCfg.projectId;
-            } catch(_e) {}
-          }
-        }
-        // Tentar obter via _SGE_ACTIVE_CFG (definido pelo supabase-init v6)
-        if (!currentProjectId && window._SGE_ACTIVE_CFG) {
-          currentProjectId = window._SGE_ACTIVE_CFG.projectId;
-        }
-        if (!currentProjectId) return;
-
-        const lastProjectId = localStorage.getItem('sge_last_project_id');
-
-        if (lastProjectId && lastProjectId !== currentProjectId) {
-          // Escola mudou — apagar IndexedDB desta escola anterior
-          console.log('[SGE] Escola mudou (' + lastProjectId + ' → ' + currentProjectId + ') — a limpar IndexedDB...');
-          await new Promise((resolve) => {
-            const req = indexedDB.deleteDatabase('SGEv4');
-            req.onsuccess = () => { console.log('[SGE] IndexedDB limpo para nova escola.'); resolve(); };
-            req.onerror   = () => { console.warn('[SGE] Erro ao limpar IDB:', req.error); resolve(); };
-            req.onblocked = () => { console.warn('[SGE] IDB bloqueado — feche outros separadores.'); resolve(); };
-          });
-          // Limpar sessão anterior (utilizadores da outra escola)
-          localStorage.removeItem('sge_adm_session_id');
-        }
-
-        // Registar o projectId activo
-        localStorage.setItem('sge_last_project_id', currentProjectId);
-      } catch(e) {
-        console.warn('[SGE] _resetIDBIfSchoolChanged erro:', e);
-      }
-    })();
-    // ────────────────────────────────────────────────────────────────────────
+    // ── ISOLAMENTO DA INDEXEDDB POR PROJECTO ───────────────────────────────
+    // Cada projecto usa a sua própria base local. Nunca apagar a cache do
+    // projecto anterior ao alternar: filas offline e sessões ficam preservadas.
+    try {
+      const currentProjectId = String(window._SGE_ACTIVE_CFG && window._SGE_ACTIVE_CFG.projectId || localStorage.getItem('sge_school_id') || '');
+      if (currentProjectId) localStorage.setItem('sge_last_project_id', currentProjectId);
+    } catch (error) {
+      console.warn('[SGE] Não foi possível registar o projecto local activo:', error);
+    }
 
     await initDB();
     // Persistir localmente qualquer evento de arranque; sem envio remoto.
@@ -17173,7 +17137,7 @@ async function init(){
     // ── Restaurar sessão ao recarregar a página ──────────────────────────
     // Validação SEMPRE feita no Supabase (nunca só IDB). sge_adm_session_id é
     // apenas uma pista de qual user buscar; a validação final vem da BD.
-    const savedSessionId = localStorage.getItem('sge_adm_session_id');
+    const savedSessionId = localStorage.getItem(window._sgeProjectStorageKey('sge_adm_session_id'));
     if (savedSessionId) {
       try {
         let user = null;
@@ -17207,11 +17171,11 @@ async function init(){
           }
           return; // Sessao restaurada, nao mostrar ecra de login
         } else {
-          localStorage.removeItem('sge_adm_session_id');
+          localStorage.removeItem(window._sgeProjectStorageKey('sge_adm_session_id'));
         }
       } catch(e) {
         console.warn('Erro ao restaurar sessao:', e);
-        localStorage.removeItem('sge_adm_session_id');
+        localStorage.removeItem(window._sgeProjectStorageKey('sge_adm_session_id'));
       }
     }
     // Sem sessao valida — garantir que ecra de login esta visivel
@@ -17259,7 +17223,7 @@ async function init(){
 // Após initSupabase, adicionar:
 // Restaurar estado de pausa manual se o utilizador a tinha activa
 try {
-  if (localStorage.getItem('sge_sb_manual_paused') === '1') {
+  if (localStorage.getItem(window._sgeProjectStorageKey('sge_sb_manual_paused')) === '1') {
     _sbManualPaused = true;
     console.log('[SGE] BD estava pausada manualmente — mantendo pausada.');
   }
@@ -17358,7 +17322,7 @@ async function saveSettings() {
       console.warn('⚠️ Função saveCfg não encontrada');
       // Fallback: guardar no localStorage
       try {
-        localStorage.setItem('sge_settings', JSON.stringify(S));
+        localStorage.setItem(window._sgeProjectStorageKey('sge_settings'), JSON.stringify(S));
       } catch(e) {
         console.error('Erro ao guardar no localStorage:', e);
       }
@@ -17658,12 +17622,12 @@ async function guardarEmojiPerfil(emoji) {
     currentUser = { ...currentUser, emojiPerfil: emoji };
     window.currentUser = currentUser;
     try {
-      const cached = JSON.parse(localStorage.getItem('sge_offline_profile') || 'null');
+      const cached = JSON.parse(localStorage.getItem(window._sgeProjectStorageKey('sge_offline_profile')) || 'null');
       if (cached && cached.userId === uid && cached.profile) {
         cached.profile.avatar_emoji = emoji;
-        localStorage.setItem('sge_offline_profile', JSON.stringify(cached));
+        localStorage.setItem(window._sgeProjectStorageKey('sge_offline_profile'), JSON.stringify(cached));
       }
-      if (!online) localStorage.setItem('sge_pending_profile_emoji_' + uid, emoji);
+      if (!online) localStorage.setItem(window._sgeProjectStorageKey('sge_pending_profile_emoji') + '_' + uid, emoji);
     } catch(cacheError) {
       console.warn('[SGE] Não foi possível actualizar a cópia offline do perfil:', cacheError);
     }
@@ -17701,10 +17665,10 @@ async function guardarEmojiPerfil(emoji) {
       const trigger = document.getElementById('sge-profile-emoji-btn');
       if (trigger) trigger.textContent = emojiAnterior + ' Emoji do perfil';
       try {
-        const cached = JSON.parse(localStorage.getItem('sge_offline_profile') || 'null');
+        const cached = JSON.parse(localStorage.getItem(window._sgeProjectStorageKey('sge_offline_profile')) || 'null');
         if (cached && cached.userId === uid && cached.profile) {
           cached.profile.avatar_emoji = emojiAnterior;
-          localStorage.setItem('sge_offline_profile', JSON.stringify(cached));
+          localStorage.setItem(window._sgeProjectStorageKey('sge_offline_profile'), JSON.stringify(cached));
         }
         localStorage.removeItem('sge_pending_profile_emoji_' + uid);
       } catch(e) {}
