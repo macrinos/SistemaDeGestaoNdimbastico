@@ -126,7 +126,7 @@ A Edge Function `manage-users` foi novamente implantada no projecto experimental
 
 Verificações estáticas finais confirmaram a presença de todas as guardas acima. O deploy foi aceite pelo Supabase e a função ficou activa. Não foram executados testes HTTP autenticados nem testes dinâmicos com perfis VIP/não VIP: o projecto experimental continua com zero utilizadores Auth, perfis, registos de professores e permissões de professores. A certificação dinâmica permanece pendente; não foram criadas contas de teste nem dados escolares.
 
-A branch continua isolada. A `main` permanece no commit `d9c86c7c3f2dee0a2f8181ff4cebf935b6af87c0`; nenhuma migração ou Edge Function foi aplicada na MCN ou em produção. A comparação com `main` em 2026-12-24 indica 125 commits à frente e 15 atrás; a branch inclui trabalho anterior de baseline/segurança e alterações não pertencentes ao gestor. Não deve ser integrada integralmente sem primeiro isolar os commits/ficheiros do objectivo activo.
+A branch continua isolada. A `main` permanece no commit `d9c86c7c3f2dee0a2f8181ff4cebf935b6af87c0`; nenhuma migração ou Edge Function foi aplicada na MCN ou em produção. A comparação com `main` em 2026-12-24 indica 127 commits à frente e 15 atrás; a branch inclui trabalho anterior de baseline/segurança e alterações não pertencentes ao gestor. Não deve ser integrada integralmente sem primeiro isolar os commits/ficheiros do objectivo activo.
 
 ## Contagens esperadas
 
