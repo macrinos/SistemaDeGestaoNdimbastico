@@ -11,6 +11,7 @@ const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 test('painel VIP só é carregado dentro do Controlo de Acessos', () => {
   const html = read('index.html');
   const app = read('js/app.js');
+  const history = read('js/academic-history.js');
   const moduleSource = read('js/sge-log-controls.js');
   const sw = read('sw.js');
   const tab = html.indexOf('<div class="tab-pane" id="tab-controlo">');
@@ -62,6 +63,12 @@ test('o painel usa RPCs e não escreve directamente nas tabelas de controlo', ()
   assert.match(app, /if \(!changedAllowed\.length\)/);
   assert.match(app, /Administrador VIP[\s\S]*_syncQueue\.set[\s\S]*_syncPending = true/);
   assert.match(app, /dbPutSafe\(col, local\)/);
+  const historyPreflight = history.indexOf('sge_check_log_operation');
+  const historyWrite = history.indexOf('client.rpc(name,args||{})');
+  assert.ok(historyPreflight >= 0 && historyWrite > historyPreflight, 'preflight antes das RPCs de escrita do Histórico Escolar');
+  assert.match(history, /academic_history_write/);
+  assert.match(history, /commit_academic_history_import_ready_rows/);
+  assert.match(history, /save_manual_academic_history_term/);
 });
 
 test('a migração mantém regras privadas e defaults permissivos', () => {
