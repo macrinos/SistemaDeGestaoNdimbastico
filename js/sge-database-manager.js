@@ -511,9 +511,37 @@
                      project.health.schema_install.status === 'ambiguous') {
             card.appendChild(el('p', 'text-muted mt', 'Instalação suspensa por resultado incerto. Verifica manualmente o histórico de migrações no Dashboard antes de qualquer repetição.'));
           } else if (project.status === 'active' && project.health && project.health.schema_status === 'installed' &&
-                     project.health.provisioning_status !== 'ready') {
-            card.appendChild(el('p', 'text-muted mt', 'Esquema SGE instalado. A configuração Auth, criação da conta VIP, Edge Functions, Storage e Realtime ainda está pendente; o registo permanece bloqueado.'));
-          } else if (project.status === 'active' && project.health && project.health.provisioning_status === 'ready' && project.publishable_key) {
+                     project.health.functions_status !== 'installed') {
+            const deployFunctions = el('button', 'btn btn-p btn-sm mt', '⚙ Instalar Edge Functions SGE');
+            deployFunctions.type = 'button';
+            deployFunctions.addEventListener('click', async () => {
+              if (!confirm('Instalar as Edge Functions oficiais manage-users e reset-system neste projecto? A função reset-system ficará protegida por JWT e só poderá ser usada pelo Administrador VIP.')) return;
+              deployFunctions.disabled = true;
+              try {
+                const result = await provisionerCall('install_functions', {
+                  connection_id: project.connection_id,
+                  project_id: project.id
+                });
+                const progress = result.progress || {};
+                if (progress.status === 'failed') {
+                  show('A instalação das Edge Functions parou: ' + (progress.last_error || 'erro não identificado'), 'error');
+                } else {
+                  show('Edge Functions SGE instaladas: ' + (progress.deployed || 0) + '/' + (progress.total || 2) +
+                    '. Ainda falta configurar Auth, criar a conta VIP e configurar Storage e Realtime.', 'success');
+                }
+                await loadStatus();
+              } catch (error) {
+                show(error.message || String(error), 'error');
+                try { await loadStatus(); } catch (_) {}
+              } finally {
+                deployFunctions.disabled = false;
+              }
+            });
+            card.appendChild(deployFunctions);
+          } else if (project.status === 'active' && project.health && project.health.schema_status === 'installed' &&
+                     project.health.functions_status === 'installed' && project.health.provisioning_status !== 'ready') {
+            card.appendChild(el('p', 'text-muted mt', 'Esquema e Edge Functions SGE instalados. A configuração Auth, criação da conta VIP, Storage e Realtime ainda está pendente; o registo permanece bloqueado.'));
+          } else if (project.status === 'active' && project.health && project.provisioning_status === 'ready' && project.publishable_key) {
             const register = el('button', 'btn btn-p btn-sm mt', 'Registar no SGE');
             register.type = 'button';
             register.addEventListener('click', async () => {
