@@ -24,7 +24,7 @@ const admin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
   auth: { persistSession: false, autoRefreshToken: false }
 });
 
-const MIGRATION_SOURCE_COMMIT = "d336b8dded7eaf86f602e9440ff21e2d1ca65ca7";
+const MIGRATION_SOURCE_COMMIT = "55ac4d14259e987fdad3ffd2c156be580ca826ce";
 const MIGRATION_PATHS = [
   "supabase/migrations/20261220000841_mcn_rebuild_01_academic_history_tables.sql",
   "supabase/migrations/20261220000848_mcn_rebuild_02_academic_year_and_core_tables.sql",
@@ -108,7 +108,8 @@ const MIGRATION_PATHS = [
   "supabase/migrations/20261224201146_sge_database_manager_sequence_privileges.sql",
   "supabase/migrations/20261224201247_sge_database_manager_schema_status.sql",
   "supabase/migrations/20261224202955_sge_selective_database_transfer_rpc.sql",
-  "supabase/migrations/20261224211820_sge_database_manager_delete_secret.sql"
+  "supabase/migrations/20261224211820_sge_database_manager_delete_secret.sql",
+  "supabase/migrations/20261224214028_sge_seed_reset_generation_state.sql"
 ];
 
 type Json = Record<string, any>;
