@@ -27,9 +27,23 @@ function invalidateStudentHistoryCacheForCurrentUser(){
  try{localStorage.setItem('sge:academic-history:sync-generation:'+userId,String(Date.now()));}catch(_){}
  studentHistoryMemoryCache.clear();
 }
+const WRITE_RPCS = new Set([
+ 'create_academic_history_import',
+ 'stage_academic_history_rows',
+ 'replace_academic_history_import_with_rows',
+ 'review_academic_history_row',
+ 'review_academic_history_rows_bulk',
+ 'commit_academic_history_import_ready_rows',
+ 'delete_academic_history_import_pending',
+ 'save_manual_academic_history_term'
+]);
 async function rpc(name,args){
  const client=sb();
  if(!client) throw new Error('A ligação autenticada ao Supabase ainda não está pronta.');
+ if(WRITE_RPCS.has(name)){
+  const {error:permissionError}=await client.rpc('sge_check_log_operation',{p_operation:'academic_history_write'});
+  if(permissionError) throw new Error(permissionError.message||'A gestão do Histórico Escolar foi bloqueada pelo Administrador VIP.');
+ }
  const {data,error}=await client.rpc(name,args||{});
  if(error) throw new Error(error.message||('Falha em '+name));
  if(name==='commit_academic_history_import_ready_rows'||name==='save_manual_academic_history_term')invalidateStudentHistoryCacheForCurrentUser();
