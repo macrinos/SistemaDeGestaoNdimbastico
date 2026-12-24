@@ -2323,6 +2323,25 @@ async function flushSyncQueue(silent, incluirHistorico) {
   }
 
   try {
+    // Validar no servidor antes de consultar documentos da fila. Em caso de
+    // bloqueio, a fila em memória permanece intacta e não há GETs remotos.
+    const client = SB.db && SB.db._supabaseClient;
+    if (!client || typeof client.rpc !== 'function') {
+      if (ss) ss.textContent = '⚠️ Não foi possível validar a permissão de sincronização. A fila foi preservada.';
+      return;
+    }
+    let permissionError = null;
+    try {
+      const result = await client.rpc('sge_check_log_operation', { p_operation: 'data_sync_write' });
+      permissionError = result && result.error;
+    } catch (error) {
+      permissionError = error;
+    }
+    if (permissionError) {
+      if (ss) ss.textContent = '⛔ Envio de dados gerais bloqueado ou sem autorização. As alterações continuam guardadas localmente.';
+      return;
+    }
+
     // Consultar apenas os documentos que estão efectivamente na fila.
     // Se a leitura falhar, não arriscar uma escrita cega nem limpar a fila.
     const diferentes = [];
