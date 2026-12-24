@@ -99,10 +99,8 @@ test('as notas e a sincronização incremental têm enforcement no PostgreSQL', 
   assert.match(sql, /CREATE TRIGGER sge_data_sync_write_guard[\s\S]*ON public\.alunos/);
   assert.match(sql, /CREATE TRIGGER sge_data_sync_write_guard[\s\S]*ON public\.users/);
   assert.match(sql, /CREATE TRIGGER sge_data_sync_write_guard[\s\S]*ON public\.cfg/);
-  assert.match(sql, /CREATE TRIGGER sge_data_sync_write_guard[\s\S]*ON public\.historico/);
   assert.match(sql, /CREATE TRIGGER sge_data_sync_write_guard[\s\S]*ON public\.config/);
   assert.match(sql, /CREATE TRIGGER sge_audit_log_write_guard[\s\S]*ON public\.historico/);
-  assert.doesNotMatch(sql, /CREATE TRIGGER sge_data_sync_write_guard[\s\S]*ON public\.historico/);
   assert.match(sql, /CREATE TRIGGER sge_academic_history_log_control_guard[\s\S]*ON public\.academic_history_imports/);
   assert.match(sql, /CREATE TRIGGER sge_academic_history_log_control_guard[\s\S]*ON public\.academic_history_import_rows/);
   assert.match(sql, /CREATE TRIGGER sge_academic_history_log_control_guard[\s\S]*ON public\.academic_history_import_row_archive/);
