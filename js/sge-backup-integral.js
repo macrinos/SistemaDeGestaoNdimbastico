@@ -524,12 +524,24 @@
         const data=raw.data&&typeof raw.data==='object'?raw.data:{};
         cfgByKey.set(String(raw.id),{...data,k:String(raw.id),id:String(raw.id)});
       }
-      for(const row of localCfg) if(row&&row.k) cfgByKey.set(String(row.k),row);
       const remoteConfig=parsed['dados/config.json']||[];
       for(const raw of remoteConfig) if(raw&&raw.id) {
         const data=raw.data&&typeof raw.data==='object'?raw.data:{};
         const key='config_'+String(raw.id);
         cfgByKey.set(key,{...data,k:key,id:key});
+      }
+      const pendingCfgIds=new Set();
+      for(const item of (local.sync_queue||[])) if(item&&(item.table==='cfg'||item.table==='config')) {
+        const id=String(item.recordId||item.data&&item.data.id||String(item.id||'').split('/').pop());
+        if(id){pendingCfgIds.add(id);if(item.table==='config')pendingCfgIds.add('config_'+id);}
+      }
+      const cfgTimestamp=value=>typeof value==='number'?value:(Date.parse(value||'')||Number(value)||0);
+      for(const row of localCfg) if(row&&(row.k||row.id)) {
+        const key=String(row.k||row.id),current=cfgByKey.get(key);
+        const pending=!!row._syncPending||pendingCfgIds.has(key);
+        const localTs=cfgTimestamp(row._updatedAt||row.updatedAt||row.updated_at||row._sb_updated_at);
+        const remoteTs=cfgTimestamp(current&& (current._updatedAt||current.updatedAt||current.updated_at));
+        if(!current||pending||localTs>remoteTs) cfgByKey.set(key,row);
       }
       for(const row of cfgByKey.values()) await dbPut('cfg',row);
       const mainSettings=cfgByKey.get('main');
