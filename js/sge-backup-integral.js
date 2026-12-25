@@ -927,13 +927,14 @@
           else if (remote.status === 'cancelled') toast('Início do restauro cancelado. Nenhum processo remoto foi criado.','warning');
           else if (remote.status === 'cancelled_after_diagnosis') toast('Confirmação adiada. Os blocos preparados permanecem guardados para retoma; nenhum dado de negócio foi aplicado.','warning');
         } catch (remoteError) {
-          report.remoteRestore = 'staging_preserved';
+          report.remoteRestore = 'failed_or_needs_status_check';
           report.remoteRestoreReason = remoteError && remoteError.message || String(remoteError);
+          // Não substituir o estado persistido: o commit pode já ter sido concluído
+          // antes de uma falha posterior ao confirmar o estado ou repor os recursos.
           await saveRestoreCheckpoint(archiveId,{
-            remoteRestore:'staging_preserved',
             remoteRestoreReason:report.remoteRestoreReason
           }).catch(()=>{});
-          toast('A recuperação local foi concluída; o restauro remoto não foi aplicado: ' + report.remoteRestoreReason,'warning');
+          toast('A recuperação local foi concluída, mas ocorreu uma falha durante o restauro remoto. Consulte o estado do processo antes de repetir: ' + report.remoteRestoreReason,'warning');
         }
       }
       if(typeof window.loadDash==='function') window.loadDash();
