@@ -64,7 +64,7 @@ test('listener Mini-Pautas cancela arranque se a sessão terminar durante getSes
   const end = source.indexOf('// BLOQUEIO DE DESISTIDOS', start);
   assert.ok(start >= 0 && end > start, 'bloco do listener encontrado');
   const block = source.slice(start, end);
-  assert.match(block, /let authRevision = 0/);
+  assert.match(block, /authSubscription = null, authRevision = 0/);
   assert.match(block, /authRevision\+\+/);
   assert.match(block, /const attemptRevision = authRevision/);
   assert.match(block, /if \(attemptRevision !== authRevision\) return/);
