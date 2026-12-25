@@ -7,7 +7,7 @@
  * ══════════════════════════════════════════════════════════════════
  */
 
-const SW_VERSION = 'sge-vip-log-control-auto-20261225-log-ingest-20261224-multi-project-db-manager-v1-integral-backup-restore-20261225-v6';
+const SW_VERSION = 'sge-vip-log-control-auto-20261225-log-ingest-20261224-multi-project-db-manager-v1-integral-backup-restore-20261225-v7';
 const CACHE_STATIC = SW_VERSION + '-static';
 const CACHE_PAGES = SW_VERSION + '-pages';
 const CACHE_API = SW_VERSION + '-api';
@@ -178,7 +178,11 @@ self.addEventListener('fetch', function(event) {
   const isStatic = /\.(js|css|woff2?|ttf|otf|eot|png|jpg|jpeg|webp|gif|svg|ico|docx)(\?.*)?$/.test(url);
   if (isStatic) {
     event.respondWith(
-      caches.match(req, { ignoreSearch: true }).then(function(cached) {
+      // Respeitar query strings de versão para não servir JavaScript antigo.
+      const cacheLookup = new URL(url).search
+        ? caches.match(req)
+        : caches.match(req, { ignoreSearch: true });
+      cacheLookup.then(function(cached) {
         if (cached) return cached;
         return fetch(req).then(function(resp) {
           if (resp.ok) {
