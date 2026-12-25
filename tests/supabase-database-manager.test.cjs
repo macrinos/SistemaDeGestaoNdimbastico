@@ -166,7 +166,7 @@ test('preserva a ligação OAuth recém-autorizada e limpa a região ao mudar de
   const managerSource = fs.readFileSync(path.join(__dirname, '..', 'js', 'sge-database-manager.js'), 'utf8');
   const indexSource = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   const swSource = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
-  assert.match(indexSource, /js\/sge-database-manager\.js\?v=supabase-db-manager-v19/,
+  assert.match(indexSource, //js\\\/sge-database-manager\\\.js\\\?v=supabase-db-manager-v20//,
     'A alteração do gestor deve invalidar a versão anterior em cache.');
   assert.match(swSource, /multi-project-db-manager-v1';/,
     'A shell HTML em cache-first exige uma nova versão do Service Worker.');
@@ -194,4 +194,15 @@ test('abre a configuração VIP de bases novas sem permitir submissão antes das
   assert.match(managerSource, /if \\(!functionsReady\\) \\{[\\s\\S]*?A senha não foi enviada/);
   assert.match(managerSource, /if \\(!isSgeInstallationComplete\\(managedProject\\)\\)/,
     'A validação final continua a exigir esquema e Edge Functions antes do provisionamento VIP.');
+});
+
+
+test('mostra progresso enquanto as Edge Functions são publicadas e consulta o estado do servidor', () => {
+  const managerSource = fs.readFileSync(path.join(__dirname, '..', 'js', 'sge-database-manager.js'), 'utf8');
+  assert.match(managerSource, /Pedido aceite\. A iniciar a publicação de manage-users e reset-system/);
+  assert.match(managerSource, /const installRequest = provisionerCall\('install_functions'/);
+  assert.match(managerSource, /while \(!settled\)/);
+  assert.match(managerSource, /provisionerCall\('status'\)/);
+  assert.match(managerSource, /Instalação das Edge Functions em curso:/);
+  assert.match(managerSource, /progress\.done === true/);
 });
