@@ -7,7 +7,7 @@
  * ══════════════════════════════════════════════════════════════════
  */
 
-const SW_VERSION = 'sge-vip-log-control-auto-20261225-log-ingest-20261224-multi-project-db-manager-v1';
+const SW_VERSION = 'sge-vip-log-control-auto-20261225-log-ingest-20261224-multi-project-db-manager-v1-integral-backup-restore-v5-20261225';
 const CACHE_STATIC = SW_VERSION + '-static';
 const CACHE_PAGES = SW_VERSION + '-pages';
 const CACHE_API = SW_VERSION + '-api';
