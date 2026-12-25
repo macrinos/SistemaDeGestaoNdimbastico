@@ -526,6 +526,7 @@
     const recovery=await openRecoveryDB();
     try {
       const chunks=[];
+      let report;
       for(const [path,data] of Object.entries(parsed)) {
         if(path==='dados/indexeddb-local.json') {
           for(const [store,rows] of Object.entries(data||{})) {
@@ -544,9 +545,9 @@
         }
         const saved=await recoveryCount(recovery,'chunks',archiveId);
         if(saved!==chunks.length) throw new Error('A validação da área local de recuperação falhou ('+saved+'/'+chunks.length+' blocos).');
-        const report={
+        report={
           archiveId,createdAt:now(),manifest,
-          localImport:'complete_recovery_archive',
+          localImport:'complete_recovery_archive',operationalRestore:'in_progress',
           remoteRestore:'not_performed',
           remoteRestoreReason:'O restauro remoto requer diagnóstico de esquema, permissões RLS, dependências e confirmação transaccional; não foi executada qualquer escrita remota.',
           chunks:chunks.length,files:Object.keys(parsed).length
@@ -638,6 +639,7 @@
       for(const store of coreStores.concat(['cfg','sync_queue','sync_deletions'])) {
         try { report.operationalStoresRestored[store]=(await window.dbAllStrict(store)).length; } catch(_) { report.operationalStoresRestored[store]=null; }
       }
+      report.operationalRestore='completed';
       await recoveryPut(recovery,'imports',{id:archiveId,...report});
       toast('ZIP validado e guardado integralmente na área local de recuperação. A reposição operacional local foi aplicada.','success');
       if (manifest.schema_version === '3.0.0' && manifest.schema_snapshot) {
