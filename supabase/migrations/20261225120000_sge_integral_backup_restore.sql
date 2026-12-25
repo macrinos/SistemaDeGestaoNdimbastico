@@ -96,13 +96,16 @@ with allowed as (
         left join pg_roles role on role.oid=pr.oid),
       'using',pg_get_expr(pol.polqual,pol.polrelid),
       'with_check',pg_get_expr(pol.polwithcheck,pol.polrelid)) order by pol.polname)
-      from pg_policy pol where pol.polrelid=to_regclass('public.'||a.table_name)),'[]'::jsonb) as policies
+      from pg_policy pol where pol.polrelid=to_regclass('public.'||a.table_name)),'[]'::jsonb) as policies,
+    coalesce((select jsonb_agg(jsonb_build_object('name',tr.tgname,'enabled',tr.tgenabled,
+      'definition',pg_get_triggerdef(tr.oid,true)) order by tr.tgname)
+      from pg_trigger tr where tr.tgrelid=to_regclass('public.'||a.table_name) and not tr.tgisinternal),'[]'::jsonb) as triggers
   from allowed a
   where to_regclass('public.'||a.table_name) is not null
 )
 select jsonb_build_object('version',1,'schema','public',
   'tables',coalesce(jsonb_agg(jsonb_build_object('name',table_name,'columns',columns,
-    'primary_key',primary_key,'foreign_keys',foreign_keys,'other_constraints',other_constraints,'rls_enabled',rls_enabled,'rls_forced',rls_forced,'policies',policies) order by table_name),'[]'::jsonb))
+    'primary_key',primary_key,'foreign_keys',foreign_keys,'other_constraints',other_constraints,'rls_enabled',rls_enabled,'rls_forced',rls_forced,'policies',policies,'triggers',triggers) order by table_name),'[]'::jsonb))
 from tables;
 $$;
 
@@ -292,6 +295,9 @@ begin
        or v_dst_table->'policies' is distinct from v_src_table->'policies' then
       v_issue:=v_issue||jsonb_build_array(jsonb_build_object('code','rls_policy_mismatch','table',v_name));
     end if;
+    if v_dst_table->'triggers' is distinct from v_src_table->'triggers' then
+      v_issue:=v_issue||jsonb_build_array(jsonb_build_object('code','trigger_mismatch','table',v_name));
+    end if;
     for v_dst_col in select item from jsonb_array_elements(v_dst_table->'columns') as items(item) loop
       if not exists(select 1 from jsonb_array_elements(v_src_table->'columns') as source_columns(column_data) where column_data->>'name'=v_dst_col->>'name')
         and v_dst_col->>'is_nullable'='NO' and v_dst_col->>'column_default' is null
@@ -314,6 +320,9 @@ begin
       v_issue:=v_issue||jsonb_build_array(jsonb_build_object('code','staging_chunk_gap','table',v_name));
     end if;
   end loop;
+  if to_regprocedure('public.sge_sync_note_fields(jsonb)') is null then
+    v_issue:=v_issue||jsonb_build_array(jsonb_build_object('code','note_sync_rpc_missing'));
+  end if;
   -- Perfis só podem ser repostos para identidades Auth que já existem. Nunca cria nem altera auth.users.
   select count(*) into v_missing
   from public.sge_backup_restore_chunks c
