@@ -24,10 +24,11 @@
     ['teacher_permissions',['id']],['teachers',['id']],['typing_indicators',['id']],
     ['users',['id']],['sge_sync_changes',['seq']],
     ['academic_year_restore_runs',['id']],
-    ['academic_year_restore_staging',['restore_id','file_path','chunk_index']]
+    ['academic_year_restore_staging',['restore_id','file_path','chunk_index']],
+    ['sge_backup_notas_mac4_20261223',['id']]
   ];
   const SECRET_KEY = /(^|_)(password|passwd|pwd|hash|verifier|credential|secret|access_token|refresh_token|token)(_|$)/i;
-  const OMIT_TABLES = new Set(['sge_sync_changes','sge_system_reset_state']);
+  const OMIT_TABLES = new Set(['sge_system_reset_state']);
   const CHUNK = 500;
   const now = () => new Date().toISOString();
   const hex = bytes => Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2,'0')).join('');
