@@ -234,7 +234,17 @@
         cfgByKey.set(String(raw.id),{...data,k:String(raw.id),id:String(raw.id)});
       }
       for(const row of localCfg) if(row&&row.k) cfgByKey.set(String(row.k),row);
+      const remoteConfig=parsed['dados/config.json']||[];
+      for(const raw of remoteConfig) if(raw&&raw.id) {
+        const data=raw.data&&typeof raw.data==='object'?raw.data:{};
+        const key='config_'+String(raw.id);
+        cfgByKey.set(key,{...data,k:key,id:key});
+      }
       for(const row of cfgByKey.values()) await dbPut('cfg',row);
+      const mainSettings=cfgByKey.get('main');
+      if(mainSettings&&mainSettings.v&&typeof window._sgeApplyRemoteSettings==='function') {
+        window._sgeApplyRemoteSettings(mainSettings.v);
+      }
       for(const store of ['sync_queue','sync_deletions']) {
         for(const row of (local[store]||[])) if(row&&row.id) await dbPut(store,row);
       }
@@ -247,9 +257,6 @@
       if(typeof window.loadDash==='function') window.loadDash();
       return report;
     } finally { recovery.close(); }
-    toast('Dados importados localmente. A recuperação remota ficou pendente de diagnóstico.','warning');
-    if(typeof window.loadDash==='function') window.loadDash();
-    return status;
   }
   window.SGEIntegralBackup={exportBackup,importBackup};
 })();
