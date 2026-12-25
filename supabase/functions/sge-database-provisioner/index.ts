@@ -893,6 +893,130 @@ async function fetchPinnedFunctionFile(path: string) {
   return await response.text();
 }
 
+async function buildManualSqlExport() {
+  const migrations = new Array<string>(MIGRATION_PATHS.length);
+  let nextIndex = 0;
+  const workers = Array.from({ length: 6 }, async () => {
+    while (true) {
+      const index = nextIndex++;
+      if (index >= MIGRATION_PATHS.length) return;
+      const migrationPath = MIGRATION_PATHS[index];
+      const filename = migrationPath.split("/").pop() || migrationPath;
+      const originalSql = await fetchPinnedFunctionFile(migrationPath);
+      if (!originalSql.trim()) fail("A migração " + filename + " está vazia.", 502);
+      if (/^\\\\(?:i|ir|include|connect|copy|quit)\\b/im.test(originalSql)) {
+        fail("A migração " + filename + " contém comandos psql incompatíveis com o SQL Editor.", 409);
+      }
+      const query = stripOuterTransaction(originalSql);
+      if (!query) fail("A migração " + filename + " não contém SQL executável.", 502);
+      migrations[index] = "-- ============================================================\\n-- " + filename + "\\n-- ============================================================\\n" + query + "\\n";
+    }
+  });
+  await Promise.all(workers);
+
+  const preflight = `-- PREPARAÇÃO MANUAL DA BASE DE DADOS SGE
+-- Fonte oficial: ${MIGRATION_SOURCE_COMMIT}
+-- Migrações: ${MIGRATION_PATHS.length}
+-- ATENÇÃO: executar APENAS num projecto Supabase NOVO e vazio.
+-- Não executar na MCN, na base activa, nem numa base com dados.
+-- Depois da execução, criar no Storage os buckets:
+--   academic-year-archives (privado)
+--   school-assets (público/privado conforme política SGE; não alterar sem rever as políticas).
+-- As Edge Functions e a conta VIP são instaladas/validadas separadamente pelo gestor SGE.
+
+DO $sge_manual_preflight$
+BEGIN
+  IF EXISTS (
+    SELECT 1
+    FROM pg_catalog.pg_class c
+    JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public'
+      AND c.relkind IN ('r', 'p')
+      AND c.relname = ANY (ARRAY[
+        'alunos', 'notas', 'cfg', 'profiles', 'users',
+        'sge_system_reset_state', 'sge_database_manager_config',
+        'sge_manual_installation_marker'
+      ])
+  ) THEN
+    RAISE EXCEPTION 'Esta base já contém estruturas SGE. Instalação manual cancelada para evitar sobrescrever uma base existente.';
+  END IF;
+END;
+$sge_manual_preflight$;
+
+`;
+  const verification = `
+-- Verificação final: só grava o marcador se os componentes essenciais existirem.
+DO $sge_manual_verify$
+DECLARE
+  v_table text;
+  v_required text[] := ARRAY[
+    'alunos', 'notas', 'cfg', 'users', 'profiles', 'teacher_permissions',
+    'sge_system_reset_state', 'school_settings', 'teachers', 'historico',
+    'sge_database_manager_config', 'sge_database_oauth_states',
+    'sge_database_connections', 'sge_managed_projects',
+    'sge_database_transfer_jobs', 'sge_database_audit_log'
+  ];
+BEGIN
+  FOREACH v_table IN ARRAY v_required LOOP
+    IF to_regclass(format('public.%I', v_table)) IS NULL THEN
+      RAISE EXCEPTION 'Falta a tabela obrigatória public.%', v_table;
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_catalog.pg_class c
+      WHERE c.oid = to_regclass(format('public.%I', v_table))
+        AND c.relrowsecurity
+    ) THEN
+      RAISE EXCEPTION 'A tabela public.% não tem RLS activo.', v_table;
+    END IF;
+  END LOOP;
+
+  IF to_regprocedure('private.is_admin_vip()') IS NULL THEN
+    RAISE EXCEPTION 'A função private.is_admin_vip() não foi instalada.';
+  END IF;
+  IF to_regprocedure('public.sge_get_reset_generation()') IS NULL THEN
+    RAISE EXCEPTION 'A RPC sge_get_reset_generation() não foi instalada.';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_proc p
+    JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public' AND p.proname = 'sge_transfer_rows'
+  ) THEN
+    RAISE EXCEPTION 'A RPC sge_transfer_rows não foi instalada.';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_publication_tables
+    WHERE pubname = 'supabase_realtime'
+      AND schemaname = 'public'
+      AND tablename = 'notas'
+  ) THEN
+    RAISE EXCEPTION 'A tabela notas não está na publicação supabase_realtime.';
+  END IF;
+END;
+$sge_manual_verify$;
+
+CREATE TABLE public.sge_manual_installation_marker (
+  id boolean PRIMARY KEY DEFAULT true CHECK (id),
+  source_commit text NOT NULL,
+  migration_count integer NOT NULL CHECK (migration_count = ${MIGRATION_PATHS.length}),
+  installed_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE public.sge_manual_installation_marker ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.sge_manual_installation_marker FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON TABLE public.sge_manual_installation_marker TO service_role;
+INSERT INTO public.sge_manual_installation_marker (id, source_commit, migration_count)
+VALUES (true, '${MIGRATION_SOURCE_COMMIT}', ${MIGRATION_PATHS.length});
+
+-- A instalação SQL terminou. No gestor SGE, utiliza "Verificar SQL manual"
+-- para registar o estado no Control Plane e continuar com Edge Functions/Auth.
+`;
+  return {
+    filename: "PREPARAR_NOVA_BASE_SGE.sql",
+    source_commit: MIGRATION_SOURCE_COMMIT,
+    migration_count: MIGRATION_PATHS.length,
+    sql: preflight + migrations.join("\\n") + verification
+  };
+}
+
 async function deployPinnedFunction(connection: Json, projectRef: string, slug: string, name: string, files: string[], hasImportMap: boolean) {
   const zipFiles: Record<string, Uint8Array> = {};
   for (const file of files) {
@@ -1232,6 +1356,52 @@ async function installAuthAndVip(connection: Json, userId: string, projectId: st
   };
 }
 
+
+async function verifyManualSchema(connection: Json, userId: string, projectId: string) {
+  requireScopes(connection, ["projects:read", "secrets:read"]);
+  const { data: record, error } = await admin.from("sge_managed_projects")
+    .select("*").eq("id", projectId).eq("owner_user_id", userId)
+    .eq("connection_id", connection.id).maybeSingle();
+  if (error) throw error;
+  if (!record) fail("Projecto gerido não encontrado.", 404);
+  if (record.status !== "active") fail("O projecto ainda não está ACTIVE_HEALTHY.", 409);
+  if (!record.secret_key_secret_id) fail("A chave secreta do projecto ainda não está disponível.", 409);
+
+  const secretKey = await readSecret(record.secret_key_secret_id);
+  const markerRows = await projectRestRequest(
+    record.project_ref,
+    secretKey,
+    "/sge_manual_installation_marker?select=source_commit,migration_count&id=eq.true&limit=1"
+  );
+  const marker = Array.isArray(markerRows) ? markerRows[0] : null;
+  if (!marker || marker.source_commit !== MIGRATION_SOURCE_COMMIT ||
+      Number(marker.migration_count) !== MIGRATION_PATHS.length) {
+    fail("Não encontrei um marcador válido da instalação SQL manual. Confirma que executaste o ficheiro completo e da versão oficial.", 409);
+  }
+
+  const health: Json = record.health && typeof record.health === "object" ? { ...record.health } : {};
+  health.schema_install = {
+    commit: MIGRATION_SOURCE_COMMIT,
+    total: MIGRATION_PATHS.length,
+    applied: [...MIGRATION_PATHS],
+    status: "completed",
+    manual: true,
+    verified_at: new Date().toISOString(),
+    last_error: null
+  };
+  health.schema_status = "installed";
+  health.provisioning_status = "database_ready";
+  await persistSchemaInstall(record.id, health);
+  await admin.from("sge_database_audit_log").insert({
+    owner_user_id: userId,
+    action: "manual_schema_verified",
+    resource_type: "project",
+    resource_id: record.project_ref,
+    metadata: { source_commit: MIGRATION_SOURCE_COMMIT, migration_count: MIGRATION_PATHS.length }
+  });
+  return { verified: true, migration_count: MIGRATION_PATHS.length, source_commit: MIGRATION_SOURCE_COMMIT };
+}
+
 async function getStatus(userId: string) {
   const config = await getConfig();
   const [connections, projects] = await Promise.all([
@@ -1280,6 +1450,13 @@ Deno.serve(async (req: Request) => {
     const connectionId = clean(body.connection_id, 80);
     const connection = await getOwnedConnection(connectionId, user.id);
 
+    if (action === "export_manual_sql") {
+      requireScopes(connection, ["projects:read"]);
+      return json(req, 200, await buildManualSqlExport());
+    }
+    if (action === "verify_manual_schema") {
+      return json(req, 200, await verifyManualSchema(connection, user.id, clean(body.project_id, 80)));
+    }
     if (action === "organizations") {
       return json(req, 200, { organizations: await listOrganizations(connection) });
     }
