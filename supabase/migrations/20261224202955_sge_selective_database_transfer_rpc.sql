@@ -152,18 +152,18 @@ begin
     and not (a.attnum::smallint = any(v_pk_attnums));
 
   if p_conflict_mode = 'overwrite' and v_update_set is not null then
-    v_conflict_clause := 'DO UPDATE SET ' || v_update_set;
+    v_conflict_clause := 'ON CONFLICT (' || v_pk_columns || ') DO UPDATE SET ' || v_update_set;
   else
-    v_conflict_clause := 'DO NOTHING';
+    -- skip deve respeitar qualquer restrição UNIQUE, não apenas a chave primária.
+    v_conflict_clause := 'ON CONFLICT DO NOTHING';
   end if;
 
   v_sql := format(
-    'INSERT INTO %s (%s) SELECT %s FROM jsonb_populate_recordset(NULL::%s, $1) AS x ON CONFLICT (%s) %s',
+    'INSERT INTO %s (%s) SELECT %s FROM jsonb_populate_recordset(NULL::%s, $1) AS x %s',
     v_table,
     v_columns,
     v_select_columns,
     v_table,
-    v_pk_columns,
     v_conflict_clause
   );
 
