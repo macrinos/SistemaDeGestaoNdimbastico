@@ -180,9 +180,15 @@ begin
      or jsonb_array_length(p_manifest->'remote_tables')=0 then
     raise exception 'Manifesto integral sem assinatura de esquema ou incompatível.';
   end if;
-  if exists(select 1 from jsonb_array_elements(p_manifest->'remote_tables') x
-    where not ((x->>'name')=any(private.sge_backup_restore_tables()))) then
-    raise exception 'O manifesto contém uma tabela não autorizada para restauro.';
+  if jsonb_array_length(p_manifest->'remote_tables')<>cardinality(private.sge_backup_restore_tables())
+     or jsonb_array_length(p_manifest->'schema_snapshot'->'tables')<>cardinality(private.sge_backup_restore_tables())
+     or exists(select 1 from unnest(private.sge_backup_restore_tables()) allowed(name)
+       where not exists(select 1 from jsonb_array_elements(p_manifest->'remote_tables') item where item->>'name'=allowed.name)
+          or not exists(select 1 from jsonb_array_elements(p_manifest->'schema_snapshot'->'tables') item where item->>'name'=allowed.name))
+     or exists(select 1 from jsonb_array_elements(p_manifest->'remote_tables') item
+       where not ((item->>'name')=any(private.sge_backup_restore_tables()))
+          or coalesce((item->>'records')::bigint,-1)<0) then
+    raise exception 'O manifesto não contém exactamente todas as tabelas autorizadas ou tem contagens inválidas.';
   end if;
   insert into public.sge_backup_restore_jobs(requested_by,manifest)
   values(auth.uid(),p_manifest) returning id into v_id;
@@ -250,7 +256,8 @@ begin
       select value into v_dst_col from jsonb_array_elements(v_dst_table->'columns') where value->>'name'=v_src_col->>'name';
       if v_dst_col is null then
         v_issue:=v_issue||jsonb_build_array(jsonb_build_object('code','missing_column','table',v_name,'column',v_src_col->>'name'));
-      elsif v_dst_col->>'udt_name' is distinct from v_src_col->>'udt_name' then
+      elsif v_dst_col->>'udt_name' is distinct from v_src_col->>'udt_name'
+        or v_dst_col->>'is_nullable' is distinct from v_src_col->>'is_nullable' then
         v_issue:=v_issue||jsonb_build_array(jsonb_build_object('code','column_type_mismatch','table',v_name,'column',v_src_col->>'name','source',v_src_col->>'udt_name','target',v_dst_col->>'udt_name'));
       end if;
     end loop;
