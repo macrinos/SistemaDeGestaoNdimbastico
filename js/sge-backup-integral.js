@@ -25,10 +25,11 @@
     ['users',['id']],['sge_sync_changes',['seq']],
     ['academic_year_restore_runs',['id']],
     ['academic_year_restore_staging',['restore_id','file_path','chunk_index']],
-    ['sge_backup_notas_mac4_20261223',['id']]
+    /* snapshot técnico legado sem chave primária estável: excluído */
   ];
-  const SECRET_KEY = /(^|_)(password|passwd|pwd|hash|verifier|credential|secret|access_token|refresh_token|token)(_|$)/i;
+  const SECRET_KEY = /(password|passwd|pwd|hash|verifier|credential|secret|access.?token|refresh.?token|token)/i;
   const OMIT_TABLES = new Set(['sge_system_reset_state']);
+  const EXCLUDED_TABLES = ['sge_system_reset_state','sge_backup_notas_mac4_20261223'];
   const CHUNK = 500;
   const now = () => new Date().toISOString();
   const hex = bytes => Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2,'0')).join('');
@@ -115,7 +116,13 @@
       local_stores:Object.fromEntries(Object.entries(local).map(([name,rows])=>[name,rows.length])),
       files:{}
     };
-    for (const [path,content] of Object.entries(files)) manifest.files[path]={records:JSON.parse(content).length || 0,sha256:await sha(content)};
+    for (const [path,content] of Object.entries(files)) {
+      const value = JSON.parse(content);
+      const records = Array.isArray(value) ? value.length : Object.values(value || {}).reduce((n,rows)=>n+(Array.isArray(rows)?rows.length:0),0);
+      manifest.files[path]={records,sha256:await sha(content)};
+    }
+    manifest.excluded_tables = EXCLUDED_TABLES;
+    manifest.remote_restore = 'not_performed';
     const zip = new JSZip();
     for (const [path,content] of Object.entries(files)) zip.file(path,content);
     zip.file('manifest.json',JSON.stringify(manifest,null,2));
@@ -126,6 +133,35 @@
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),60000);
     if (!auto) { if(typeof window.logAction==='function') window.logAction('backup','sistema','Backup integral ZIP local realizado'); toast('ZIP criado. Consulte o manifesto: a cobertura total da BD não foi confirmada devido às políticas RLS.','warning',9000); }
     return true;
+  }
+  async function openRecoveryDB() {
+    return new Promise((resolve,reject)=>{
+      const req=indexedDB.open('SGEBackupRecovery_v1',1);
+      req.onupgradeneeded=()=>{
+        const db=req.result;
+        if(!db.objectStoreNames.contains('imports')) db.createObjectStore('imports',{keyPath:'id'});
+        if(!db.objectStoreNames.contains('chunks')) db.createObjectStore('chunks',{keyPath:'id'});
+      };
+      req.onsuccess=()=>resolve(req.result);
+      req.onerror=()=>reject(req.error||new Error('Não foi possível abrir a área local de recuperação.'));
+      req.onblocked=()=>reject(new Error('A área local de recuperação está bloqueada por outro separador.'));
+    });
+  }
+  function recoveryPut(db,storeName,value) {
+    return new Promise((resolve,reject)=>{
+      const tx=db.transaction(storeName,'readwrite');
+      tx.objectStore(storeName).put(value);
+      tx.oncomplete=resolve;
+      tx.onerror=()=>reject(tx.error||new Error('Falha ao guardar bloco de recuperação.'));
+      tx.onabort=()=>reject(tx.error||new Error('Gravação do bloco de recuperação cancelada.'));
+    });
+  }
+  function recoveryCount(db,storeName,archiveId) {
+    return new Promise((resolve,reject)=>{
+      const req=db.transaction(storeName,'readonly').objectStore(storeName).getAll();
+      req.onsuccess=()=>resolve((req.result||[]).filter(row=>row.archiveId===archiveId).length);
+      req.onerror=()=>reject(req.error);
+    });
   }
   async function importBackup(file) {
     if (!file || !/\.zip$/i.test(file.name||'')) throw new Error('Seleccione um ficheiro ZIP válido.');
@@ -146,36 +182,71 @@
     if(!confirm('O ZIP foi validado. A importação vai guardar todos os dados na área local de recuperação e repor os registos operacionais compatíveis. Continuar?')) return false;
     if(typeof window.ensureDB==='function') await window.ensureDB();
     const local=parsed['dados/indexeddb-local.json']||{};
-    const direct={alunos:'alunos',notas:'notas',users:'users',historico:'historico'};
-    const dbPut=window.dbPutRemote||window.dbPut;
-    for(const [table,store] of Object.entries(direct)) {
-      const rows=parsed['dados/'+table+'.json'];
-      if(Array.isArray(rows)) for(const raw of rows) {
-        if(!raw || !raw.id) continue;
-        const row=raw.data&&typeof raw.data==='object'&&!Array.isArray(raw.data)?{...raw.data,id:raw.id}:raw;
-        await dbPut(store,scrub(row));
-      }
-      if(Array.isArray(local[store])) for(const row of local[store]) if(row&&row.id) await dbPut(store,scrub(row));
-    }
-    if(Array.isArray(local.cfg)) for(const row of local.cfg) if(row && row.k) await dbPut('cfg',row);
-    for(const store of ['sync_queue','sync_deletions']) {
-      if(Array.isArray(local[store])) for(const row of local[store]) if(row && row.id) await dbPut(store,row);
-    }
-    const archiveId='restore_'+Date.now();
-    const db=await new Promise((resolve,reject)=>{const req=indexedDB.open('SGEv4_MCN_rqmkhnzuovpcgrsbbcdm');req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});
+    const archiveId='restore_'+(crypto.randomUUID ? crypto.randomUUID() : Date.now()+'_'+Math.random().toString(16).slice(2));
+    const recovery=await openRecoveryDB();
     try {
-      if(!db.objectStoreNames.contains('cfg')) throw new Error('Store cfg indisponível para a área local de recuperação.');
-      const tx=db.transaction('cfg','readwrite'), store=tx.objectStore('cfg');
+      const chunks=[];
       for(const [path,data] of Object.entries(parsed)) {
-        if(path==='dados/indexeddb-local.json') continue;
-        const rows=Array.isArray(data)?data:[data];
-        for(let i=0;i<rows.length;i+=200) store.put({k:archiveId+':'+path+':'+i/200,data:rows.slice(i,i+200),archiveId,path,offset:i,createdAt:now()});
+        if(path==='dados/indexeddb-local.json') {
+          for(const [store,rows] of Object.entries(data||{})) {
+            if(!Array.isArray(rows)) continue;
+            for(let i=0;i<rows.length;i+=200) chunks.push({path:'dados/indexeddb-local/'+store+'.json',offset:i,rows:rows.slice(i,i+200)});
+          }
+        } else {
+          const rows=Array.isArray(data)?data:[data];
+          for(let i=0;i<rows.length;i+=200) chunks.push({path,offset:i,rows:rows.slice(i,i+200)});
+        }
       }
-      await new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||new Error('Importação local cancelada.'));});
-    } finally {db.close();}
-    const status={archiveId,manifest,remoteRestore:'not-run',localImport:'stored-and-operational-subset-applied',note:'Restauro remoto pendente de diagnóstico de esquema, permissões, dependências e mecanismo transaccional seguro.'};
-    const d=await new Promise((resolve,reject)=>{const req=indexedDB.open('SGEv4_MCN_rqmkhnzuovpcgrsbbcdm');req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});
-    try {const tx=d.transaction('cfg','readwrite');tx.objectStore('cfg').put({k:archiveId+':report',data:status});await new Promise((res,rej)=>{tx.oncomplete=res;tx.onerror=()=>rej(tx.error);});} finally {d.close();}
+      for(let i=0;i<chunks.length;i++) {
+        const item=chunks[i];
+        await recoveryPut(recovery,'chunks',{id:archiveId+':'+item.path+':'+item.offset,archiveId,path:item.path,offset:item.offset,rows:item.rows});
+      }
+      const saved=await recoveryCount(recovery,'chunks',archiveId);
+      if(saved!==chunks.length) throw new Error('A validação da área local de recuperação falhou ('+saved+'/'+chunks.length+' blocos).');
+      const report={
+        archiveId,createdAt:now(),manifest,
+        localImport:'complete_recovery_archive',
+        remoteRestore:'not_performed',
+        remoteRestoreReason:'O restauro remoto requer diagnóstico de esquema, permissões RLS, dependências e confirmação transaccional; não foi executada qualquer escrita remota.',
+        chunks:chunks.length,files:Object.keys(parsed).length
+      };
+      await recoveryPut(recovery,'imports',{id:archiveId,...report});
+      const coreStores=['alunos','notas','users','historico'];
+      const remoteToStore={alunos:'alunos',notas:'notas',users:'users',historico:'historico'};
+      const dbPut=window.dbPutRemote||window.dbPut;
+      if(typeof dbPut!=='function') throw new Error('A escrita local do SGE não está disponível.');
+      for(const [table,store] of Object.entries(remoteToStore)) {
+        const remoteRows=parsed['dados/'+table+'.json']||[];
+        const byId=new Map();
+        for(const raw of remoteRows) {
+          if(!raw||!raw.id) continue;
+          const data=raw.data&&typeof raw.data==='object'&&!Array.isArray(raw.data)?{...raw.data,id:raw.id}:raw;
+          byId.set(String(data.id),scrub(data));
+        }
+        for(const raw of (local[store]||[])) if(raw&&raw.id) byId.set(String(raw.id),scrub(raw));
+        for(const row of byId.values()) await dbPut(store,row);
+      }
+      const cfgRows=parsed['dados/cfg.json']||[];
+      const localCfg=Array.isArray(local.cfg)?local.cfg:[];
+      const cfgByKey=new Map();
+      for(const raw of cfgRows) if(raw&&raw.id) {
+        const data=raw.data&&typeof raw.data==='object'?raw.data:{};
+        cfgByKey.set(String(raw.id),{...data,k:String(raw.id),id:String(raw.id)});
+      }
+      for(const row of localCfg) if(row&&row.k) cfgByKey.set(String(row.k),row);
+      for(const row of cfgByKey.values()) await dbPut('cfg',row);
+      for(const store of ['sync_queue','sync_deletions']) {
+        for(const row of (local[store]||[])) if(row&&row.id) await dbPut(store,row);
+      }
+      report.operationalStoresRestored={};
+      for(const store of coreStores.concat(['cfg','sync_queue','sync_deletions'])) {
+        try { report.operationalStoresRestored[store]=(await window.dbAllStrict(store)).length; } catch(_) { report.operationalStoresRestored[store]=null; }
+      }
+      await recoveryPut(recovery,'imports',{id:archiveId,...report});
+      toast('ZIP validado e guardado integralmente na área local de recuperação. A reposição operacional local foi aplicada; o restauro remoto ficou pendente do diagnóstico.','warning');
+      if(typeof window.loadDash==='function') window.loadDash();
+      return report;
+    } finally { recovery.close(); }
     toast('Dados importados localmente. A recuperação remota ficou pendente de diagnóstico.','warning');
     if(typeof window.loadDash==='function') window.loadDash();
     return status;
