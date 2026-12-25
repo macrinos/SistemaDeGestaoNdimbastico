@@ -36,7 +36,7 @@ test('manual SQL export validates critical tables, RLS, VIP helpers, transfer RP
   assert.match(provisioner, /private\.is_admin_vip\(\)/);
   assert.match(provisioner, /public\.sge_get_reset_generation\(\)/);
   assert.match(provisioner, /p\.proname = 'sge_transfer_rows'/);
-  assert.match(provisioner, /tablename = 'notas'/);
+  assert.match(provisioner, /tablename = 'notas'/);\n  assert.match(provisioner, /id = 'school-assets' AND public = true/);\n  assert.match(provisioner, /id = 'academic-year-archives' AND public = false/);
 });
 
 test('manual verification only marks the matching immutable manifest as installed', () => {
