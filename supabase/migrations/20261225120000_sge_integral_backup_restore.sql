@@ -560,7 +560,7 @@ begin
     select coalesce(max(id),0) into v_max_audit_id from public.sge_log_control_audit;
     perform setval(v_sequence::regclass,
       greatest(coalesce(v_sequence_last,1),coalesce(v_max_audit_id,0)),
-      coalesce(v_sequence_called,false) or coalesce(v_max_audit_id,0)>coalesce(v_sequence_last,0));
+      coalesce(v_sequence_called,false) or (coalesce(v_max_audit_id,0)>0 and coalesce(v_max_audit_id,0)>=coalesce(v_sequence_last,0)));
   end if;
   -- Os blocos só são mantidos enquanto o processo está em staging; após
   -- confirmação, libertar a cópia temporária na mesma transacção.
