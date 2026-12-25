@@ -7,7 +7,7 @@
  * ══════════════════════════════════════════════════════════════════
  */
 
-const SW_VERSION = 'sge-v6.43-minipautas-global-lock-20261223-pt-fix-20261224-graduation-cap-icon-20261224-local-backup-zip-20261224-integral-backup-20261225';
+const SW_VERSION = 'sge-v6.43-minipautas-global-lock-20261223-pt-fix-20261224-graduation-cap-icon-20261224-local-backup-zip-20261224-integral-backup-20261225-integral-server-export-20261225';
 const CACHE_STATIC = SW_VERSION + '-static';
 const CACHE_PAGES = SW_VERSION + '-pages';
 const CACHE_API = SW_VERSION + '-api';
