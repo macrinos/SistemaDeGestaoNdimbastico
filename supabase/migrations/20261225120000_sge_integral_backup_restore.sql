@@ -86,6 +86,11 @@ with allowed as (
       'definition',pg_get_constraintdef(con.oid,true)) order by con.conname)
       from pg_constraint con where con.conrelid=to_regclass('public.'||a.table_name)
       and con.contype in ('u','c')),'[]'::jsonb) as other_constraints,
+    coalesce((select jsonb_agg(pg_get_indexdef(idx.indexrelid) order by pg_get_indexdef(idx.indexrelid))
+      from pg_index idx
+      where idx.indrelid=to_regclass('public.'||a.table_name)
+        and idx.indisunique and not idx.indisprimary
+        and not exists(select 1 from pg_constraint con where con.conindid=idx.indexrelid)),'[]'::jsonb) as unique_indexes,
     coalesce((select rel.relrowsecurity from pg_class rel
       where rel.oid=to_regclass('public.'||a.table_name)),false) as rls_enabled,
     coalesce((select rel.relforcerowsecurity from pg_class rel
@@ -105,7 +110,7 @@ with allowed as (
 )
 select jsonb_build_object('version',1,'schema','public',
   'tables',coalesce(jsonb_agg(jsonb_build_object('name',table_name,'columns',columns,
-    'primary_key',primary_key,'foreign_keys',foreign_keys,'other_constraints',other_constraints,'rls_enabled',rls_enabled,'rls_forced',rls_forced,'policies',policies,'triggers',triggers) order by table_name),'[]'::jsonb))
+    'primary_key',primary_key,'foreign_keys',foreign_keys,'other_constraints',other_constraints,'unique_indexes',unique_indexes,'rls_enabled',rls_enabled,'rls_forced',rls_forced,'policies',policies,'triggers',triggers) order by table_name),'[]'::jsonb))
 from tables;
 $$;
 
@@ -289,6 +294,9 @@ begin
     end if;
     if v_dst_table->'other_constraints' is distinct from v_src_table->'other_constraints' then
       v_issue:=v_issue||jsonb_build_array(jsonb_build_object('code','unique_or_check_constraint_mismatch','table',v_name));
+    end if;
+    if v_dst_table->'unique_indexes' is distinct from v_src_table->'unique_indexes' then
+      v_issue:=v_issue||jsonb_build_array(jsonb_build_object('code','unique_index_mismatch','table',v_name));
     end if;
     if v_dst_table->'rls_enabled' is distinct from v_src_table->'rls_enabled'
        or v_dst_table->'rls_forced' is distinct from v_src_table->'rls_forced'
