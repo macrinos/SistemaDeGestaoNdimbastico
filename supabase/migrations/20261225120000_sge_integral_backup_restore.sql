@@ -1,0 +1,383 @@
+-- SGE: restauro integral independente do encerramento do Ano Lectivo.
+-- Instala apenas estrutura e RPCs; não aplica dados nem altera Auth/credenciais.
+create table if not exists public.sge_backup_restore_jobs (
+  id uuid primary key default gen_random_uuid(),
+  requested_by uuid not null references auth.users(id) on delete restrict,
+  status text not null default 'staging' check (status in ('staging','committed','aborted')),
+  manifest jsonb not null,
+  diagnostic jsonb,
+  result jsonb,
+  created_at timestamptz not null default now(),
+  completed_at timestamptz
+);
+create table if not exists public.sge_backup_restore_chunks (
+  restore_id uuid not null references public.sge_backup_restore_jobs(id) on delete cascade,
+  table_name text not null,
+  chunk_index integer not null check (chunk_index >= 0),
+  rows_data jsonb not null check (jsonb_typeof(rows_data)='array'),
+  row_count integer not null check (row_count between 0 and 200),
+  staged_at timestamptz not null default now(),
+  primary key (restore_id,table_name,chunk_index)
+);
+alter table public.sge_backup_restore_jobs enable row level security;
+alter table public.sge_backup_restore_chunks enable row level security;
+revoke all on public.sge_backup_restore_jobs,public.sge_backup_restore_chunks from public,anon,authenticated;
+
+create or replace function private.sge_backup_restore_tables()
+returns text[]
+language sql immutable
+set search_path=pg_catalog
+as $$
+  select array[
+    'academic_history_audit_log','academic_history_curricula','academic_history_curriculum_disciplines',
+    'academic_history_enrollments','academic_history_grades','academic_history_import_row_archive',
+    'academic_history_import_rows','academic_history_imports','academic_history_student_links',
+    'academic_history_students','academic_year_archives','academic_year_audit_log','academic_year_closures',
+    'academic_year_identity_reviews','academic_year_results','academic_year_test_snapshots',
+    'academic_year_transitions','alunos','certificado_medias_ciclo','cfg','chat_comunicados',
+    'comunicados_store','config','conversas_privadas','estatisticas_escolares','historico',
+    'msgs_conversas','notas','operational_academic_years','operational_year_import_batches',
+    'operational_year_import_pending_reviews','operational_year_roster_reconcile_batches',
+    'operational_year_roster_reconcile_items','operational_year_roster_reconcile_pending_reviews',
+    'profiles','school_settings','teacher_permissions','teachers','typing_indicators','users'
+  ]::text[];
+$$;
+
+create or replace function private.sge_backup_schema_snapshot()
+returns jsonb
+language sql stable security definer
+set search_path=pg_catalog,public
+as $$
+with allowed as (
+  select unnest(private.sge_backup_restore_tables()) as table_name
+), tables as (
+  select a.table_name,
+    coalesce((select jsonb_agg(jsonb_build_object(
+      'name',c.column_name,'data_type',c.data_type,'udt_name',c.udt_name,
+      'is_nullable',c.is_nullable,'column_default',c.column_default,
+      'is_identity',c.is_identity,'is_generated',c.is_generated
+    ) order by c.ordinal_position)
+    from information_schema.columns c
+    where c.table_schema='public' and c.table_name=a.table_name),'[]'::jsonb) as columns,
+    coalesce((select jsonb_agg(att.attname order by keycols.ord)
+      from pg_constraint con
+      cross join lateral unnest(con.conkey) with ordinality keycols(attnum,ord)
+      join pg_attribute att on att.attrelid=con.conrelid and att.attnum=keycols.attnum
+      where con.conrelid=to_regclass('public.'||a.table_name) and con.contype='p'),'[]'::jsonb) as primary_key,
+    coalesce((select jsonb_agg(jsonb_build_object(
+      'name',con.conname,'columns',src.cols,'referenced_table',dst.table_name,
+      'referenced_columns',dst.cols,'deferrable',con.condeferrable
+    ) order by con.conname)
+      from pg_constraint con
+      cross join lateral (
+        select jsonb_agg(att.attname order by k.ord) cols
+        from unnest(con.conkey) with ordinality k(attnum,ord)
+        join pg_attribute att on att.attrelid=con.conrelid and att.attnum=k.attnum
+      ) src
+      cross join lateral (
+        select rel.relname table_name,jsonb_agg(att.attname order by k.ord) cols
+        from unnest(con.confkey) with ordinality k(attnum,ord)
+        join pg_attribute att on att.attrelid=con.confrelid and att.attnum=k.attnum
+        join pg_class rel on rel.oid=con.confrelid
+        group by rel.relname
+      ) dst
+      where con.conrelid=to_regclass('public.'||a.table_name) and con.contype='f'),'[]'::jsonb) as foreign_keys
+  from allowed a
+  where to_regclass('public.'||a.table_name) is not null
+)
+select jsonb_build_object('version',1,'schema','public',
+  'tables',coalesce(jsonb_agg(jsonb_build_object('name',table_name,'columns',columns,
+    'primary_key',primary_key,'foreign_keys',foreign_keys) order by table_name),'[]'::jsonb))
+from tables;
+$$;
+
+create or replace function private.sge_backup_contains_secret_keys(p_value jsonb)
+returns boolean
+language plpgsql immutable
+set search_path=pg_catalog
+as $$
+declare v_item jsonb; v_key text;
+begin
+  if jsonb_typeof(p_value)='object' then
+    for v_key,v_item in select key,value from jsonb_each(p_value) loop
+      if v_key ~* '(password|passwd|pwd|senha|hash|verifier|credential|secret|access.?token|refresh.?token|service.?role.?key|anon.?key|api.?key|private.?key|jwt|session|token)' then return true; end if;
+      if private.sge_backup_contains_secret_keys(v_item) then return true; end if;
+    end loop;
+  elsif jsonb_typeof(p_value)='array' then
+    for v_item in select value from jsonb_array_elements(p_value) loop
+      if private.sge_backup_contains_secret_keys(v_item) then return true; end if;
+    end loop;
+  end if;
+  return false;
+end;
+$$;
+
+create or replace function private.sge_backup_preserve_secrets(p_existing jsonb,p_incoming jsonb)
+returns jsonb
+language plpgsql immutable
+set search_path=pg_catalog
+as $$
+declare v_result jsonb; v_pair record;
+begin
+  if jsonb_typeof(p_existing)='object' then
+    v_result:=case when jsonb_typeof(p_incoming)='object' then p_incoming else '{}'::jsonb end;
+    for v_pair in select key,value from jsonb_each(p_existing) loop
+      if v_pair.key ~* '(password|passwd|pwd|senha|hash|verifier|credential|secret|access.?token|refresh.?token|service.?role.?key|anon.?key|api.?key|private.?key|jwt|session|token)' then
+        v_result:=jsonb_set(v_result,array[v_pair.key],v_pair.value,true);
+      elsif jsonb_typeof(v_pair.value) in ('object','array') then
+        v_result:=jsonb_set(v_result,array[v_pair.key],
+          private.sge_backup_preserve_secrets(v_pair.value,v_result->v_pair.key),true);
+      end if;
+    end loop;
+    return v_result;
+  elsif jsonb_typeof(p_existing)='array' then
+    if jsonb_typeof(p_incoming)<>'array' then return p_existing; end if;
+    v_result:=p_incoming;
+    for v_pair in select value,ordinality from jsonb_array_elements(p_existing) with ordinality loop
+      if v_pair.ordinality<=jsonb_array_length(v_result) then
+        v_result:=jsonb_set(v_result,array[(v_pair.ordinality-1)::text],
+          private.sge_backup_preserve_secrets(v_pair.value,v_result->(v_pair.ordinality-1)),true);
+      end if;
+    end loop;
+    return v_result;
+  end if;
+  return p_incoming;
+end;
+$$;
+
+create or replace function public.sge_backup_schema_snapshot()
+returns jsonb
+language sql stable security definer
+set search_path=pg_catalog,public,private
+as $$ select private.sge_backup_schema_snapshot(); $$;
+revoke all on function public.sge_backup_schema_snapshot() from public,anon,authenticated;
+grant execute on function public.sge_backup_schema_snapshot() to service_role;
+
+create or replace function public.sge_backup_restore_begin(p_manifest jsonb)
+returns jsonb
+language plpgsql security definer
+set search_path=public,private,auth,pg_temp
+as $$
+declare v_id uuid;
+begin
+  if auth.uid() is null or not private.is_admin_vip() then raise exception 'Apenas o Administrador VIP pode restaurar o backup integral.'; end if;
+  if p_manifest->>'format'<>'SGE_BACKUP_INTEGRAL'
+     or p_manifest->>'schema_version'<>'3.0.0'
+     or jsonb_typeof(p_manifest->'schema_snapshot')<>'object'
+     or jsonb_typeof(p_manifest->'remote_tables')<>'array'
+     or jsonb_array_length(p_manifest->'remote_tables')=0 then
+    raise exception 'Manifesto integral sem assinatura de esquema ou incompatível.';
+  end if;
+  if exists(select 1 from jsonb_array_elements(p_manifest->'remote_tables') x
+    where not ((x->>'name')=any(private.sge_backup_restore_tables()))) then
+    raise exception 'O manifesto contém uma tabela não autorizada para restauro.';
+  end if;
+  insert into public.sge_backup_restore_jobs(requested_by,manifest)
+  values(auth.uid(),p_manifest) returning id into v_id;
+  return jsonb_build_object('restore_id',v_id,'status','staging');
+end;
+$$;
+
+create or replace function public.sge_backup_restore_stage(
+  p_restore_id uuid,p_table text,p_chunk_index integer,p_rows jsonb
+)
+returns jsonb
+language plpgsql security definer
+set search_path=public,private,pg_temp
+as $$
+declare v_job public.sge_backup_restore_jobs%rowtype; v_count integer;
+begin
+  if auth.uid() is null or not private.is_admin_vip() then raise exception 'Apenas o Administrador VIP pode preparar o restauro.'; end if;
+  if p_table is null or not (p_table=any(private.sge_backup_restore_tables()))
+     or p_chunk_index is null or p_chunk_index<0
+     or jsonb_typeof(p_rows)<>'array' or jsonb_array_length(p_rows)>200 then
+    raise exception 'Bloco de restauro inválido (máximo 200 registos).';
+  end if;
+  if exists(select 1 from jsonb_array_elements(p_rows) r where jsonb_typeof(r)<>'object'
+      or private.sge_backup_contains_secret_keys(r)) then
+    raise exception 'O bloco contém registos inválidos ou campos de credenciais/segredos.';
+  end if;
+  select * into v_job from public.sge_backup_restore_jobs
+  where id=p_restore_id and requested_by=auth.uid() and status='staging' for update;
+  if not found or not exists(select 1 from jsonb_array_elements(v_job.manifest->'remote_tables') t
+    where t->>'name'=p_table) then raise exception 'Processo ou tabela não autorizados neste restauro.'; end if;
+  v_count:=jsonb_array_length(p_rows);
+  insert into public.sge_backup_restore_chunks(restore_id,table_name,chunk_index,rows_data,row_count)
+  values(p_restore_id,p_table,p_chunk_index,p_rows,v_count)
+  on conflict(restore_id,table_name,chunk_index) do update
+    set rows_data=excluded.rows_data,row_count=excluded.row_count,staged_at=now();
+  return jsonb_build_object('table',p_table,'chunk_index',p_chunk_index,'rows',v_count);
+end;
+$$;
+
+create or replace function public.sge_backup_restore_diagnose(p_restore_id uuid)
+returns jsonb
+language plpgsql security definer
+set search_path=public,private,auth,pg_temp
+as $$
+declare
+  v_job public.sge_backup_restore_jobs%rowtype;
+  v_source jsonb; v_target jsonb; v_src_table jsonb; v_dst_table jsonb;
+  v_src_col jsonb; v_dst_col jsonb; v_issue jsonb:='[]'::jsonb;
+  v_name text; v_count bigint; v_expected bigint; v_missing bigint:=0;
+begin
+  if auth.uid() is null or not private.is_admin_vip() then raise exception 'Apenas o Administrador VIP pode diagnosticar o restauro.'; end if;
+  select * into v_job from public.sge_backup_restore_jobs
+    where id=p_restore_id and requested_by=auth.uid() and status='staging';
+  if not found then raise exception 'Processo de restauro inexistente ou encerrado.'; end if;
+  v_source:=v_job.manifest->'schema_snapshot';
+  v_target:=private.sge_backup_schema_snapshot();
+  for v_src_table in select value from jsonb_array_elements(v_source->'tables') loop
+    v_name:=v_src_table->>'name';
+    select value into v_dst_table from jsonb_array_elements(v_target->'tables') where value->>'name'=v_name;
+    if v_dst_table is null then
+      v_issue:=v_issue||jsonb_build_array(jsonb_build_object('code','missing_table','table',v_name));
+      continue;
+    end if;
+    for v_src_col in select value from jsonb_array_elements(v_src_table->'columns') loop
+      select value into v_dst_col from jsonb_array_elements(v_dst_table->'columns') where value->>'name'=v_src_col->>'name';
+      if v_dst_col is null then
+        v_issue:=v_issue||jsonb_build_array(jsonb_build_object('code','missing_column','table',v_name,'column',v_src_col->>'name'));
+      elsif v_dst_col->>'udt_name' is distinct from v_src_col->>'udt_name' then
+        v_issue:=v_issue||jsonb_build_array(jsonb_build_object('code','column_type_mismatch','table',v_name,'column',v_src_col->>'name','source',v_src_col->>'udt_name','target',v_dst_col->>'udt_name'));
+      end if;
+    end loop;
+    if v_dst_table->'primary_key' is distinct from v_src_table->'primary_key' then
+      v_issue:=v_issue||jsonb_build_array(jsonb_build_object('code','primary_key_mismatch','table',v_name));
+    end if;
+    for v_dst_col in select value from jsonb_array_elements(v_dst_table->'columns') loop
+      if not exists(select 1 from jsonb_array_elements(v_src_table->'columns') sc where sc->>'name'=v_dst_col->>'name')
+        and v_dst_col->>'is_nullable'='NO' and v_dst_col->>'column_default' is null
+        and coalesce(v_dst_col->>'is_generated','NEVER')='NEVER' then
+        v_issue:=v_issue||jsonb_build_array(jsonb_build_object('code','required_target_column_missing_in_source','table',v_name,'column',v_dst_col->>'name'));
+      end if;
+    end loop;
+    select coalesce((t->>'records')::bigint,0) into v_expected
+      from jsonb_array_elements(v_job.manifest->'remote_tables') t where t->>'name'=v_name;
+    select coalesce(sum(row_count),0) into v_count from public.sge_backup_restore_chunks
+      where restore_id=p_restore_id and table_name=v_name;
+    if v_count<>v_expected then
+      v_issue:=v_issue||jsonb_build_array(jsonb_build_object('code','staging_count_mismatch','table',v_name,'expected',v_expected,'received',v_count));
+    end if;
+    if not exists(select 1 from public.sge_backup_restore_chunks where restore_id=p_restore_id and table_name=v_name) then
+      v_issue:=v_issue||jsonb_build_array(jsonb_build_object('code','staging_missing','table',v_name));
+    elsif (select min(chunk_index) from public.sge_backup_restore_chunks where restore_id=p_restore_id and table_name=v_name)<>0
+      or (select max(chunk_index)+1 from public.sge_backup_restore_chunks where restore_id=p_restore_id and table_name=v_name)
+        <> (select count(*) from public.sge_backup_restore_chunks where restore_id=p_restore_id and table_name=v_name) then
+      v_issue:=v_issue||jsonb_build_array(jsonb_build_object('code','staging_chunk_gap','table',v_name));
+    end if;
+  end loop;
+  -- Perfis só podem ser repostos para identidades Auth que já existem. Nunca cria nem altera auth.users.
+  select count(*) into v_missing
+  from public.sge_backup_restore_chunks c
+  cross join lateral jsonb_array_elements(c.rows_data) r
+  left join auth.users au on au.id=(r->>'id')::uuid
+  where c.restore_id=p_restore_id and c.table_name='profiles'
+    and nullif(r->>'id','') is not null and au.id is null;
+  if v_missing>0 then v_issue:=v_issue||jsonb_build_array(jsonb_build_object('code','missing_auth_users','count',v_missing)); end if;
+  update public.sge_backup_restore_jobs set diagnostic=jsonb_build_object(
+    'compatible',jsonb_array_length(v_issue)=0,'issues',v_issue,'checked_at',now(),
+    'source_schema_version',v_source->>'version','target_schema_version',v_target->>'version'
+  ) where id=p_restore_id;
+  return (select diagnostic from public.sge_backup_restore_jobs where id=p_restore_id);
+end;
+$$;
+
+create or replace function public.sge_backup_restore_commit(p_restore_id uuid)
+returns jsonb
+language plpgsql security definer
+set search_path=public,private,auth,pg_temp
+as $$
+declare
+  v_job public.sge_backup_restore_jobs%rowtype;
+  v_diag jsonb; v_pending text[]; v_done text[]:=array[]::text[];
+  v_table text; v_candidate text; v_cols text; v_select text; v_pk text; v_updates text;
+  v_sql text; v_rows jsonb; v_count bigint; v_total bigint:=0; v_pass boolean;
+  v_col record; v_pkcols text[]; v_insertcols text[]; v_updatecols text[];
+begin
+  if auth.uid() is null or not private.is_admin_vip() then raise exception 'Apenas o Administrador VIP pode confirmar o restauro integral.'; end if;
+  select * into v_job from public.sge_backup_restore_jobs
+    where id=p_restore_id and requested_by=auth.uid() and status='staging' for update;
+  if not found then raise exception 'Processo de restauro inexistente ou já concluído.'; end if;
+  v_diag:=public.sge_backup_restore_diagnose(p_restore_id);
+  if coalesce((v_diag->>'compatible')::boolean,false) is not true then
+    raise exception 'Restauro bloqueado pelo diagnóstico: %',v_diag->'issues';
+  end if;
+  v_pending:=array(select t->>'name' from jsonb_array_elements(v_job.manifest->'remote_tables') t
+    where t->>'name'=any(private.sge_backup_restore_tables()));
+  -- Ordenação topológica: pais antes dos filhos; ciclos FK bloqueiam antes de qualquer escrita.
+  while cardinality(v_pending)>0 loop
+    v_candidate:=null;
+    foreach v_table in array v_pending loop
+      if not exists(
+        select 1 from pg_constraint fk
+        join pg_class src on src.oid=fk.conrelid
+        join pg_namespace sn on sn.oid=src.relnamespace
+        join pg_class dst on dst.oid=fk.confrelid
+        join pg_namespace dn on dn.oid=dst.relnamespace
+        where fk.contype='f' and sn.nspname='public' and src.relname=v_table
+          and dn.nspname='public' and dst.relname=any(v_pending) and dst.relname<>v_table
+      ) then v_candidate:=v_table; exit; end if;
+    end loop;
+    if v_candidate is null then raise exception 'Dependências circulares entre tabelas impedem o restauro seguro: %',v_pending; end if;
+    v_table:=v_candidate;
+    select coalesce(array_agg(att.attname order by k.ord),'{}') into v_pkcols
+      from pg_index i cross join lateral unnest(i.indkey) with ordinality k(attnum,ord)
+      join pg_attribute att on att.attrelid=i.indrelid and att.attnum=k.attnum
+      where i.indrelid=to_regclass('public.'||v_table) and i.indisprimary;
+    if cardinality(v_pkcols)=0 then raise exception 'Tabela sem chave primária: %',v_table; end if;
+    select array_agg(c.column_name order by c.ordinal_position) into v_insertcols
+      from information_schema.columns c
+      where c.table_schema='public' and c.table_name=v_table
+        and c.is_generated='NEVER'
+        and c.column_name !~* '(password|passwd|pwd|senha|hash|verifier|credential|secret|access.?token|refresh.?token|service.?role.?key|anon.?key|api.?key|private.?key|jwt|session|token)'
+        and not (v_table='profiles' and c.column_name in ('role','status','email'));
+    select array_agg(x) into v_updatecols from unnest(v_insertcols) x
+      where not (x=any(v_pkcols));
+    v_cols:=array_to_string(array(select format('%I',x) from unnest(v_insertcols) x),' ,');
+    v_pk:=array_to_string(array(select format('%I',x) from unnest(v_pkcols) x),',');
+    v_select:='';
+    foreach v_col in array (select array_agg(row(c.column_name,c.data_type)::record) from information_schema.columns c where false) loop null; end loop;
+    select string_agg(
+      case when c.data_type='jsonb'
+        then format('private.sge_backup_preserve_secrets(t.%1$I,r.%1$I) as %1$I',c.column_name)
+        else format('r.%1$I',c.column_name) end,', ' order by c.ordinal_position)
+      into v_select
+      from information_schema.columns c
+      where c.table_schema='public' and c.table_name=v_table and c.column_name=any(v_insertcols);
+    select coalesce(jsonb_agg(r order by c.chunk_index, x.ord),'[]'::jsonb) into v_rows
+      from public.sge_backup_restore_chunks c
+      cross join lateral jsonb_array_elements(c.rows_data) with ordinality x(r,ord)
+      where c.restore_id=p_restore_id and c.table_name=v_table;
+    if cardinality(v_updatecols)>0 then
+      v_updates:=array_to_string(array(select format('%1$I=excluded.%1$I',x) from unnest(v_updatecols) x),',');
+    else v_updates:='';
+    end if;
+    v_sql:=format('insert into public.%1$I as t (%2$s) select %3$s from jsonb_populate_recordset(null::public.%1$I,$1) r left join public.%1$I t on %4$s on conflict (%5$s) %6$s',
+      v_table,v_cols,v_select,
+      (select string_agg(format('t.%1$I=r.%1$I',x),' and ') from unnest(v_pkcols) x),
+      v_pk,
+      case when v_updates<>'' then 'do update set '||v_updates else 'do nothing' end);
+    execute v_sql using v_rows;
+    get diagnostics v_count=row_count;
+    v_total:=v_total+v_count;
+    v_done:=array_append(v_done,v_table);
+    v_pending:=array_remove(v_pending,v_table);
+  end loop;
+  update public.sge_backup_restore_jobs set status='committed',completed_at=now(),
+    result=jsonb_build_object('tables',v_done,'affected_rows',v_total,'mode','upsert_without_deleting_unlisted_rows',
+      'auth_users_created',0,'credentials_modified',false)
+    where id=p_restore_id;
+  return (select result||jsonb_build_object('status','committed','restore_id',id)
+    from public.sge_backup_restore_jobs where id=p_restore_id);
+end;
+$$;
+
+revoke all on function public.sge_backup_restore_begin(jsonb) from public,anon;
+revoke all on function public.sge_backup_restore_stage(uuid,text,integer,jsonb) from public,anon;
+revoke all on function public.sge_backup_restore_diagnose(uuid) from public,anon;
+revoke all on function public.sge_backup_restore_commit(uuid) from public,anon;
+grant execute on function public.sge_backup_restore_begin(jsonb) to authenticated;
+grant execute on function public.sge_backup_restore_stage(uuid,text,integer,jsonb) to authenticated;
+grant execute on function public.sge_backup_restore_diagnose(uuid) to authenticated;
+grant execute on function public.sge_backup_restore_commit(uuid) to authenticated;
