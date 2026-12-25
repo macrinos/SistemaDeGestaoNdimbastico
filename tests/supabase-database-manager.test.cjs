@@ -166,7 +166,7 @@ test('preserva a ligação OAuth recém-autorizada e limpa a região ao mudar de
   const managerSource = fs.readFileSync(path.join(__dirname, '..', 'js', 'sge-database-manager.js'), 'utf8');
   const indexSource = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   const swSource = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
-  assert.match(indexSource, /js\\/sge-database-manager\\.js\\?v=supabase-db-manager-v20/,
+  assert.match(indexSource, /js\/sge-database-manager\.js\?v=supabase-db-manager-v20/,
     'A alteração do gestor deve invalidar a versão anterior em cache.');
   assert.match(swSource, /multi-project-db-manager-v1';/,
     'A shell HTML em cache-first exige uma nova versão do Service Worker.');
