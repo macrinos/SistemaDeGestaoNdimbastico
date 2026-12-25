@@ -152,6 +152,9 @@ test('o controlo global de automação é exclusivo do VIP e auditado no servido
 test('automação suspensa preserva Sync manual e pára Realtime, retries e verificações periódicas', () => {
   const sync = read('js/sge-sync.js');
   const app = read('js/app.js');
+  const html = read('index.html');
+  assert.ok(html.indexOf('js/sge-sync.js') >= 0 && html.indexOf('js/sge-sync.js') < html.indexOf('js/app.js'),
+    'o estado fail-closed é inicializado antes de app.js');
   assert.match(sync, /if \(_automaticLogsEnabled\(\)\) \{[\s\S]*_iniciarListenerNotasImportadas\(\)/);
   assert.match(sync, /if \(!_automaticLogsEnabled\(\)\) \{[\s\S]*_priorityNotesRetryTimer = null/);
   assert.match(sync, /sge-automatic-logs-changed/);
