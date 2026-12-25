@@ -67,7 +67,7 @@
     if (project.projectId !== activeId && project.status === 'ready') {
       const activate = el('button', 'btn btn-p btn-sm', '↔️ Alternar para este projecto');
       activate.type = 'button';
-      activate.addEventListener('click', () => switchProject(project, root));
+      activate.addEventListener('click', () => openSwitchPanel(project, root));
       actions.appendChild(activate);
     }
 
@@ -90,37 +90,151 @@
     return row;
   }
 
-  async function switchProject(project, root) {
-    if (!confirm(
-      'Alternar para "' + project.label + '"?\n\n' +
-      'IMPORTANTE: a validação RPC não confirma que o Administrador VIP existe ou consegue iniciar sessão nesta base. As credenciais da MCN não são partilhadas. Conclui primeiro o provisionamento Auth/VIP no destino.\n\n' +
-      'A sessão Supabase de cada projecto é independente. A IndexedDB, as filas offline e as caches ficam separadas por projecto.\n\n' +
-      'As alterações pendentes da origem permanecem guardadas na origem e não serão enviadas para o destino.\n\n' +
-      'Fecha os outros separadores do SGE antes de continuar para evitar perder formulários ainda não guardados.'
-    )) return;
+  function openSwitchPanel(project, root) {
+    const overlay = el('div');
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:100000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(2,6,23,.78);overflow:auto';
+    const panel = el('section', 'card');
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-modal', 'true');
+    panel.setAttribute('aria-labelledby', 'sge-db-switch-title');
+    panel.style.cssText = 'width:min(100%,520px);max-height:calc(100vh - 32px);overflow:auto;padding:18px;border:1px solid var(--bd,#64748b);box-shadow:0 20px 60px rgba(0,0,0,.4)';
+    const heading = el('h3', '', 'Configurar Administrador VIP');
+    heading.id = 'sge-db-switch-title';
+    panel.appendChild(heading);
+    panel.appendChild(el('p', 'text-muted', 'Antes de mudar para "' + project.label + '", confirma as credenciais do Administrador VIP que será validado nesta base de dados.'));
+    panel.appendChild(el('div', 'alert a-in', 'O SGE reconhece actualmente como VIP apenas o endereço ' + VIP_EMAIL + '. A senha é enviada directamente ao provisionador para criar ou validar a conta; não é guardada pelo SGE. Se a conta já existir, introduz a senha actual.'));
 
-    try {
-      const pending = window.SGESync && typeof window.SGESync.temAlteracoesPendentes === 'function'
-        ? await window.SGESync.temAlteracoesPendentes()
-        : false;
-      if (pending && !confirm(
-        'Existem alterações ou eliminações pendentes na base actual.\n\n' +
-        'Serão mantidas na IndexedDB da origem e só poderão ser sincronizadas quando regressares a esse projecto.\n\n' +
-        'Continuar sem enviar a fila?'
-      )) return;
+    const form = el('form');
+    const emailGroup = el('div', 'fg mt');
+    const emailLabel = el('label', 'fl', 'E-mail do Administrador VIP');
+    emailLabel.htmlFor = 'sge-switch-vip-email';
+    const email = el('input', 'fc');
+    email.id = 'sge-switch-vip-email';
+    email.type = 'email';
+    email.required = true;
+    email.autocomplete = 'username';
+    email.value = VIP_EMAIL;
+    emailGroup.append(emailLabel, email);
+    form.appendChild(emailGroup);
 
-      if (window.SGESync && typeof window.SGESync.parar === 'function') {
-        await Promise.resolve(window.SGESync.parar());
+    const passwordGroup = el('div', 'fg mt');
+    const passwordLabel = el('label', 'fl', 'Senha do Administrador VIP');
+    passwordLabel.htmlFor = 'sge-switch-vip-password';
+    const password = el('input', 'fc');
+    password.id = 'sge-switch-vip-password';
+    password.type = 'password';
+    password.required = true;
+    password.minLength = 12;
+    password.maxLength = 128;
+    password.autocomplete = 'new-password';
+    password.placeholder = 'Mínimo de 12 caracteres';
+    passwordGroup.append(passwordLabel, password);
+    form.appendChild(passwordGroup);
+
+    const confirmGroup = el('div', 'fg mt');
+    const confirmLabel = el('label', 'fl', 'Confirmar senha');
+    confirmLabel.htmlFor = 'sge-switch-vip-password-confirm';
+    const passwordConfirm = el('input', 'fc');
+    passwordConfirm.id = 'sge-switch-vip-password-confirm';
+    passwordConfirm.type = 'password';
+    passwordConfirm.required = true;
+    passwordConfirm.minLength = 12;
+    passwordConfirm.maxLength = 128;
+    passwordConfirm.autocomplete = 'new-password';
+    confirmGroup.append(confirmLabel, passwordConfirm);
+    form.appendChild(confirmGroup);
+
+    const message = el('div', 'alert a-in mt');
+    message.style.display = 'none';
+    const actions = el('div', 'flex wrap gap mt');
+    const cancel = el('button', 'btn btn-s', 'Cancelar');
+    cancel.type = 'button';
+    cancel.addEventListener('click', () => overlay.remove());
+    const submit = el('button', 'btn btn-p', 'Validar VIP e alternar');
+    submit.type = 'submit';
+    actions.append(cancel, submit);
+    form.append(message, actions);
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      const credentials = { email: email.value.trim().toLowerCase(), password: password.value };
+      if (credentials.password.length < 12 || credentials.password.length > 128) {
+        message.textContent = 'A senha deve ter entre 12 e 128 caracteres.';
+        message.className = 'alert a-er mt';
+        message.style.display = 'block';
+        return;
       }
-      window.SGEProjectRegistry.activate(project.projectId);
+      if (credentials.password !== passwordConfirm.value) {
+        message.textContent = 'As senhas não coincidem.';
+        message.className = 'alert a-er mt';
+        message.style.display = 'block';
+        return;
+      }
+      if (!confirm('Validar/criar a conta VIP nesta base e, apenas se todos os testes passarem, alternar para ela?')) return;
+      submit.disabled = true;
+      cancel.disabled = true;
+      submit.textContent = 'A validar credenciais e permissões…';
       try {
-        localStorage.setItem('sge_database_switch_signal', String(Date.now()) + ':' + project.projectId);
-      } catch (_) {}
-      status(root, 'Projecto seleccionado. A reiniciar o SGE…', 'success');
-      window.location.reload();
-    } catch (error) {
-      status(root, 'Não foi possível alternar: ' + (error.message || error), 'error');
+        await switchProject(project, root, credentials);
+      } catch (error) {
+        message.textContent = error.message || String(error);
+        message.className = 'alert a-er mt';
+        message.style.display = 'block';
+        submit.disabled = false;
+        cancel.disabled = false;
+        submit.textContent = 'Validar VIP e alternar';
+      }
+    });
+    panel.appendChild(form);
+    overlay.appendChild(panel);
+    document.body.appendChild(overlay);
+    email.focus();
+  }
+
+  async function switchProject(project, root, credentials) {
+    const pending = window.SGESync && typeof window.SGESync.temAlteracoesPendentes === 'function'
+      ? await window.SGESync.temAlteracoesPendentes()
+      : false;
+    if (pending && !confirm(
+      'Existem alterações ou eliminações pendentes na base actual.\n\n' +
+      'Serão mantidas na IndexedDB da origem e só poderão ser sincronizadas quando regressares a esse projecto.\n\n' +
+      'Continuar sem enviar a fila?'
+    )) throw new Error('Alternância cancelada. As alterações pendentes permanecem na base de origem.');
+
+    const controlPlane = await provisionerCall('status');
+    const managedProject = (controlPlane.projects || []).find(item => item.project_ref === project.projectId);
+    if (!managedProject) {
+      throw new Error('Este projecto não está associado ao Control Plane do gestor. Regista-o e conclui o provisionamento antes de alternar.');
     }
+    const connection = (controlPlane.connections || []).find(item =>
+      item.id === managedProject.connection_id && !item.revoked_at
+    );
+    if (!connection) throw new Error('A ligação OAuth que gere este projecto não está disponível. Volta a ligar a conta Supabase.');
+    if (managedProject.status !== 'active' ||
+        managedProject.health?.schema_status !== 'installed' ||
+        managedProject.health?.functions_status !== 'installed') {
+      throw new Error('Antes de alternar, instala o esquema SGE e as Edge Functions manage-users/reset-system neste projecto.');
+    }
+
+    const provisioned = await provisionerCall('install_auth_vip', {
+      connection_id: connection.id,
+      project_id: managedProject.id,
+      vip_email: credentials.email,
+      vip_password: credentials.password
+    });
+    if (!provisioned || provisioned.ready !== true) {
+      throw new Error('O provisionamento do Administrador VIP não foi confirmado. A base de origem mantém-se activa.');
+    }
+    credentials.password = '';
+
+    if (window.SGESync && typeof window.SGESync.parar === 'function') {
+      await Promise.resolve(window.SGESync.parar());
+    }
+    window.SGEProjectRegistry.activate(project.projectId);
+    try {
+      localStorage.setItem('sge_database_switch_signal', String(Date.now()) + ':' + project.projectId);
+    } catch (_) {}
+    status(root, 'Administrador VIP, login e permissões validados. A mudar para ' + project.label + '…', 'success');
+    window.location.reload();
   }
 
   async function provisionerCall(action, payload) {
