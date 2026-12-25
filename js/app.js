@@ -1806,6 +1806,7 @@ function initSupabase() {
     updateSBStatus('online');
     if (SB && window.__SGE_AUTO_LOGS_ENABLED !== false && _getAutoSyncInterval() > 0) {
       setTimeout(async () => {
+        if (window.__SGE_AUTO_LOGS_ENABLED === false) return;
         await _marcarDocsPendentes();
         // O módulo SGESync faz a comparação integral nesta reconexão.
         // Aqui só se recupera a fila legada de comunicados/conversas.
@@ -2610,17 +2611,21 @@ async function _executarVerificacaoAutoSync(forcar) {
       const service = window.SGESync;
       if (!service || typeof service.sincronizarTudo !== 'function') return;
       const envio = await service.sincronizarTudo({ silent: true, pendingOnly: true });
+      if (window.__SGE_AUTO_LOGS_ENABLED === false) return;
       if (envio && (envio.falhas || envio.offline || envio.blocked)) {
         console.warn('[SGE-AUTO-SYNC] Alterações locais não confirmadas; serão preservadas para nova tentativa.');
         return;
       }
       const temFilaAutomatica = [..._syncQueue.values()].some(item => item.col !== 'historico');
       if (temFilaAutomatica) await flushSyncQueue(true);
+      if (window.__SGE_AUTO_LOGS_ENABLED === false) return;
       if ([..._syncQueue.values()].some(item => item.col !== 'historico')) return;
 
       if (typeof service.sincronizarAgora !== 'function') return;
       let recebido = await service.sincronizarAgora({ auto: true, force: true });
+      if (window.__SGE_AUTO_LOGS_ENABLED === false) return;
       if (recebido && recebido.requiresBootstrap) {
+        if (window.__SGE_AUTO_LOGS_ENABLED === false) return;
         recebido = await service.sincronizarAgora({ auto: true, force: true });
       }
       if (!recebido || recebido.ok !== true) return;
