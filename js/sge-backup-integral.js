@@ -66,7 +66,10 @@
       for (const row of (local[store] || [])) {
         if (!row || !row.id || !row._syncPending) continue;
         const id=String(row.id);
-        if (!pending.has(id)) pending.set(id,{id,data:row,store});
+        const queued=pending.get(id);
+        const queuedTs=queued&&queued.data?Number(queued.data._updatedAt)||Date.parse(queued.data._updatedAt||'')||0:0;
+        const localTs=Number(row._updatedAt)||Date.parse(row._updatedAt||'')||0;
+        if (!queued || localTs>=queuedTs) pending.set(id,{id,data:row,store});
       }
     }
     counts[table]=pending.size;
