@@ -14,6 +14,28 @@
       String(user.email || '').trim().toLowerCase() === VIP_EMAIL;
   }
 
+  function isVipSetupComplete(project, managedProject) {
+    // A MCN é a base principal preexistente; o Control Plane não consegue
+    // inferir o seu provisionamento pelo marcador usado nas bases novas.
+    return project.projectId === 'rqmkhnzuovpcgrsbbcdm' ||
+      managedProject.health?.provisioning_status === 'ready';
+  }
+
+  function isSgeInstallationComplete(managedProject) {
+    const health = managedProject && managedProject.health ? managedProject.health : {};
+    const schemaApplied = health.schema_install && Array.isArray(health.schema_install.applied)
+      ? health.schema_install.applied : [];
+    const schemaTotal = Number(health.schema_install && health.schema_install.total) || 0;
+    const schemaInstalled = health.schema_status === 'installed' ||
+      (health.schema_install?.status === 'completed' && schemaTotal > 0 && schemaApplied.length === schemaTotal);
+    const deployed = health.functions_install && Array.isArray(health.functions_install.deployed)
+      ? health.functions_install.deployed : [];
+    const functionsInstalled = health.functions_status === 'installed' ||
+      (health.functions_install?.status === 'completed' &&
+       ['manage-users', 'reset-system'].every(name => deployed.includes(name)));
+    return managedProject.status === 'active' && schemaInstalled && functionsInstalled;
+  }
+
   function el(tag, className, text) {
     const node = document.createElement(tag);
     if (className) node.className = className;
@@ -203,13 +225,11 @@
         item.id === managedProject.connection_id && !item.revoked_at
       );
       if (!connection) throw new Error('A ligação OAuth que gere este projecto não está disponível. Volta a ligar a conta Supabase.');
-      if (managedProject.status !== 'active' ||
-          managedProject.health?.schema_status !== 'installed' ||
-          managedProject.health?.functions_status !== 'installed') {
+      if (!isSgeInstallationComplete(managedProject)) {
         throw new Error('Antes de alternar, instala o esquema SGE e as Edge Functions manage-users/reset-system neste projecto.');
       }
 
-      if (managedProject.health?.provisioning_status === 'ready') {
+      if (isVipSetupComplete(project, managedProject)) {
         await switchProject(project, root);
         return;
       }
@@ -238,13 +258,11 @@
       item.id === managedProject.connection_id && !item.revoked_at
     );
     if (!connection) throw new Error('A ligação OAuth que gere este projecto não está disponível. Volta a ligar a conta Supabase.');
-    if (managedProject.status !== 'active' ||
-        managedProject.health?.schema_status !== 'installed' ||
-        managedProject.health?.functions_status !== 'installed') {
+    if (!isSgeInstallationComplete(managedProject)) {
       throw new Error('Antes de alternar, instala o esquema SGE e as Edge Functions manage-users/reset-system neste projecto.');
     }
 
-    if (managedProject.health?.provisioning_status !== 'ready') {
+    if (!isVipSetupComplete(project, managedProject)) {
       if (!credentials || !credentials.email || !credentials.password) {
         throw new Error('Esta base ainda não tem o Administrador VIP provisionado. É necessário concluir a configuração inicial.');
       }
