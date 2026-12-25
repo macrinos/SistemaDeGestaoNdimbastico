@@ -24,7 +24,8 @@ const admin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
   auth: { persistSession: false, autoRefreshToken: false }
 });
 
-const MIGRATION_SOURCE_COMMIT = "e68a307125fe4cb182e4f771e50687c61fad2a72";
+const MIGRATION_SOURCE_COMMIT = "8c105d169859ecd0f244a5088533379c15159bb2";
+const LEGACY_MIGRATION_SOURCE_COMMIT = "e68a307125fe4cb182e4f771e50687c61fad2a72";
 const MIGRATION_PATHS = [
   "supabase/migrations/20261220000841_mcn_rebuild_01_academic_history_tables.sql",
   "supabase/migrations/20261220000848_mcn_rebuild_02_academic_year_and_core_tables.sql",
@@ -111,7 +112,7 @@ const MIGRATION_PATHS = [
   "supabase/migrations/20261224202955_sge_selective_database_transfer_rpc.sql",
   "supabase/migrations/20261224211820_sge_database_manager_delete_secret.sql",
   "supabase/migrations/20261224214028_sge_seed_reset_generation_state.sql",
-  "supabase/migrations/20261216140741_reset_generation_handshake.sql"
+  "supabase/migrations/20261225090000_sge_reset_generation_rpc.sql"
 ];
 
 type Json = Record<string, any>;
@@ -787,8 +788,16 @@ async function installSchema(connection: Json, userId: string, projectId: string
   if (health.schema_status === "installed" && MIGRATION_PATHS.every(path => applied.includes(path))) {
     return { progress: { applied: MIGRATION_PATHS.length, total: MIGRATION_PATHS.length, done: true, status: "completed" } };
   }
+  if (health.schema_status === "installed" && applied.length === 0) {
+    fail("O estado indica esquema instalado, mas não contém o manifesto aplicado. É necessária revisão antes de continuar.", 409);
+  }
   if (previous.commit && previous.commit !== MIGRATION_SOURCE_COMMIT && Array.isArray(previous.applied) && previous.applied.length) {
-    fail("A versão do manifesto mudou depois do início da instalação. É necessária revisão antes de continuar.", 409);
+    const compatibleLegacyInstall = previous.commit === LEGACY_MIGRATION_SOURCE_COMMIT &&
+      applied.length === MIGRATION_PATHS.length - 1 &&
+      MIGRATION_PATHS.slice(0, applied.length).every((path, index) => applied[index] === path);
+    if (!compatibleLegacyInstall) {
+      fail("A versão do manifesto mudou depois do início da instalação. É necessária revisão antes de continuar.", 409);
+    }
   }
   if (applied.some(path => !MIGRATION_PATHS.includes(path))) fail("O progresso de migração contém referências inválidas.", 409);
   if (applied.length > 0 && MIGRATION_PATHS.slice(0, applied.length).some((path, index) => applied[index] !== path)) {
