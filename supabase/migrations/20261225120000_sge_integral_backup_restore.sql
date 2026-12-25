@@ -15,7 +15,7 @@ create table if not exists public.sge_backup_restore_chunks (
   table_name text not null,
   chunk_index integer not null check (chunk_index >= 0),
   rows_data jsonb not null check (jsonb_typeof(rows_data)='array'),
-  row_count integer not null check (row_count between 0 and 200),
+  row_count integer not null check (row_count between 0 and 500),
   staged_at timestamptz not null default now(),
   primary key (restore_id,table_name,chunk_index)
 );
@@ -190,8 +190,8 @@ begin
   if auth.uid() is null or not private.is_admin_vip() then raise exception 'Apenas o Administrador VIP pode preparar o restauro.'; end if;
   if p_table is null or not (p_table=any(private.sge_backup_restore_tables()))
      or p_chunk_index is null or p_chunk_index<0
-     or p_rows is null or jsonb_typeof(p_rows)<>'array' or jsonb_array_length(p_rows)>200 then
-    raise exception 'Bloco de restauro inválido (máximo 200 registos).';
+     or p_rows is null or jsonb_typeof(p_rows)<>'array' or jsonb_array_length(p_rows)>500 then
+    raise exception 'Bloco de restauro inválido (máximo 500 registos).';
   end if;
   if exists(select 1 from jsonb_array_elements(p_rows) r where jsonb_typeof(r)<>'object'
       or private.sge_backup_contains_secret_keys(r)) then
