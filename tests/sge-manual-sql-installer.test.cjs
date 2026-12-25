@@ -37,7 +37,7 @@ test('manual SQL validates core tables, RLS, VIP helpers, transfer RPC, Realtime
   assert.match(provisioner, /c\.relrowsecurity/);
   assert.match(provisioner, /private\.is_admin_vip\(\)/);
   assert.match(provisioner, /public\.sge_get_reset_generation\(\)/);
-  assert.match(provisioner, /p\.proname = 'sge_transfer_rows'/);
+  assert.match(provisioner, /public\.sge_transfer_rows\(text,jsonb,text\)/);
   assert.match(provisioner, /tablename = 'notas'/);
   assert.match(provisioner, /id = 'school-assets' AND public = true/);
   assert.match(provisioner, /id = 'academic-year-archives' AND public = false/);
