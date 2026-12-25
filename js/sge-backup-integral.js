@@ -355,7 +355,11 @@
       throw new Error('O ZIP contém uma lista de recursos escolares inválida ou um destino não autorizado.');
     }
     const sb = await client();
-    if (!confirm('Iniciar o restauro remoto? Os registos correspondentes serão actualizados por chave primária. Os registos que não constam do ZIP NÃO serão apagados. Credenciais e Supabase Auth ficam protegidos.')) return {status:'cancelled'};
+    const pendingConflicts = Array.isArray(manifest.local_pending_conflicts) ? manifest.local_pending_conflicts : [];
+    const conflictNotice = pendingConflicts.length
+      ? ' Existem ' + pendingConflicts.length + ' alterações locais pendentes com conflito que NÃO serão aplicadas remotamente; permanecem preservadas no arquivo local e na fila recuperada.'
+      : '';
+    if (!confirm('Iniciar o restauro remoto? Os registos correspondentes serão actualizados por chave primária. Os registos que não constam do ZIP NÃO serão apagados. Credenciais e Supabase Auth ficam protegidos.' + conflictNotice)) return {status:'cancelled',pendingConflicts};
     const begun = await sb.rpc('sge_backup_restore_begin', {p_manifest:manifest});
     if (begun.error || !begun.data || !begun.data.restore_id) {
       throw new Error('Não foi possível iniciar a preparação remota: ' + (begun.error && begun.error.message || 'resposta inválida'));
