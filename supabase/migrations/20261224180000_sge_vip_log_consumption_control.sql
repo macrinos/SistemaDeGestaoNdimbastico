@@ -791,3 +791,73 @@ REVOKE ALL ON FUNCTION public.sge_get_log_controls() FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.sge_set_log_control(text,text,boolean,timestamptz,text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.sge_get_log_controls() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.sge_set_log_control(text,text,boolean,timestamptz,text) TO authenticated;
+
+-- Controlo global VIP da actividade automática que gera tráfego/logs.
+-- A suspensão não afecta autenticação, validação de geração, permissões ou Sync manual.
+CREATE TABLE IF NOT EXISTS public.sge_log_automation_control (
+  singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+  enabled boolean NOT NULL DEFAULT true,
+  updated_by uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE public.sge_log_automation_control ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.sge_log_automation_control FROM anon, authenticated, PUBLIC;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.sge_log_automation_control TO service_role;
+
+CREATE OR REPLACE FUNCTION public.sge_get_automatic_log_control()
+RETURNS boolean
+LANGUAGE plpgsql STABLE SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE v_enabled boolean;
+BEGIN
+  IF (SELECT auth.uid()) IS NULL THEN
+    RAISE EXCEPTION 'É necessária uma sessão autenticada.' USING ERRCODE = '42501';
+  END IF;
+  SELECT enabled INTO v_enabled
+    FROM public.sge_log_automation_control
+   WHERE singleton = true;
+  RETURN coalesce(v_enabled, true);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.sge_set_automatic_log_control(
+  p_enabled boolean,
+  p_reason text DEFAULT ''
+)
+RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE v_old_enabled boolean;
+BEGIN
+  IF NOT private.sge_is_admin_vip() THEN
+    RAISE EXCEPTION 'Apenas o Administrador VIP pode alterar a automação global.' USING ERRCODE = '42501';
+  END IF;
+  IF p_enabled IS NULL THEN
+    RAISE EXCEPTION 'Estado da automação inválido.';
+  END IF;
+  SELECT enabled INTO v_old_enabled
+    FROM public.sge_log_automation_control
+   WHERE singleton = true
+   FOR UPDATE;
+  INSERT INTO public.sge_log_automation_control(singleton,enabled,updated_by,updated_at)
+  VALUES (true,p_enabled,(SELECT auth.uid()),now())
+  ON CONFLICT (singleton) DO UPDATE
+    SET enabled = EXCLUDED.enabled,
+        updated_by = EXCLUDED.updated_by,
+        updated_at = now();
+  INSERT INTO public.sge_log_control_audit(
+    profile_key,operation_key,old_enabled,new_enabled,reason,actor_id
+  ) VALUES (
+    'system','automatic_background',coalesce(v_old_enabled,true),p_enabled,
+    left(btrim(coalesce(p_reason,'')),500),(SELECT auth.uid())
+  );
+  RETURN jsonb_build_object('saved',true,'enabled',p_enabled);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.sge_get_automatic_log_control() FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.sge_set_automatic_log_control(boolean,text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.sge_get_automatic_log_control() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.sge_set_automatic_log_control(boolean,text) TO authenticated;
