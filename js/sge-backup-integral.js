@@ -27,7 +27,7 @@
     ['academic_year_restore_staging',['restore_id','file_path','chunk_index']],
     /* snapshot técnico legado sem chave primária estável: excluído */
   ];
-  const SECRET_KEY = /(password|passwd|pwd|hash|verifier|credential|secret|access.?token|refresh.?token|token)/i;
+  const SECRET_KEY = /(password|passwd|pwd|hash|verifier|credential|secret|access.?token|refresh.?token|service.?role.?key|anon.?key|api.?key|private.?key|jwt|session|token)/i;
   const OMIT_TABLES = new Set(['sge_system_reset_state']);
   const EXCLUDED_TABLES = ['sge_system_reset_state','sge_backup_notas_mac4_20261223'];
   const CHUNK = 500;
@@ -177,7 +177,10 @@
       const entry=zip.file(path); if(!entry) throw new Error('Ficheiro em falta no ZIP: '+path);
       const content=await entry.async('string');
       if(await sha(content)!==meta.sha256) throw new Error('Falha SHA-256: '+path);
-      parsed[path]=JSON.parse(content);
+      const value=JSON.parse(content);
+      const actualRecords=Array.isArray(value)?value.length:Object.values(value||{}).reduce((n,rows)=>n+(Array.isArray(rows)?rows.length:0),0);
+      if(Number.isFinite(Number(meta.records))&&actualRecords!==Number(meta.records)) throw new Error('Contagem divergente no manifesto: '+path+' ('+actualRecords+'/'+meta.records+').');
+      parsed[path]=value;
     }
     if(!confirm('O ZIP foi validado. A importação vai guardar todos os dados na área local de recuperação e repor os registos operacionais compatíveis. Continuar?')) return false;
     if(typeof window.ensureDB==='function') await window.ensureDB();
