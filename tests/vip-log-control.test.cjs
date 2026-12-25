@@ -154,4 +154,7 @@ test('automação suspensa preserva Sync manual e pára Realtime, retries e veri
   assert.match(app, /sge-automatic-logs-changed/);
   assert.match(sync, /sincronizarAgora: sincronizacaoInicial/);
   assert.match(sync, /sincronizarTudo/);
+  assert.match(sync, /_automaticLogsEnabled\(\) && _getAutoSyncIntervalMs\(\) > 0/);
+  assert.match(sync, /_isOnline\(\) && _automaticLogsEnabled\(\)/);
+  assert.match(sync, /visibilitychange[\s\S]*_loadAutomaticLogsControl\(\)/);
 });
