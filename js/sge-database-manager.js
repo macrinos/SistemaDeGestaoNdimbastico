@@ -67,7 +67,7 @@
     if (project.projectId !== activeId && project.status === 'ready') {
       const activate = el('button', 'btn btn-p btn-sm', '↔️ Alternar para este projecto');
       activate.type = 'button';
-      activate.addEventListener('click', () => openSwitchPanel(project, root));
+      activate.addEventListener('click', () => beginSwitch(project, root));
       actions.appendChild(activate);
     }
 
@@ -192,6 +192,29 @@
     email.focus();
   }
 
+  async function beginSwitch(project, root) {
+    try {
+      const controlPlane = await provisionerCall('status');
+      const managedProject = (controlPlane.projects || []).find(item => item.project_ref === project.projectId);
+      if (!managedProject) {
+        throw new Error('Este projecto não está associado ao Control Plane do gestor. Regista-o e conclui o provisionamento antes de alternar.');
+      }
+      if (managedProject.status !== 'active' ||
+          managedProject.health?.schema_status !== 'installed' ||
+          managedProject.health?.functions_status !== 'installed') {
+        throw new Error('Antes de alternar, instala o esquema SGE e as Edge Functions manage-users/reset-system neste projecto.');
+      }
+
+      if (managedProject.health?.provisioning_status === 'ready') {
+        await switchProject(project, root);
+        return;
+      }
+      openSwitchPanel(project, root);
+    } catch (error) {
+      status(root, 'Não foi possível preparar a alternância: ' + (error.message || error), 'error');
+    }
+  }
+
   async function switchProject(project, root, credentials) {
     const pending = window.SGESync && typeof window.SGESync.temAlteracoesPendentes === 'function'
       ? await window.SGESync.temAlteracoesPendentes()
@@ -217,16 +240,26 @@
       throw new Error('Antes de alternar, instala o esquema SGE e as Edge Functions manage-users/reset-system neste projecto.');
     }
 
-    const provisioned = await provisionerCall('install_auth_vip', {
-      connection_id: connection.id,
-      project_id: managedProject.id,
-      vip_email: credentials.email,
-      vip_password: credentials.password
-    });
-    if (!provisioned || provisioned.ready !== true) {
-      throw new Error('O provisionamento do Administrador VIP não foi confirmado. A base de origem mantém-se activa.');
+    if (managedProject.health?.provisioning_status !== 'ready') {
+      if (!credentials || !credentials.email || !credentials.password) {
+        throw new Error('Esta base ainda não tem o Administrador VIP provisionado. É necessário concluir a configuração inicial.');
+      }
+      const provisioned = await provisionerCall('install_auth_vip', {
+        connection_id: connection.id,
+        project_id: managedProject.id,
+        vip_email: credentials.email,
+        vip_password: credentials.password
+      });
+      if (!provisioned || provisioned.ready !== true) {
+        throw new Error('O provisionamento do Administrador VIP não foi confirmado. A base de origem mantém-se activa.');
+      }
     }
-    credentials.password = '';
+    if (credentials) credentials.password = '';
+
+    const validation = await window.SGEProjectRegistry.validate(project.projectId);
+    if (!validation || validation.status !== 'ready') {
+      throw new Error('A validação da ligação à base de destino não foi concluída. A base de origem mantém-se activa.');
+    }
 
     if (window.SGESync && typeof window.SGESync.parar === 'function') {
       await Promise.resolve(window.SGESync.parar());
