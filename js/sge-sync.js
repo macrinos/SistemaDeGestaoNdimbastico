@@ -23,6 +23,12 @@
 (function () {
   'use strict';
 
+  // Falhar fechado desde a execução do módulo: app.js pode agendar rotinas
+  // automáticas antes de a RPC de controlo global terminar no primeiro login.
+  if (window.__SGE_AUTO_LOGS_ENABLED === undefined) {
+    window.__SGE_AUTO_LOGS_ENABLED = false;
+  }
+
   // ── Colecções ────────────────────────────────────────────────────
   const COLECCOES = ['alunos','notas','users','cfg','config','historico'];
 
@@ -65,6 +71,33 @@
     return navigator.onLine !== false && window.__SGE_OFFLINE_MODE !== true && window.isOnline !== false;
   }
   function _isSyncPaused() { return !!(window._isSupabaseManualPaused && window._isSupabaseManualPaused()); }
+  function _automaticLogsEnabled() { return window.__SGE_AUTO_LOGS_ENABLED !== false; }
+  function _setAutomaticLogsEnabled(enabled) {
+    const previous = window.__SGE_AUTO_LOGS_ENABLED;
+    window.__SGE_AUTO_LOGS_ENABLED = enabled === true;
+    if (previous !== window.__SGE_AUTO_LOGS_ENABLED) {
+      window.dispatchEvent(new CustomEvent('sge-automatic-logs-changed', {
+        detail: { enabled: window.__SGE_AUTO_LOGS_ENABLED }
+      }));
+    }
+  }
+  async function _loadAutomaticLogsControl() {
+    if (window.__SGE_AUTO_LOGS_ENABLED === undefined) _setAutomaticLogsEnabled(false);
+    const fb = _SB();
+    const client = fb && fb.db && fb.db._supabaseClient;
+    if (!client || typeof client.rpc !== 'function' || !_currentUser()) {
+      _setAutomaticLogsEnabled(false);
+      return false;
+    }
+    const { data, error } = await client.rpc('sge_get_automatic_log_control');
+    if (error) {
+      _setAutomaticLogsEnabled(false);
+      throw error;
+    }
+    const enabled = data === true;
+    _setAutomaticLogsEnabled(enabled);
+    return enabled;
+  }
   function _isQuotaBlocked() { return !!(window._isQuotaExcedida && window._isQuotaExcedida()); }
   function _invalidarCache(c) { if (typeof window._invalidarCache === 'function') window._invalidarCache(c); }
   function _setLastSyncAt(ts) {
@@ -434,7 +467,7 @@
         return Math.max(max, parsed);
       }, 0);
       if (cursorNotas) {
-        try { localStorage.setItem('sge_sync_cursor_notas_rqmkhnzuovpcgrsbbcdm', String(cursorNotas)); } catch(_) {}
+        try { localStorage.setItem(window._sgeProjectStorageKey('sge_sync_cursor_notas'), String(cursorNotas)); } catch(_) {}
       }
 
       // ── Aplicar configurações (cfg) ──────────────────────────────
@@ -532,9 +565,9 @@
   function _aplicarPermissoesLocalmente(data) {
     if (!data) return;
     try {
-      if (data.tabsAcesso) localStorage.setItem('sge_adm_permissoes_tabs_acesso_rqmkhnzuovpcgrsbbcdm', JSON.stringify(data.tabsAcesso));
-      if (data.tabsEdicao) localStorage.setItem('sge_adm_permissoes_tabs_edicao_rqmkhnzuovpcgrsbbcdm', JSON.stringify(data.tabsEdicao));
-      if (data.btns)       localStorage.setItem('sge_adm_permissoes_btns_rqmkhnzuovpcgrsbbcdm',         JSON.stringify(data.btns));
+      if (data.tabsAcesso) localStorage.setItem(window._sgeProjectStorageKey('sge_adm_permissoes_tabs_acesso'), JSON.stringify(data.tabsAcesso));
+      if (data.tabsEdicao) localStorage.setItem(window._sgeProjectStorageKey('sge_adm_permissoes_tabs_edicao'), JSON.stringify(data.tabsEdicao));
+      if (data.btns)       localStorage.setItem(window._sgeProjectStorageKey('sge_adm_permissoes_btns'),         JSON.stringify(data.btns));
     } catch(e) {}
   }
 
@@ -906,9 +939,9 @@
   }
 
   function _bloquearUtilizadorAtual(msg) {
-    try { localStorage.removeItem('sge_current_user'); } catch(e) {}
-    try { localStorage.removeItem('sge_user_session'); } catch(e) {}
-    try { sessionStorage.removeItem('sge_current_user'); } catch(e) {}
+    try { localStorage.removeItem(window._sgeProjectStorageKey('sge_current_user')); } catch(e) {}
+    try { localStorage.removeItem(window._sgeProjectStorageKey('sge_user_session')); } catch(e) {}
+    try { sessionStorage.removeItem(window._sgeProjectStorageKey('sge_current_user')); } catch(e) {}
     _pararTodosListeners();
     if (typeof window.autoSyncTimer    !== 'undefined') clearTimeout(window.autoSyncTimer);
     if (typeof window.autoSyncInterval !== 'undefined' && window.autoSyncInterval) {
@@ -980,6 +1013,11 @@
   function _iniciarVisibilityHandler() {
     document.addEventListener('visibilitychange', async () => {
       if (document.hidden) return;
+      if (_currentUser() && _isOnline()) {
+        _loadAutomaticLogsControl().catch(error =>
+          console.warn('[SGE-SYNC] Não foi possível actualizar o estado global da automação ao regressar à aplicação:', error && (error.message || error))
+        );
+      }
       if (typeof window.applySettings === 'function') {
         try { window.applySettings(); } catch(e) {}
       }
@@ -1097,17 +1135,30 @@
     // Arranque Local-First: manter os dados operacionais em IndexedDB.
     // Só activar a recepção Realtime das notas; não descarregar colecções
     // nem iniciar a sincronização geral durante o arranque.
+    try {
+      await _loadAutomaticLogsControl();
+    } catch (error) {
+      _setAutomaticLogsEnabled(false);
+      console.warn('[SGE-SYNC] Não foi possível validar o controlo global da automação; as rotinas automáticas ficam suspensas até nova leitura. Sync manual continua disponível:', error && (error.message || error));
+    }
     _inicializado = true;
     // Hidratar a fila em segundo plano uma única vez. A sincronização manual
     // aguarda esta promessa, sem atrasar o arranque nem repetir a leitura.
     _ensurePendingQueueLoaded().catch(error =>
       console.warn('[SGE-SYNC] Não foi possível hidratar a fila local no arranque:', error)
     );
-    _iniciarListenerNotasImportadas();
-    console.log('[SGE-SYNC] Modo Local-First activo; recepção Realtime limitada às notas e sincronização geral aguardará acção explícita do utilizador.');
-    setTimeout(() => sincronizarNotasImportadas({ startup: true }).catch(error =>
-      console.warn('[SGE-SYNC] Retoma do envio prioritário de notas importadas falhou:', error)
-    ), 0);
+    if (_automaticLogsEnabled()) {
+      _iniciarListenerNotasImportadas();
+      console.log('[SGE-SYNC] Automação activa: recepção Realtime limitada às notas; sincronização geral aguarda a acção configurada.');
+      setTimeout(() => {
+        if (!_automaticLogsEnabled()) return;
+        sincronizarNotasImportadas({ startup: true }).catch(error =>
+          console.warn('[SGE-SYNC] Retoma do envio prioritário de notas importadas falhou:', error)
+        );
+      }, 0);
+    } else {
+      console.log('[SGE-SYNC] Automação global suspensa pelo Admin VIP; filas locais preservadas e Sync manual disponível.');
+    }
   }
 
   // ════════════════════════════════════════════════════════════════
@@ -1142,7 +1193,7 @@
   let _priorityNotesRetryTimer = null;
   let _priorityNotesRetryDelay = 5000;
   let _miniPautaFlush = null;
-  const _RESET_GENERATION_KEY = 'sge_reset_generation_rqmkhnzuovpcgrsbbcdm';
+  const _RESET_GENERATION_KEY = window._sgeProjectStorageKey('sge_sync_reset_generation');
   const _RESET_GENERATION_RECHECK_MS = 15000;
   let _resetGenerationPromise = null;
   let _resetGenerationCheckedAt = 0;
@@ -1171,7 +1222,7 @@
     _resetGenerationRetryTimer = setTimeout(() => {
       _resetGenerationRetryTimer = null;
       _ensureResetGeneration().then(validated => {
-        if (validated) {
+        if (validated && _automaticLogsEnabled()) {
           return sincronizarNotasImportadas({ generationRetry: true }).catch(error =>
             console.warn('[SGE-SYNC] Retoma das notas após validar geração falhou:', error)
           );
@@ -1395,8 +1446,8 @@
     } catch (_) { return false; }
   }
 
-  const _SYNC_CURSOR_PREFIX = 'sge_sync_change_cursor_rqmkhnzuovpcgrsbbcdm_';
-  const _SYNC_QUEUE_BACKFILL_KEY = 'sge_sync_queue_backfill_v1_rqmkhnzuovpcgrsbbcdm';
+  const _SYNC_CURSOR_PREFIX = window._sgeProjectStorageKey('sge_sync_change_cursor') + '_';
+  const _SYNC_QUEUE_BACKFILL_KEY = window._sgeProjectStorageKey('sge_sync_queue_backfill_v1');
 
   function _syncChangeCursorKey() {
     const user = _currentUser();
@@ -1763,7 +1814,7 @@
     });
   }
 
-  const _customConfigStorageKey = (table, id) => 'sge_sync_pending_rqmkhnzuovpcgrsbbcdm_' + table + '_' + id;
+  const _customConfigStorageKey = (table, id) => window._sgeProjectStorageKey('sge_sync_pending') + '_' + table + '_' + id;
 
   function registarConfigPendente(table, id, data) {
     if (!_isAdmin() || !table || !id || !data) return false;
@@ -1838,7 +1889,37 @@
       return (ordem.indexOf(a) < 0 ? 99 : ordem.indexOf(a)) - (ordem.indexOf(b) < 0 ? 99 : ordem.indexOf(b));
     });
 
+    // Validar no servidor antes das leituras de reconciliação de qualquer
+    // lote que não seja de notas. Se estiver bloqueado, a fila local mantém-se
+    // intacta e não se fazem GETs remotos desnecessários.
+    const dataWriteTables = tabelas.filter(table => table !== 'notas' && table !== 'historico');
+    const auditWriteTables = tabelas.filter(table => table === 'historico');
+    const blockedTables = new Set();
+    const checkWritePermission = async (operation, tables) => {
+      if (!tables.length) return;
+      const pendingCount = tables.reduce((total, table) => total + grouped.get(table).size, 0);
+      let permissionError = null;
+      if (!client || typeof client.rpc !== 'function') {
+        permissionError = new Error('Verificação de permissões de sincronização indisponível.');
+      } else {
+        try {
+          const result = await client.rpc('sge_check_log_operation', { p_operation: operation });
+          permissionError = result && result.error;
+        } catch (error) {
+          permissionError = error;
+        }
+      }
+      if (permissionError) {
+        tables.forEach(table => blockedTables.add(table));
+        falhas.push({ table: operation, count: pendingCount, error: permissionError });
+      }
+    };
+    await checkWritePermission('manual_notes_sync', tabelas.includes('notas') ? ['notas'] : []);
+    await checkWritePermission('data_sync_write', dataWriteTables);
+    await checkWritePermission('audit_log_write', auditWriteTables);
+
     for (const table of tabelas) {
+      if (blockedTables.has(table)) continue;
       const batchItems = [...grouped.get(table).values()];
       for (let offset = 0; offset < batchItems.length; offset += 200) {
         const prioridadeNotas = !!(options && options.priorityNotes && table === 'notas');
@@ -2234,6 +2315,11 @@
   }
 
   function _agendarNovaTentativaNotasImportadas(delay) {
+    if (!_automaticLogsEnabled()) {
+      if (_priorityNotesRetryTimer) clearTimeout(_priorityNotesRetryTimer);
+      _priorityNotesRetryTimer = null;
+      return;
+    }
     if (_priorityNotesRetryTimer) clearTimeout(_priorityNotesRetryTimer);
     _priorityNotesRetryTimer = setTimeout(() => {
       _priorityNotesRetryTimer = null;
@@ -2287,6 +2373,9 @@
   }
 
   async function sincronizarNotasImportadas(options = {}) {
+    if (!_automaticLogsEnabled()) {
+      return { enviados: 0, falhas: [], pendentes: 0, skipped: true, reason: 'automatic-logs-disabled' };
+    }
     if (_notesWriteFlush) await _notesWriteFlush.catch(() => {});
     if (_miniPautaFlush) {
       _agendarNovaTentativaNotasImportadas(1500);
@@ -2608,7 +2697,7 @@
     if (_fullSyncPromise || _syncEmCurso) {
       clearTimeout(_localWriteTimer);
       _localWriteTimer = setTimeout(() => {
-        if (_getAutoSyncIntervalMs() > 0) _flushLocalWriteQueue(true);
+        if (_automaticLogsEnabled() && _getAutoSyncIntervalMs() > 0) _flushLocalWriteQueue(true);
       }, 1800);
       return { enviados: 0, falhas: [] };
     }
@@ -2627,10 +2716,10 @@
           /fetch|network|timeout|offline|unavailable|temporar|502|503|504|429|resource/i.test((item.error && item.error.message) || '')
         );
         console.warn('[SGE-SYNC] Algumas alterações continuam pendentes.' + (transitiva ? ' Nova tentativa em 20 segundos.' : ' Verificar permissões/dados antes de tentar novamente.'));
-        if (transitiva && _getAutoSyncIntervalMs() > 0) {
+        if (transitiva && _automaticLogsEnabled() && _getAutoSyncIntervalMs() > 0) {
           clearTimeout(_localWriteTimer);
           _localWriteTimer = setTimeout(() => {
-            if (_getAutoSyncIntervalMs() > 0) _flushLocalWriteQueue(true);
+            if (_automaticLogsEnabled() && _getAutoSyncIntervalMs() > 0) _flushLocalWriteQueue(true);
           }, _getAutoSyncIntervalMs());
         }
       }
@@ -2841,9 +2930,39 @@
       porTabela.get(item.table).push(item);
     }
 
+    // Autorizar antes da leitura de reconciliação. Os tombstones bloqueados
+    // permanecem na IndexedDB e não geram tentativas periódicas enquanto
+    // o Admin VIP mantiver a operação desactivada.
+    const blockedTables = new Set();
+    const client = fb.db && fb.db._supabaseClient;
+    const checkDeletePermission = async (operation, tables) => {
+      if (!tables.length) return;
+      const pendingCount = tables.reduce((total, table) => total + porTabela.get(table).length, 0);
+      let permissionError = null;
+      if (!client || typeof client.rpc !== 'function') {
+        permissionError = new Error('Verificação de permissões de eliminações indisponível.');
+      } else {
+        try {
+          const result = await client.rpc('sge_check_log_operation', { p_operation: operation });
+          permissionError = result && result.error;
+        } catch (error) {
+          permissionError = error;
+        }
+      }
+      if (permissionError) {
+        tables.forEach(table => blockedTables.add(table));
+        falhas += pendingCount;
+        console.warn('[SGE-SYNC] Eliminações mantidas localmente; operação bloqueada ou sem autorização:', operation);
+      }
+    };
+    await checkDeletePermission('notes_write', porTabela.has('notas') ? ['notas'] : []);
+    await checkDeletePermission('audit_log_write', porTabela.has('historico') ? ['historico'] : []);
+    await checkDeletePermission('data_sync_write', [...porTabela.keys()].filter(table => table !== 'notas' && table !== 'historico'));
+
     // Uma leitura por lote e uma eliminação em batch por tabela, em vez de
     // getDoc + DELETE individuais para cada tombstone offline.
     for (const [table, items] of porTabela) {
+      if (blockedTables.has(table)) continue;
       for (let offset = 0; offset < items.length; offset += 100) {
         const lote = items.slice(offset, offset + 100);
         try {
@@ -2907,7 +3026,7 @@
     }
     if (conflitos) console.warn('[SGE-SYNC] Eliminações canceladas para preservar versões remotas mais recentes:', conflitos);
     if (enviados) console.log('[SGE-SYNC] Eliminações offline reconciliadas:', enviados);
-    if (falhas && _isOnline()) {
+    if (falhas && !blockedTables.size && _isOnline() && _automaticLogsEnabled()) {
       clearTimeout(_deleteFlushTimer);
       _deleteFlushTimer = setTimeout(() => _flushPendingDeletes(), 20000);
     }
@@ -2931,7 +3050,7 @@
     };
     _dbPut('sync_deletions', item).then(() => {
       clearTimeout(_deleteFlushTimer);
-      _deleteFlushTimer = setTimeout(() => _flushPendingDeletes(), 1200);
+      if (_automaticLogsEnabled()) _deleteFlushTimer = setTimeout(() => _flushPendingDeletes(), 1200);
     }).catch(error => console.error('[SGE-SYNC] Não foi possível guardar eliminação offline:', error));
     return true;
   }
@@ -3096,7 +3215,29 @@
   // agenda novas tentativas sem eliminar nem descartar as filas locais.
   window.addEventListener('online', () => {
     console.log('[SGE-SYNC] Ligação restaurada. Os dados locais permanecem intactos; use ☁️ Sync para sincronizar.');
-    _agendarNovaTentativaNotasImportadas(1000);
+    if (_automaticLogsEnabled()) _agendarNovaTentativaNotasImportadas(1000);
+  });
+
+  window.addEventListener('sge-automatic-logs-changed', event => {
+    const enabled = !(event && event.detail && event.detail.enabled === false);
+    window.__SGE_AUTO_LOGS_ENABLED = enabled;
+    if (!enabled) {
+      if (_priorityNotesRetryTimer) clearTimeout(_priorityNotesRetryTimer);
+      _priorityNotesRetryTimer = null;
+      if (_localWriteTimer) clearTimeout(_localWriteTimer);
+      _localWriteTimer = null;
+      if (_deleteFlushTimer) clearTimeout(_deleteFlushTimer);
+      _deleteFlushTimer = null;
+      _pararListener('notas-importadas');
+      console.log('[SGE-SYNC] Automação suspensa; canal Realtime e retries automáticos parados.');
+      return;
+    }
+    if (_currentUser() && _SB()) {
+      _iniciarListenerNotasImportadas();
+      _agendarNovaTentativaNotasImportadas(1000);
+      _flushLocalWriteQueue(true).catch(error => console.warn('[SGE-SYNC] Retoma da fila local após reactivar automação falhou:', error));
+      _flushPendingDeletes().catch(error => console.warn('[SGE-SYNC] Retoma das eliminações locais após reactivar automação falhou:', error));
+    }
   });
 
   // Re-sincronizar após login (throttle resetado — login é sempre uma sessão nova)
@@ -3115,8 +3256,16 @@
     },
     parar: function () {
       _inicializado = false; _prevCountPendentes = -1;
+      // Logout também fecha a autorização local da automação e cancela retries pendentes.
+      _setAutomaticLogsEnabled(false);
+      if (_priorityNotesRetryTimer) clearTimeout(_priorityNotesRetryTimer);
+      _priorityNotesRetryTimer = null;
+      if (_localWriteTimer) clearTimeout(_localWriteTimer);
+      _localWriteTimer = null;
+      if (_deleteFlushTimer) clearTimeout(_deleteFlushTimer);
+      _deleteFlushTimer = null;
       _pararTodosListeners();
-      console.log('[SGE-SYNC] Listeners parados (logout).');
+      console.log('[SGE-SYNC] Listeners e automação parados (logout).');
     },
     sincronizarAgora: sincronizacaoInicial,
     sincronizarTudo,
