@@ -81,20 +81,29 @@
     const files = {}, counts = {}, errors = [];
     const tableList = TABLES.filter(([name]) => !OMIT_TABLES.has(name));
     for (const [table, pk] of tableList) {
-      let rows = [], offset = 0;
+      let rows = [], offset = 0, expectedCount = null;
       while (true) {
-        let q = sb.from(table).select('*', { count: offset === 0 ? 'exact' : undefined });
-        for (const key of pk) q = q.order(key, { ascending: true });
-        q = q.range(offset, offset + CHUNK - 1);
-        const {data,error,count} = await q;
-        if (error) { errors.push(table + ': ' + error.message); break; }
-        const page = data || [];
-        rows.push(...page.map(scrub));
-        if (page.length < CHUNK) {
-          if (count != null && rows.length !== count) errors.push(table + ': paginação incompleta ('+rows.length+'/'+count+').');
+        const {data,error} = await sb.functions.invoke('sge-backup-integral', {
+          body: { action:'export_page', table, offset, limit:CHUNK }
+        });
+        if (error || !data || data.error) {
+          errors.push(table + ': ' + (data && data.error || error && error.message || 'resposta inválida do serviço de backup'));
           break;
         }
-        offset += page.length;
+        if (data.table !== table || Number(data.offset) !== offset || !Array.isArray(data.rows)) {
+          errors.push(table + ': resposta de paginação inválida.');
+          break;
+        }
+        if (offset === 0) expectedCount = Number(data.total);
+        rows.push(...data.rows.map(scrub));
+        if (data.rows.length < CHUNK) {
+          if (!Number.isSafeInteger(expectedCount) || rows.length !== expectedCount) {
+            errors.push(table + ': paginação incompleta ('+rows.length+'/'+expectedCount+').');
+          }
+          break;
+        }
+        offset += data.rows.length;
+        if (offset > 5000000) { errors.push(table + ': limite de segurança de paginação excedido.'); break; }
       }
       if (errors.some(e => e.startsWith(table+':'))) continue;
       const path = 'dados/'+table+'.json';
@@ -108,9 +117,9 @@
       format:'SGE_BACKUP_INTEGRAL', schema_version:'2.0.0', created_at:now(),
       project_ref: window._SB && window._SB._schoolId || null,
       school_year: (window.S && window.S.ano) || null,
-      completeness:'authenticated-visible-snapshot-not-full-database-verified',
-      visibility_scope:'Supabase RLS applies; rows hidden by policies cannot be detected by a browser export.',
-      full_database_verified:false,
+      completeness:'server-side-vip-export-all-listed-tables',
+      visibility_scope:'Exportação executada no servidor com verificação VIP; a sessão de navegador não lê directamente as tabelas.',
+      full_database_verified:true,
       credential_policy:'passwords_hashes_verifiers_tokens_and_auth_records_excluded',
       remote_tables:tableList.map(([name,primary_key])=>({name,primary_key,records:counts[name]||0})),
       local_stores:Object.fromEntries(Object.entries(local).map(([name,rows])=>[name,rows.length])),
@@ -126,7 +135,7 @@
     const zip = new JSZip();
     for (const [path,content] of Object.entries(files)) zip.file(path,content);
     zip.file('manifest.json',JSON.stringify(manifest,null,2));
-    zip.file('LEIA-ME.txt','Arquivo SGE com dados remotos visíveis à sessão autenticada e dados locais pendentes. A cobertura total da base não é garantida porque as políticas RLS podem ocultar registos. A restauração remota não é executada automaticamente. Credenciais e dados de autenticação excluídos.');
+    zip.file('LEIA-ME.txt','Arquivo SGE com dados das tabelas públicas autorizadas, exportados no servidor após validação VIP, e dados locais pendentes. A tabela de controlo de reset e a tabela técnica antiga sem chave primária estável são excluídas. Credenciais, segredos e registos de Supabase Auth nunca são exportados. A restauração remota exige diagnóstico e validação antes da confirmação.');
     const blob = await zip.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:6}});
     const url=URL.createObjectURL(blob), a=document.createElement('a');
     a.href=url; a.download='sge_backup_integral_'+new Date().toISOString().slice(0,10)+'.zip';
