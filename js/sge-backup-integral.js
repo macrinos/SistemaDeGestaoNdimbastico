@@ -101,6 +101,11 @@
         if(localTs>remoteTs) byId.set(id,scrub(localRow));
       }
     }
+    const deletedIds=new Set((local.sync_deletions||[]).filter(item=>
+      item&&item.store===store&&item.recordId&&item.deletedByRole&&
+      (store!=='alunos'||item.deletedByRole==='admin')
+    ).map(item=>String(item.recordId)));
+    for(const id of deletedIds) byId.delete(id);
     return [...byId.values()];
   }
   function inspectLocalPendingRows(table, remoteRows, local, conflicts, counts) {
@@ -285,6 +290,7 @@
       storage_buckets_excluded:['academic-year-archives'],
       storage_assets:assetResponse.data.assets.map(({bucket,path,content_type,size})=>({bucket,path,content_type,size})),
       local_pending_counts:localPendingCounts,
+      local_pending_deletions:(local.sync_deletions||[]).length,
       local_pending_conflicts:localPendingConflicts,
       local_remote_merge_policy:'Remote snapshot remains authoritative in remote restore; pending local writes are separately preserved in IndexedDB and sync_queue for normal manual sync after restore; note changes use field markers; history remains append-only; delete tombstones are retained locally and never applied by restore.',
       local_stores:Object.fromEntries(Object.entries(local).filter(([name])=>name!=='custom_config_pending').map(([name,rows])=>[name,rows.length])),
@@ -402,9 +408,9 @@
     }
     const sb = await client();
     const pendingConflicts = Array.isArray(manifest.local_pending_conflicts) ? manifest.local_pending_conflicts : [];
-    const pendingLocalCount = Object.values(manifest.local_pending_counts||{}).reduce((total,value)=>total+(Number(value)||0),0);
+    const pendingLocalCount = Object.values(manifest.local_pending_counts||{}).reduce((total,value)=>total+(Number(value)||0),0)+(Number(manifest.local_pending_deletions)||0);
     const pendingNotice = pendingLocalCount
-      ? ' Existem ' + pendingLocalCount + ' alterações locais pendentes que serão preservadas na fila local e NÃO serão aplicadas nesta transacção remota; poderão ser sincronizadas manualmente depois.'
+      ? ' Existem ' + pendingLocalCount + ' alterações locais pendentes e eliminações registadas que serão preservadas na fila local e NÃO serão aplicadas nesta transacção remota; poderão ser sincronizadas manualmente depois.'
       : '';
     const conflictNotice = pendingConflicts.length
       ? ' Foram identificados ' + pendingConflicts.length + ' conflitos locais que exigem revisão.'
@@ -565,6 +571,10 @@
         const key='config_'+String(raw.id);
         cfgByKey.set(key,{...data,k:key,id:key});
       }
+      const cfgDeletedIds=new Set((local.sync_deletions||[]).filter(item=>
+        item&&item.store==='cfg'&&item.recordId&&item.deletedByRole
+      ).map(item=>String(item.recordId)));
+      for(const id of cfgDeletedIds) cfgByKey.delete(id);
       const cfgTimestamp=value=>typeof value==='number'?value:(Date.parse(value||'')||Number(value)||0);
       const pendingCfgIds=new Set(),pendingCfgItems=new Map();
       for(const item of (local.sync_queue||[])) if(item&&(item.table==='cfg'||item.table==='config')) {
