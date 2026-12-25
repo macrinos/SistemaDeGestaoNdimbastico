@@ -58,3 +58,15 @@ test('bloqueio de notas não consulta cfg sem sessão autenticada', () => {
   assert.match(block, /if \(!sessionData \|\| !sessionData\.session\) \{ estado = lerCache\(\); return estado; \}/);
   assert.ok(block.indexOf('raw.auth.getSession()') < block.indexOf("raw.from('cfg')"));
 });
+test('listener Mini-Pautas cancela arranque se a sessão terminar durante getSession', () => {
+  const source = read('js/app.js');
+  const start = source.indexOf('(function _initBloqueioEdicaoMiniPautas()');
+  const end = source.indexOf('// BLOQUEIO DE DESISTIDOS', start);
+  assert.ok(start >= 0 && end > start, 'bloco do listener encontrado');
+  const block = source.slice(start, end);
+  assert.match(block, /let authRevision = 0/);
+  assert.match(block, /authRevision\+\+/);
+  assert.match(block, /const attemptRevision = authRevision/);
+  assert.match(block, /if \(attemptRevision !== authRevision\) return/);
+  assert.ok(block.indexOf('if (attemptRevision !== authRevision) return') > block.indexOf('await client.auth.getSession()'));
+});
