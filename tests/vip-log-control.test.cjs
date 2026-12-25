@@ -157,4 +157,18 @@ test('automação suspensa preserva Sync manual e pára Realtime, retries e veri
   assert.match(sync, /_automaticLogsEnabled\(\) && _getAutoSyncIntervalMs\(\) > 0/);
   assert.match(sync, /_isOnline\(\) && _automaticLogsEnabled\(\)/);
   assert.match(sync, /visibilitychange[\s\S]*_loadAutomaticLogsControl\(\)/);
+  assert.match(sync, /if \(window\.__SGE_AUTO_LOGS_ENABLED === undefined\) _setAutomaticLogsEnabled\(false\)/,
+    'o arranque mantém a automação suspensa até validar o estado remoto');
+  assert.match(sync, /if \(error\) \{\s*_setAutomaticLogsEnabled\(false\)/,
+    'uma falha na RPC não pode reactivar a automação');
+  assert.match(sync, /reason: 'automatic-logs-disabled'/,
+    'o envio prioritário de notas importadas respeita a suspensão');
+  assert.match(sync, /if \(_deleteFlushTimer\) clearTimeout\(_deleteFlushTimer\)/,
+    'a suspensão cancela o timer de eliminações automáticas');
+  assert.match(sync, /if \(_localWriteTimer\) clearTimeout\(_localWriteTimer\)/,
+    'a suspensão cancela o timer da fila automática');
+  assert.match(app, /setTimeout\(async \(\) => \{\s*if \(window\.__SGE_AUTO_LOGS_ENABLED === false\) return;\s*await _marcarDocsPendentes\(\)/,
+    'a reconexão revalida a suspensão depois do atraso');
+  assert.match(app, /const envio = await service\.sincronizarTudo[\s\S]*?if \(window\.__SGE_AUTO_LOGS_ENABLED === false\) return/,
+    'a auto-sync não inicia a fase seguinte depois da suspensão');
 });
