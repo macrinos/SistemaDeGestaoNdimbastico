@@ -14,6 +14,13 @@
       String(user.email || '').trim().toLowerCase() === VIP_EMAIL;
   }
 
+  function isVipSetupComplete(project, managedProject) {
+    // A MCN é a base principal preexistente; o Control Plane não consegue
+    // inferir o seu provisionamento pelo marcador usado nas bases novas.
+    return project.projectId === 'rqmkhnzuovpcgrsbbcdm' ||
+      managedProject.health?.provisioning_status === 'ready';
+  }
+
   function el(tag, className, text) {
     const node = document.createElement(tag);
     if (className) node.className = className;
@@ -209,7 +216,7 @@
         throw new Error('Antes de alternar, instala o esquema SGE e as Edge Functions manage-users/reset-system neste projecto.');
       }
 
-      if (managedProject.health?.provisioning_status === 'ready') {
+      if (isVipSetupComplete(project, managedProject)) {
         await switchProject(project, root);
         return;
       }
@@ -244,7 +251,7 @@
       throw new Error('Antes de alternar, instala o esquema SGE e as Edge Functions manage-users/reset-system neste projecto.');
     }
 
-    if (managedProject.health?.provisioning_status !== 'ready') {
+    if (!isVipSetupComplete(project, managedProject)) {
       if (!credentials || !credentials.email || !credentials.password) {
         throw new Error('Esta base ainda não tem o Administrador VIP provisionado. É necessário concluir a configuração inicial.');
       }
