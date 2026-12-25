@@ -171,9 +171,12 @@
     const mf=zip.file('manifest.json');
     if(!mf) throw new Error('Manifesto em falta.');
     const manifest=JSON.parse(await mf.async('string'));
-    if(manifest.format!=='SGE_BACKUP_INTEGRAL'||manifest.schema_version!=='2.0.0'||!manifest.files) throw new Error('Formato de backup integral incompatível.');
+    if(manifest.format!=='SGE_BACKUP_INTEGRAL'||manifest.schema_version!=='2.0.0'||!manifest.files||typeof manifest.files!=='object'||!Object.keys(manifest.files).length) throw new Error('Formato de backup integral incompatível.');
+    if(!manifest.files['dados/indexeddb-local.json']) throw new Error('O ZIP não contém a cópia dos dados locais do SGE.');
     const parsed={};
     for(const [path,meta] of Object.entries(manifest.files)) {
+      if(!/^dados\/[a-zA-Z0-9_./-]+\.json$/.test(path)||path.includes('..')) throw new Error('Caminho inválido no manifesto: '+path);
+      if(!meta||!/^[0-9a-f]{64}$/.test(String(meta.sha256||''))) throw new Error('Hash inválido no manifesto: '+path);
       const entry=zip.file(path); if(!entry) throw new Error('Ficheiro em falta no ZIP: '+path);
       const content=await entry.async('string');
       if(await sha(content)!==meta.sha256) throw new Error('Falha SHA-256: '+path);
