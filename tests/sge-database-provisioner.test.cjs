@@ -164,3 +164,19 @@ test('final VIP verification probes the selective transfer RPC without writing d
   assert.match(functionSource, /transferProbeResponse\.status !== 400/);
   assert.match(functionSource, /health\.transfer_rpc_status = "verified"/);
 });
+
+test('OAuth project grants block access to projects outside an explicit selection', () => {
+  assert.match(functionSource, /function assertProjectGrant\(connection: Json, path: string, method = "GET"\)/);
+  assert.match(functionSource, /if \(normalizedPath === "\/projects" && method\.toUpperCase\(\) === "POST"\)/);
+  assert.match(functionSource, /if \(!grantedRefs\.includes\(projectRef\)\)/);
+  assert.match(functionSource, /assertProjectGrant\(connection, path, init\.method \|\| "GET"\)/);
+});
+
+test('OAuth project grants distinguish all-project access from invalid grant data', () => {
+  assert.match(functionSource, /if \(grantedRefs === null \|\| grantedRefs === undefined\) return/);
+  assert.match(functionSource, /if \(!Array\.isArray\(grantedRefs\)/);
+});
+
+test('OAuth refresh persists an explicit null project_refs grant instead of retaining stale restrictions', () => {
+  assert.match(functionSource, /Object\.prototype\.hasOwnProperty\.call\(data, "project_refs"\)[\s\S]*\? data\.project_refs[\s\S]*: connection\.project_refs/);
+});
