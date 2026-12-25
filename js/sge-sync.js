@@ -2052,7 +2052,6 @@
                 continue;
               }
               await _clearLocalPending({ ...item, data: noteData });
-              _localWriteQueue.delete(table + '/' + item.id);
               continue;
             }
             validItems.push({
@@ -2330,8 +2329,6 @@
           const limparEnviados = [];
           for (const item of paraEnviar) {
             const key = table + '/' + item.id;
-            const queued = _localWriteQueue.get(key);
-            if (queued && JSON.stringify(queued.data) === JSON.stringify(item.data)) _localWriteQueue.delete(key);
             limparEnviados.push(_clearLocalPending(item));
           }
           await Promise.all(limparEnviados);
@@ -3157,8 +3154,8 @@
           const remoteTs = typeof remoteTsRaw === 'number' ? remoteTsRaw : (Date.parse(remoteTsRaw) || 0);
           const localMaisRecente = !!remoto && localTs > remoteTs;
           if (remoto && _syncRecordsEqual(obj, remoto)) {
-            _localWriteQueue.delete(table + '/' + id);
             if (pendente) await _clearLocalPending({ store, id: String(id), data: obj });
+            else _localWriteQueue.delete(table + '/' + id);
             continue;
           }
           if (remoto && !pendente && remoteTs >= localTs && !_syncRecordsEqual(obj, remoto)) {
