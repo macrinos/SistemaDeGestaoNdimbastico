@@ -218,46 +218,60 @@
       throw new Error('Não foi possível iniciar a preparação remota: ' + (begun.error && begun.error.message || 'resposta inválida'));
     }
     const restoreId = begun.data.restore_id;
-    for (const item of manifest.remote_tables || []) {
-      const table = String(item.name || '');
-      const rows = parsed['dados/' + table + '.json'];
-      if (!Array.isArray(rows)) throw new Error('O ZIP não contém uma lista válida para a tabela ' + table + '.');
-      const batches = rows.length ? Math.ceil(rows.length / 500) : 1;
-      for (let index=0; index<batches; index++) {
-        const block = rows.slice(index*500,(index+1)*500);
-        const staged = await sb.rpc('sge_backup_restore_stage', {
-          p_restore_id:restoreId,p_table:table,p_chunk_index:index,p_rows:block
+    let businessCommitCompleted = false;
+    const abort = async () => {
+      if (!businessCommitCompleted) {
+        try { await sb.rpc('sge_backup_restore_abort', {p_restore_id:restoreId}); } catch (_) {}
+      }
+    };
+    try {
+      for (const item of manifest.remote_tables || []) {
+        const table = String(item.name || '');
+        const rows = parsed['dados/' + table + '.json'];
+        if (!Array.isArray(rows)) throw new Error('O ZIP não contém uma lista válida para a tabela ' + table + '.');
+        const batches = rows.length ? Math.ceil(rows.length / 500) : 1;
+        for (let index=0; index<batches; index++) {
+          const block = rows.slice(index*500,(index+1)*500);
+          const staged = await sb.rpc('sge_backup_restore_stage', {
+            p_restore_id:restoreId,p_table:table,p_chunk_index:index,p_rows:block
+          });
+          if (staged.error) throw new Error('Falha ao preparar ' + table + ' bloco ' + index + ': ' + staged.error.message);
+        }
+      }
+      const diagnosed = await sb.rpc('sge_backup_restore_diagnose', {p_restore_id:restoreId});
+      if (diagnosed.error || !diagnosed.data) {
+        throw new Error('Não foi possível concluir o diagnóstico remoto: ' + (diagnosed.error && diagnosed.error.message || 'resposta inválida'));
+      }
+      if (diagnosed.data.compatible !== true) {
+        await abort();
+        return {status:'blocked',restoreId,diagnostic:diagnosed.data};
+      }
+      if (!confirm('Diagnóstico aprovado. Foram verificadas as tabelas, colunas, tipos, chaves, restrições, políticas RLS, contagens, blocos e referências Auth. Confirmar agora a aplicação transaccional dos dados e a reposição posterior dos ficheiros escolares?')) {
+        await abort();
+        return {status:'cancelled_after_diagnosis',restoreId,diagnostic:diagnosed.data};
+      }
+      const committed = await sb.rpc('sge_backup_restore_commit', {p_restore_id:restoreId});
+      if (committed.error || !committed.data || committed.data.status !== 'committed') {
+        throw new Error('A transacção remota não foi confirmada: ' + (committed.error && committed.error.message || 'resposta inválida'));
+      }
+      businessCommitCompleted = true;
+      const assetErrors = [];
+      for (const asset of (parsed['dados/storage-assets.json'] || [])) {
+        const restoredAsset = await sb.functions.invoke('sge-backup-integral', {
+          body:{action:'restore_storage_asset',bucket:asset.bucket,path:asset.path,
+            content_type:asset.content_type,base64:asset.base64}
         });
-        if (staged.error) throw new Error('Falha ao preparar ' + table + ' bloco ' + index + ': ' + staged.error.message);
+        if (restoredAsset.error || !restoredAsset.data || restoredAsset.data.restored !== true) {
+          assetErrors.push({path:asset.path,error:restoredAsset.data && restoredAsset.data.error ||
+            restoredAsset.error && restoredAsset.error.message || 'resposta inválida'});
+        }
       }
+      return {status:assetErrors.length?'committed_with_asset_errors':'committed',restoreId,
+        result:committed.data,diagnostic:diagnosed.data,assetErrors};
+    } catch (error) {
+      await abort();
+      throw error;
     }
-    const diagnosed = await sb.rpc('sge_backup_restore_diagnose', {p_restore_id:restoreId});
-    if (diagnosed.error || !diagnosed.data) {
-      throw new Error('Não foi possível concluir o diagnóstico remoto: ' + (diagnosed.error && diagnosed.error.message || 'resposta inválida'));
-    }
-    if (diagnosed.data.compatible !== true) {
-      return {status:'blocked',restoreId,diagnostic:diagnosed.data};
-    }
-    if (!confirm('Diagnóstico aprovado. Foram verificadas as tabelas, colunas, tipos, chaves, contagens, blocos e referências Auth. Confirmar agora a aplicação transaccional dos dados e a reposição posterior dos ficheiros escolares?')) {
-      return {status:'staged_not_committed',restoreId,diagnostic:diagnosed.data};
-    }
-    const committed = await sb.rpc('sge_backup_restore_commit', {p_restore_id:restoreId});
-    if (committed.error || !committed.data || committed.data.status !== 'committed') {
-      throw new Error('A transacção remota não foi confirmada: ' + (committed.error && committed.error.message || 'resposta inválida'));
-    }
-    const assetErrors = [];
-    for (const asset of (parsed['dados/storage-assets.json'] || [])) {
-      const restoredAsset = await sb.functions.invoke('sge-backup-integral', {
-        body:{action:'restore_storage_asset',bucket:asset.bucket,path:asset.path,
-          content_type:asset.content_type,base64:asset.base64}
-      });
-      if (restoredAsset.error || !restoredAsset.data || restoredAsset.data.restored !== true) {
-        assetErrors.push({path:asset.path,error:restoredAsset.data && restoredAsset.data.error ||
-          restoredAsset.error && restoredAsset.error.message || 'resposta inválida'});
-      }
-    }
-    return {status:assetErrors.length?'committed_with_asset_errors':'committed',restoreId,
-      result:committed.data,diagnostic:diagnosed.data,assetErrors};
   }
   async function importBackup(file) {
     if (!file || !/\.zip$/i.test(file.name||'')) throw new Error('Seleccione um ficheiro ZIP válido.');
