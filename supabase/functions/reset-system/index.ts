@@ -38,14 +38,23 @@ Deno.serve(async(req:Request)=>{
   if(body.confirmation!=="RESETAR")return response(400,{error:"Confirmação de segurança inválida."});
   const {data:database,error:sqlError}=await adminDb.rpc("sge_execute_system_reset",{p_admin_id:actor.id});
   if(sqlError)throw new Error("Falha na limpeza transaccional da base de dados: "+sqlError.message);
-  const errors:string[]=[];
-  // Preservar as identidades Auth e as palavras-passe antigas durante o reset.
-  // Após a importação do backup, a recuperação marca estas contas para
-  // alteração obrigatória da palavra-passe depois de validarem a antiga.
-  const {data:authAccounts,error:authListError}=await adminDb.auth.admin.listUsers({page:1,perPage:1000});
-  if(authListError)errors.push("Verificação das contas Auth preservadas: "+authListError.message);
-  const authAccountsPreserved=authListError?null:(authAccounts.users||[]).length;
-
+  const errors:string[]=[];let authDeleted=0;
+  // Recolher todos os IDs antes de apagar: eliminar durante a paginação desloca
+  // os offsets e pode fazer saltar contas quando existem mais de 1000 utilizadores.
+  const authUserIds:string[]=[];
+  for(let page=1;page<=100;page++){
+   const {data,error}=await adminDb.auth.admin.listUsers({page,perPage:1000});
+   if(error){errors.push("Leitura de contas: "+error.message);break;}
+   const users=data.users||[];
+   for(const user of users){if(user.id!==actor.id)authUserIds.push(user.id);}
+   if(users.length<1000)break;
+  }
+  if(!errors.some(e=>e.startsWith("Leitura de contas:"))){
+   for(const userId of authUserIds){
+    const {error:de}=await adminDb.auth.admin.deleteUser(userId);
+    if(de)errors.push(userId+": "+de.message);else authDeleted++;
+   }
+  }
   let archiveObjects=0;
   try{archiveObjects=await removeBucketObjects("academic-year-archives");}catch(e){errors.push(e instanceof Error?e.message:String(e));}
 
@@ -71,7 +80,7 @@ Deno.serve(async(req:Request)=>{
   const databaseResult={...(database||{}),counts:{...((database as Record<string,unknown>|null)?.counts as Record<string,unknown>||{}),estatisticas_escolares:statisticsDeleted}};
   return response(200,{
    success:errors.length===0,partial:errors.length>0,database:databaseResult,
-   auth_accounts_deleted:0,auth_accounts_preserved:authAccountsPreserved,storage_objects_deleted:archiveObjects,
+   auth_accounts_deleted:authDeleted,storage_objects_deleted:archiveObjects,
    verification:{
     statistics_remaining:remainingStatistics??null,
     administrator_auth_preserved:!!adminAuth?.user,
