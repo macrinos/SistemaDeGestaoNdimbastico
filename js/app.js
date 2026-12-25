@@ -107,7 +107,7 @@ const TAB_TITLES = {
   dados:'Dados dos Alunos',minipautas:'Mini-Pautas',pautastrim:'Pautas Trimestrais',
   pautageral:'Pauta Geral',boletim:'Boletim do Aluno',termos:'Termos de Frequência',
   certificados:'Certificados', historicoescolar:'📚 Histórico Escolar',
-  cartao:'Cartão do Aluno',professores:'Professores',estatistica:'Estatística',users:'Gestão de Utilizadores',definicoes:'Definições',controlo:'Controlo de Acessos',historico:'📋 Histórico de Alterações',
+  cartao:'Cartão do Aluno',professores:'Professores',estatistica:'Estatística',users:'Gestão de Utilizadores',definicoes:'Definições',controlo:'Controlo de Acessos',historico:'📋 Histórico de Alterações','log-consumption':'Controlo de Consumo de Logs',
 };
 
 let DB = null;
@@ -1804,9 +1804,11 @@ function initSupabase() {
     window.isOnline = true;
     window.__SGE_OFFLINE_MODE = false;
     updateSBStatus('online');
-    if (SB && _getAutoSyncInterval() > 0) {
+    if (SB && window.__SGE_AUTO_LOGS_ENABLED !== false && _getAutoSyncInterval() > 0) {
       setTimeout(async () => {
+        if (window.__SGE_AUTO_LOGS_ENABLED === false) return;
         await _marcarDocsPendentes();
+        if (window.__SGE_AUTO_LOGS_ENABLED === false) return;
         // O módulo SGESync faz a comparação integral nesta reconexão.
         // Aqui só se recupera a fila legada de comunicados/conversas.
         if ([..._syncQueue.values()].some(item => item.col !== 'historico')) {
@@ -2159,7 +2161,7 @@ function updateOnlineStatus() {
   const wasOnline = isOnline;
   isOnline = navigator.onLine !== false; // só false se navigator explicitamente diz offline
   if (isOnline !== wasOnline) updateSBStatus(isOnline ? 'online' : 'offline');
-  if (isOnline && !wasOnline && SB && _getAutoSyncInterval() > 0) {
+  if (isOnline && !wasOnline && SB && window.__SGE_AUTO_LOGS_ENABLED !== false && _getAutoSyncInterval() > 0) {
     setTimeout(() => _executarVerificacaoAutoSync(true), 8000);
   }
 }
@@ -2250,6 +2252,16 @@ function _fbDoWrite(col, id, data) {
       _marcarQuotaExcedida('_fbWriteLocal:' + col);
     } else if (!(err.message || '').includes('offline') && !(err.message || '').includes('unavailable') && !(err.message || '').includes('fetch')) {
       console.warn('[fbWrite] Erro server ' + col + '/' + id + ':', err.message || err);
+    } else if (String(err && err.code || '') === '42501' &&
+               /Administrador VIP/i.test(String(err && err.message || ''))) {
+      // Uma alteração do controlo VIP entre o preflight e o write não pode
+      // perder o registo pendente: repor a marca na IndexedDB e re-enfileirar.
+      _syncQueue.set(col + '/' + id, { col, id, data });
+      dbGet(col, id).then(local => {
+        if (!local || typeof local !== 'object') return;
+        local._syncPending = true;
+        return dbPutSafe(col, local);
+      }).catch(() => {});
     } else if ((err.message || '').includes('fetch') || (err.message || '').includes('ERR_INSUFFICIENT')) {
       // Re-enfileirar para tentar mais tarde
       _syncQueue.set(col + '/' + id, { col, id, data });
@@ -2323,6 +2335,46 @@ async function flushSyncQueue(silent, incluirHistorico) {
   }
 
   try {
+    // Validar no servidor antes de consultar documentos da fila. Em caso de
+    // bloqueio, a fila em memória permanece intacta e não há GETs remotos.
+    const client = SB.db && SB.db._supabaseClient;
+    if (!client || typeof client.rpc !== 'function') {
+      if (ss) ss.textContent = '⚠️ Não foi possível validar a permissão de sincronização. A fila foi preservada.';
+      return;
+    }
+    const blockedCollections = new Set();
+    const preflight = async (operation, collection) => {
+      const pending = paraEnviar.filter(item => item.col === collection);
+      if (!pending.length) return;
+      let permissionError = null;
+      try {
+        const result = await client.rpc('sge_check_log_operation', { p_operation: operation });
+        permissionError = result && result.error;
+      } catch (error) {
+        permissionError = error;
+      }
+      if (permissionError) blockedCollections.add(collection);
+    };
+    await preflight('notes_write', 'notas');
+    await preflight('audit_log_write', 'historico');
+    const dataCollections = [...new Set(paraEnviar.filter(item => item.col !== 'notas' && item.col !== 'historico').map(item => item.col))];
+    if (dataCollections.length) {
+      let permissionError = null;
+      try {
+        const result = await client.rpc('sge_check_log_operation', { p_operation: 'data_sync_write' });
+        permissionError = result && result.error;
+      } catch (error) {
+        permissionError = error;
+      }
+      if (permissionError) dataCollections.forEach(collection => blockedCollections.add(collection));
+    }
+    const blockedCount = paraEnviar.filter(item => blockedCollections.has(item.col)).length;
+    paraEnviar = paraEnviar.filter(item => !blockedCollections.has(item.col));
+    if (!paraEnviar.length) {
+      if (ss) ss.textContent = '⛔ Envio bloqueado pelo Admin VIP. As alterações continuam guardadas localmente.';
+      return;
+    }
+
     // Consultar apenas os documentos que estão efectivamente na fila.
     // Se a leitura falhar, não arriscar uma escrita cega nem limpar a fila.
     const diferentes = [];
@@ -2395,8 +2447,9 @@ async function flushSyncQueue(silent, incluirHistorico) {
     const colsEnviadas = new Set(paraEnviar.map(i => i.col)).size;
     const hora = new Date().toLocaleTimeString('pt-AO');
     setLastSyncAt(Date.now());
-    if (ss) ss.textContent = '✅ Guardado (' + enviados + ' docs, ' + colsEnviadas + ' colecção' + (colsEnviadas !== 1 ? 'ões' : '') + ') – ' + hora;
-    if (!silent) toast('✅ ' + enviados + ' documento(s) guardados!', 'success');
+    const blockedLabel = blockedCount ? ', ' + blockedCount + ' pendente(s) bloqueado(s) pelo Admin VIP' : '';
+    if (ss) ss.textContent = '✅ Guardado (' + enviados + ' docs, ' + colsEnviadas + ' colecção' + (colsEnviadas !== 1 ? 'ões' : '') + blockedLabel + ') – ' + hora;
+    if (!silent) toast('✅ ' + enviados + ' documento(s) guardados' + blockedLabel + '!', 'success');
     console.log('[sync] flushSyncQueue: ' + enviados + ' docs em ' + colsEnviadas + ' colecções' + (useBatch ? ' (writeBatch)' : ' (fallback paralelo)') + '.');
   } catch(e) {
     console.error('[sync] flushSyncQueue erro:', e);
@@ -2450,15 +2503,45 @@ async function _syncAllUnsyncedDocs(silent, incluirHistorico) {
       return;
     }
 
-    if (ss) ss.textContent = '🔄 A sincronizar ' + changed.length + ' doc(s)...';
+    // Autorizar cada grupo antes de qualquer GET remoto. Os registos
+    // bloqueados continuam na IndexedDB/_syncQueue para retoma posterior.
+    const blockedCollections = new Set();
+    const preflight = async (operation, collections) => {
+      if (!collections.length) return;
+      const client = SB.db && SB.db._supabaseClient;
+      let permissionError = null;
+      if (!client || typeof client.rpc !== 'function') {
+        permissionError = new Error('Verificação de permissões de sincronização indisponível.');
+      } else {
+        try {
+          const result = await client.rpc('sge_check_log_operation', { p_operation: operation });
+          permissionError = result && result.error;
+        } catch (error) {
+          permissionError = error;
+        }
+      }
+      if (permissionError) collections.forEach(collection => blockedCollections.add(collection));
+    };
+    await preflight('notes_write', changed.some(item => item.col === 'notas') ? ['notas'] : []);
+    await preflight('audit_log_write', changed.some(item => item.col === 'historico') ? ['historico'] : []);
+    await preflight('data_sync_write', [...new Set(changed.filter(item => item.col !== 'notas' && item.col !== 'historico').map(item => item.col))]);
+    const changedAllowed = changed.filter(item => !blockedCollections.has(item.col));
+    const blockedCount = changed.length - changedAllowed.length;
+    if (!changedAllowed.length) {
+      if (ss) ss.textContent = '⛔ Sincronização bloqueada pelo Admin VIP. Os registos continuam guardados localmente.';
+      updateSBStatus('online');
+      return;
+    }
+
+    if (ss) ss.textContent = '🔄 A sincronizar ' + changedAllowed.length + ' doc(s)...';
     updateSBStatus('syncing');
 
     let total = 0;
-    for (let i = 0; i < changed.length; i++) {
+    for (let i = 0; i < changedAllowed.length; i++) {
       if (_isQuotaExcedida()) break;
-      const item = changed[i];
+      const item = changedAllowed[i];
       try {
-        if (ss && i % 20 === 0) ss.textContent = '🔄 A reconciliar ' + (i+1) + '/' + changed.length + '...';
+        if (ss && i % 20 === 0) ss.textContent = '🔄 A reconciliar ' + (i+1) + '/' + changedAllowed.length + '...';
         // Verificar se já existe no servidor antes de enviar (dedup silencioso)
         let jaExisteNoBD = false;
         try {
@@ -2488,8 +2571,9 @@ async function _syncAllUnsyncedDocs(silent, incluirHistorico) {
     }
     const falhas = 0;
     setLastSyncAt(now);
-    if (ss) ss.textContent = '✅ Sincronizado (' + total + ' docs' + (falhas ? ', ' + falhas + ' falhas' : '') + ') – ' + new Date().toLocaleTimeString('pt-AO');
-    if (!silent) toast('✅ ' + total + ' documento(s) sincronizados' + (falhas ? ' (' + falhas + ' falharam)' : '') + '!', 'success');
+    const bloqueadosLabel = blockedCount ? ', ' + blockedCount + ' pendente(s) bloqueado(s) pelo Admin VIP' : '';
+    if (ss) ss.textContent = '✅ Sincronizado (' + total + ' docs' + (falhas ? ', ' + falhas + ' falhas' : '') + bloqueadosLabel + ') – ' + new Date().toLocaleTimeString('pt-AO');
+    if (!silent) toast('✅ ' + total + ' documento(s) sincronizados' + (falhas ? ' (' + falhas + ' falharam)' : '') + bloqueadosLabel + '!', 'success');
   } catch(e) {
     if (e && (e.code === 'resource-exhausted' || (e.message && e.message.includes('Quota')))) {
       _marcarQuotaExcedida('_syncAllUnsyncedDocs');
@@ -2509,7 +2593,7 @@ let _autoSyncRunPromise = null;
 let _lastAutoSyncRunAt = 0;
 
 function scheduleAutoSync() {
-  if (_getAutoSyncInterval() <= 0) return;
+  if (window.__SGE_AUTO_LOGS_ENABLED === false || _getAutoSyncInterval() <= 0) return;
   window.__SGE_AUTO_SYNC_DIRTY = true;
 }
 
@@ -2517,6 +2601,7 @@ let _manualSyncInProgress = false;
 
 async function _executarVerificacaoAutoSync(forcar) {
   const interval = _getAutoSyncInterval();
+  if (window.__SGE_AUTO_LOGS_ENABLED === false) return;
   if (!interval || !SB || !currentUser || !isOnline || _isQuotaExcedida() || _sbManualPaused) return;
   if (_manualSyncInProgress) return;
   if (_autoSyncRunPromise) return _autoSyncRunPromise;
@@ -2527,17 +2612,21 @@ async function _executarVerificacaoAutoSync(forcar) {
       const service = window.SGESync;
       if (!service || typeof service.sincronizarTudo !== 'function') return;
       const envio = await service.sincronizarTudo({ silent: true, pendingOnly: true });
+      if (window.__SGE_AUTO_LOGS_ENABLED === false) return;
       if (envio && (envio.falhas || envio.offline || envio.blocked)) {
         console.warn('[SGE-AUTO-SYNC] Alterações locais não confirmadas; serão preservadas para nova tentativa.');
         return;
       }
       const temFilaAutomatica = [..._syncQueue.values()].some(item => item.col !== 'historico');
       if (temFilaAutomatica) await flushSyncQueue(true);
+      if (window.__SGE_AUTO_LOGS_ENABLED === false) return;
       if ([..._syncQueue.values()].some(item => item.col !== 'historico')) return;
 
       if (typeof service.sincronizarAgora !== 'function') return;
       let recebido = await service.sincronizarAgora({ auto: true, force: true });
+      if (window.__SGE_AUTO_LOGS_ENABLED === false) return;
       if (recebido && recebido.requiresBootstrap) {
+        if (window.__SGE_AUTO_LOGS_ENABLED === false) return;
         recebido = await service.sincronizarAgora({ auto: true, force: true });
       }
       if (!recebido || recebido.ok !== true) return;
@@ -2559,6 +2648,11 @@ function iniciarAutoSyncPeriodico() {
   autoSyncTimer = null;
 
   const interval = _getAutoSyncInterval();
+  if (window.__SGE_AUTO_LOGS_ENABLED === false) {
+    console.log('⏸️ Automação Supabase suspensa pelo Admin VIP; Sync manual continua disponível.');
+    _atualizarStatusAutoSync();
+    return;
+  }
   if (interval === 0) {
     console.log('🚫 Sincronização automática desligada; a sincronização manual continua disponível.');
     _atualizarStatusAutoSync();
@@ -2587,6 +2681,12 @@ function _atualizarStatusAutoSync() {
   if (!el) return;
   const v = _getAutoSyncInterval();
   const qHoje = (typeof _quotaOpsToday === 'function') ? _quotaOpsToday() : 0;
+  if (window.__SGE_AUTO_LOGS_ENABLED === false) {
+    el.innerHTML = '⏸️ <strong>Suspensa pelo Admin VIP</strong> — as operações automáticas de rede estão paradas. A sincronização manual continua disponível.';
+    const sel = document.getElementById('d-autosync-interval');
+    if (sel) sel.value = String(v);
+    return;
+  }
   if (v === 0) {
     el.innerHTML = '🚫 <strong>Desligada</strong> — sem verificações periódicas nem envios automáticos. '
       + 'Os dados remotos são actualizados apenas através de ☁️ Sync.';
@@ -2599,6 +2699,11 @@ function _atualizarStatusAutoSync() {
   const sel = document.getElementById('d-autosync-interval');
   if (sel) sel.value = String(v);
 }
+
+window.addEventListener('sge-automatic-logs-changed', () => {
+  iniciarAutoSyncPeriodico();
+  _atualizarStatusAutoSync();
+});
 
 // Função auxiliar para marcar docs pendentes
 async function _marcarDocsPendentes() {
@@ -3758,7 +3863,7 @@ function applyPermissions() {
     const tab = btn.dataset.tab;
 
     // Admins não VIP mantêm as áreas de trabalho e todas as edições, mas não entram nas separadores administrativas.
-    if (isAdmin && !isVip && ['definicoes','users','controlo','historico'].includes(tab)) {
+    if (isAdmin && !isVip && ['definicoes','users','controlo','historico','log-consumption'].includes(tab)) {
       btn.style.display = 'none';
       btn.classList.add('disabled');
       return;
@@ -5351,7 +5456,11 @@ function showTab(name){
   const isTeacher = currentUser.role === 'teacher';
 
   // Admins não VIP não podem abrir directamente as separadores administrativas.
-  if (isAdmin && !isVip && ['definicoes','users','controlo','historico'].includes(name)) {
+  if (name === 'log-consumption' && (!isAdmin || !isVip)) {
+    toast('Acesso reservado ao Administrador VIP.','warning');
+    return;
+  }
+  if (isAdmin && !isVip && ['definicoes','users','controlo','historico','log-consumption'].includes(name)) {
     toast('Acesso reservado ao Administrador VIP.','warning');
     return;
   }
@@ -5394,8 +5503,12 @@ function showTab(name){
 let _sgeLazyTabRequest = 0;
 function onLoad(n) {
   if (!currentUser) return;
+  if (n === 'log-consumption' && window.SGELogControls && typeof window.SGELogControls.load === 'function') {
+    window.SGELogControls.load();
+  }
   const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
-  if (isAdmin && !isVip && ['definicoes','users','controlo','historico'].includes(n)) return;
+  if (n === 'log-consumption' && (!isAdmin || !isVip)) return;
+  if (isAdmin && !isVip && ['definicoes','users','controlo','historico','log-consumption'].includes(n)) return;
   if (n === 'certificados' && !isAdmin) return;
   if (n === 'professores' && !isAdmin) return;
 
@@ -5509,12 +5622,13 @@ window.addEventListener('storage',event=>{
 });
 function _carregarTab(n) {
   const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
-  if (isAdmin && !isVip && ['definicoes','users','controlo','historico'].includes(n)) return;
+  if (n === 'log-consumption' && (!isAdmin || !isVip)) return;
+  if (isAdmin && !isVip && ['definicoes','users','controlo','historico','log-consumption'].includes(n)) return;
   const isTeacher = currentUser.role === 'teacher';
   
   // Teachers: check dynamic permissions, only restrict controlo/historico and users always
   if (isTeacher) {
-    if (n === 'controlo' || n === 'historico' || n === 'users') return;
+    if (n === 'controlo' || n === 'historico' || n === 'users' || n === 'log-consumption') return;
     const allowedTabs = getPermTabsAcesso();
     if (!allowedTabs.includes(n) && n !== 'dashboard') return;
   }
@@ -14577,7 +14691,7 @@ ${riscoHTML}
   (function _initBloqueioEdicaoMiniPautas() {
     if (window.__sgeBloqueioEdicaoMiniPautasBooted) return;
     window.__sgeBloqueioEdicaoMiniPautasBooted = true;
-    let listenerStarted = false, listenerFailed = false, unsubscribe = null, saving = false, serverStateReceived = false;
+    let listenerStarted = false, listenerStarting = false, listenerFailed = false, unsubscribe = null, authSubscription = null, authRevision = 0, saving = false, serverStateReceived = false;
     const cfgId = 'minipautas_edicao_bloqueada';
     const btn = document.getElementById('btn-bloquear-edicao-mini-pautas');
 
@@ -14651,10 +14765,56 @@ ${riscoHTML}
     dbGet('cfg', cfgId).then(cfg => { if (!serverStateReceived) _aplicarEstado(!!(cfg && cfg.bloqueado), false, cfg && cfg.versao); })
       .catch(error => { console.warn('[Mini-Pautas] Não foi possível ler o bloqueio local:', error); _aplicarEstado(false, false); });
 
-    function _iniciarListener() {
-      if (listenerStarted || listenerFailed || navigator.onLine === false || window.__SGE_OFFLINE_MODE) return;
+    async function _iniciarListener() {
+      if (listenerFailed || listenerStarted || listenerStarting || navigator.onLine === false || window.__SGE_OFFLINE_MODE) return;
       if (!SB || typeof SB.onSnapshot !== 'function') return;
+      const client = SB.db && SB.db._supabaseClient;
+      if (!client || !client.auth || typeof client.auth.getSession !== 'function') return;
+
+      // Não abrir REST/Realtime como anon durante o arranque antes do login.
+      // A sessão é confirmada antes de qualquer pedido à tabela cfg.
+      if (!authSubscription && typeof client.auth.onAuthStateChange === 'function') {
+        const authState = client.auth.onAuthStateChange((event, session) => {
+          authRevision++;
+          if (!session) {
+            if (typeof unsubscribe === 'function') {
+              try { unsubscribe(); } catch (_) {}
+            }
+            unsubscribe = null;
+            listenerStarted = false;
+            listenerStarting = false;
+            return;
+          }
+          if (!listenerStarted && !listenerFailed) {
+            listenerStarting = false;
+            setTimeout(_iniciarListener, 0);
+          }
+        });
+        authSubscription = authState && authState.data && authState.data.subscription;
+      }
+      if (listenerStarted || listenerStarting) return;
+      listenerStarting = true;
+      const attemptRevision = authRevision;
+
+      let session = null;
+      try {
+        const result = await client.auth.getSession();
+        if (result.error) throw result.error;
+        session = result.data && result.data.session;
+      } catch (error) {
+        if (attemptRevision === authRevision) listenerStarting = false;
+        console.warn('[Mini-Pautas] Não foi possível confirmar a sessão para o listener:', error.message || error);
+        return;
+      }
+      // Um logout/login ocorrido enquanto getSession aguardava invalida esta tentativa.
+      if (attemptRevision !== authRevision) return;
+      if (!session) {
+        listenerStarting = false;
+        return;
+      }
+
       listenerStarted = true;
+      listenerStarting = false;
       try {
         const { db: _db, doc: _doc, collection: _col, onSnapshot: _onSnap } = SB;
         unsubscribe = _onSnap(_doc(_col(_db, 'cfg'), cfgId), async snap => {
@@ -14670,9 +14830,13 @@ ${riscoHTML}
         }, error => {
           listenerFailed = true;
           if (typeof unsubscribe === 'function') { try { unsubscribe(); } catch (_) {} }
+          unsubscribe = null;
+          listenerStarted = false;
           console.warn('[Mini-Pautas] Listener do bloqueio global desactivado:', error && (error.message || error));
         });
       } catch (error) {
+        listenerStarting = false;
+        listenerStarted = false;
         listenerFailed = true;
         console.warn('[Mini-Pautas] Não foi possível iniciar listener do bloqueio global:', error);
       }
@@ -14680,6 +14844,7 @@ ${riscoHTML}
     // A identidade do utilizador é definida durante o login, depois da inicialização
     // deste módulo. Reavaliar a visibilidade quando a sessão fica disponível.
     window.addEventListener('sge-login-ok', _renderBtn);
+    window.addEventListener('sge-login-ok', _iniciarListener);
     window.addEventListener('supabase-ready', _iniciarListener);
     window.addEventListener('online', _iniciarListener);
     _renderBtn();
@@ -18203,8 +18368,12 @@ async function _injectResetSenhaSection() {
   async function ler(forcar) {
     if (!forcar && lidoEm && Date.now() - lidoEm < VALIDADE) return estado;
     const raw = cliente();
-    if (!raw) { estado = lerCache(); return estado; }
+    if (!raw || !raw.auth || typeof raw.auth.getSession !== 'function') { estado = lerCache(); return estado; }
     try {
+      // Não consultar cfg como anon: além de falhar por privilégios, gera logs repetidos.
+      const { data: sessionData, error: sessionError } = await raw.auth.getSession();
+      if (sessionError) throw sessionError;
+      if (!sessionData || !sessionData.session) { estado = lerCache(); return estado; }
       const { data, error } = await raw.from('cfg').select('data').eq('id', ID).maybeSingle();
       if (error) throw error;
       estado = normalizar(data && data.data);
@@ -18268,7 +18437,8 @@ async function _injectResetSenhaSection() {
 
   async function decorar(el, profs) {
     const versao = ++versaoDesenho;
-    await ler(true);
+    // A cache de 10 s é suficiente para a apresentação; o servidor continua a impor o bloqueio.
+    await ler(false);
     if (versao !== versaoDesenho) return;
     actualizarBotaoTodos();
 
