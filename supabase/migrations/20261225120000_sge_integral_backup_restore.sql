@@ -143,12 +143,12 @@ begin
     end loop;
     return v_result;
   elsif jsonb_typeof(p_existing)='array' then
-    if jsonb_typeof(p_incoming)<>'array' then return p_existing; end if;
+    if jsonb_typeof(p_incoming) is distinct from 'array' then return p_existing; end if;
     v_result:=p_incoming;
     for v_pair in select item,ord from jsonb_array_elements(p_existing) with ordinality as items(item,ord) loop
-      if v_pair.ordinality<=jsonb_array_length(v_result) then
-        v_result:=jsonb_set(v_result,array[(v_pair.ordinality-1)::text],
-          private.sge_backup_preserve_secrets(v_pair.value,v_result->(v_pair.ordinality-1)),true);
+      if v_pair.ord<=jsonb_array_length(v_result) then
+        v_result:=jsonb_set(v_result,array[(v_pair.ord-1)::text],
+          private.sge_backup_preserve_secrets(v_pair.item,v_result->(v_pair.ord-1)),true);
       end if;
     end loop;
     return v_result;
