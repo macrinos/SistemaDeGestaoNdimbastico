@@ -101,6 +101,12 @@
       }
       render({ ...(controlsResult.data || {}), automaticEnabled });
     } catch (error) {
+      // Se não for possível confirmar o estado global, não manter automação activa por omissão.
+      const previousAutomaticEnabled = window.__SGE_AUTO_LOGS_ENABLED;
+      window.__SGE_AUTO_LOGS_ENABLED = false;
+      if (previousAutomaticEnabled !== false) {
+        window.dispatchEvent(new CustomEvent('sge-automatic-logs-changed', { detail: { enabled: false } }));
+      }
       root.textContent = 'Não foi possível carregar o controlo: ' + (error.message || String(error));
     } finally { loading = false; }
   }
