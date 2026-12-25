@@ -161,3 +161,19 @@ test('mantém o Control Plane central na MCN mesmo quando a base activa muda', a
   assert.equal(controlPlane.supabaseUrl, 'https://rqmkhnzuovpcgrsbbcdm.supabase.co');
   assert.equal(window._SGE_ACTIVE_CFG.projectId, project.projectId);
 });
+
+test('preserva a ligação OAuth recém-autorizada e limpa a região ao mudar de conta', () => {
+  const managerSource = fs.readFileSync(path.join(__dirname, '..', 'js', 'sge-database-manager.js'), 'utf8');
+  const callbackCapture = managerSource.indexOf("const callbackConnection = callbackParams.get('sge_supabase_connection')");
+  const callbackCleanup = managerSource.indexOf("cleanUrl.searchParams.delete('sge_supabase_connection')");
+  assert.ok(callbackCapture >= 0 && callbackCleanup > callbackCapture,
+    'A ligação recém-autorizada deve ser capturada antes de limpar os parâmetros OAuth.');
+
+  const connectionChange = managerSource.indexOf("selectedConnection = connectionSelect.value;");
+  const organizationReset = managerSource.indexOf("selectedOrganization = '';", connectionChange);
+  const regionReset = managerSource.indexOf("selectedRegion = '';", connectionChange);
+  const organizationsReset = managerSource.indexOf("organizations = [];", connectionChange);
+  assert.ok(connectionChange >= 0 && organizationReset > connectionChange &&
+    regionReset > organizationReset && organizationsReset > regionReset,
+    'Mudar de conta deve limpar organização, região e lista de organizações anteriores.');
+});
