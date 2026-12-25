@@ -190,7 +190,7 @@ begin
   if auth.uid() is null or not private.is_admin_vip() then raise exception 'Apenas o Administrador VIP pode preparar o restauro.'; end if;
   if p_table is null or not (p_table=any(private.sge_backup_restore_tables()))
      or p_chunk_index is null or p_chunk_index<0
-     or jsonb_typeof(p_rows)<>'array' or jsonb_array_length(p_rows)>200 then
+     or p_rows is null or jsonb_typeof(p_rows)<>'array' or jsonb_array_length(p_rows)>200 then
     raise exception 'Bloco de restauro inválido (máximo 200 registos).';
   end if;
   if exists(select 1 from jsonb_array_elements(p_rows) r where jsonb_typeof(r)<>'object'
@@ -293,7 +293,7 @@ declare
   v_diag jsonb; v_pending text[]; v_done text[]:=array[]::text[];
   v_table text; v_candidate text; v_cols text; v_select text; v_pk text; v_updates text;
   v_sql text; v_rows jsonb; v_count bigint; v_total bigint:=0; v_pass boolean;
-  v_col record; v_pkcols text[]; v_insertcols text[]; v_updatecols text[];
+  v_pkcols text[]; v_insertcols text[]; v_updatecols text[];
 begin
   if auth.uid() is null or not private.is_admin_vip() then raise exception 'Apenas o Administrador VIP pode confirmar o restauro integral.'; end if;
   select * into v_job from public.sge_backup_restore_jobs
@@ -331,17 +331,20 @@ begin
       where c.table_schema='public' and c.table_name=v_table
         and c.is_generated='NEVER'
         and c.column_name !~* '(password|passwd|pwd|senha|hash|verifier|credential|secret|access.?token|refresh.?token|service.?role.?key|anon.?key|api.?key|private.?key|jwt|session|token)'
-        and not (v_table='profiles' and c.column_name in ('role','status','email'));
+        and not (v_table='profiles' and c.column_name in ('role','status'));
     select array_agg(x) into v_updatecols from unnest(v_insertcols) x
-      where not (x=any(v_pkcols));
+      where not (x=any(v_pkcols)) and not (v_table='profiles' and x in ('role','status','email'));
     v_cols:=array_to_string(array(select format('%I',x) from unnest(v_insertcols) x),' ,');
     v_pk:=array_to_string(array(select format('%I',x) from unnest(v_pkcols) x),',');
     v_select:='';
-    foreach v_col in array (select array_agg(row(c.column_name,c.data_type)::record) from information_schema.columns c where false) loop null; end loop;
     select string_agg(
-      case when c.data_type='jsonb'
-        then format('private.sge_backup_preserve_secrets(t.%1$I,r.%1$I) as %1$I',c.column_name)
-        else format('r.%1$I',c.column_name) end,', ' order by c.ordinal_position)
+      case
+        when v_table='profiles' and c.column_name='email'
+          then 'coalesce(existing.email,au.email) as email'
+        when c.data_type='jsonb'
+          then format('private.sge_backup_preserve_secrets(existing.%1$I,r.%1$I) as %1$I',c.column_name)
+        else format('r.%1$I',c.column_name)
+      end,', ' order by c.ordinal_position)
       into v_select
       from information_schema.columns c
       where c.table_schema='public' and c.table_name=v_table and c.column_name=any(v_insertcols);
@@ -353,11 +356,12 @@ begin
       v_updates:=array_to_string(array(select format('%1$I=excluded.%1$I',x) from unnest(v_updatecols) x),',');
     else v_updates:='';
     end if;
-    v_sql:=format('insert into public.%1$I as t (%2$s) select %3$s from jsonb_populate_recordset(null::public.%1$I,$1) r left join public.%1$I t on %4$s on conflict (%5$s) %6$s',
+    v_sql:=format('insert into public.%1$I (%2$s) select %3$s from jsonb_populate_recordset(null::public.%1$I,$1) r left join public.%1$I existing on %4$s %7$s on conflict (%5$s) %6$s',
       v_table,v_cols,v_select,
-      (select string_agg(format('t.%1$I=r.%1$I',x),' and ') from unnest(v_pkcols) x),
+      (select string_agg(format('existing.%1$I=r.%1$I',x),' and ') from unnest(v_pkcols) x),
       v_pk,
-      case when v_updates<>'' then 'do update set '||v_updates else 'do nothing' end);
+      case when v_updates<>'' then 'do update set '||v_updates else 'do nothing' end,
+      case when v_table='profiles' then 'left join auth.users au on au.id=r.id::uuid' else '' end);
     execute v_sql using v_rows;
     get diagnostics v_count=row_count;
     v_total:=v_total+v_count;
