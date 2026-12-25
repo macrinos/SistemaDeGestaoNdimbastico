@@ -579,7 +579,7 @@ begin
         v_note_result:=public.sge_sync_note_fields(v_note_batch);
         if jsonb_array_length(v_note_result)<>jsonb_array_length(v_note_batch)
            or exists(select 1 from jsonb_array_elements(v_note_result) as results(result)
-             where result->>'status' not in ('updated','inserted')) then
+             where coalesce(result->>'status','') not in ('updated','inserted')) then
           raise exception 'A RPC segura de notas rejeitou o lote de restauro: %',v_note_result;
         end if;
         v_total:=v_total+jsonb_array_length(v_note_batch);
