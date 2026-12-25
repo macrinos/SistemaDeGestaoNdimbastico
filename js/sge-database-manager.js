@@ -521,6 +521,56 @@
               }
             });
             card.appendChild(install);
+            const manualNote = el('p', 'text-muted mt', 'Alternativa manual: descarrega o SQL oficial, executa-o no SQL Editor desta base nova e regressa aqui para validar. Não combines a instalação manual com a automática. Depois será necessário criar os dois buckets Storage indicados no ficheiro.');
+            card.appendChild(manualNote);
+            const exportSql = el('button', 'btn btn-s btn-sm mt', '⬇ Descarregar SQL de preparação manual');
+            exportSql.type = 'button';
+            exportSql.addEventListener('click', async () => {
+              exportSql.disabled = true;
+              try {
+                const bundle = await provisionerCall('export_manual_sql', {
+                  connection_id: project.connection_id,
+                  project_id: project.id
+                });
+                if (!bundle.sql || bundle.migration_count !== 84) throw new Error('O exportador não devolveu o manifesto SQL completo.');
+                const blob = new Blob([bundle.sql], { type: 'application/sql;charset=utf-8' });
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = bundle.filename || 'PREPARAR_NOVA_BASE_SGE.sql';
+                document.body.appendChild(link);
+                link.click();
+                link.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 1500);
+                show('SQL oficial gerado: ' + bundle.migration_count + ' migrações, versão ' + bundle.source_commit + '. Executa-o apenas na base nova e vazia.', 'success');
+              } catch (error) {
+                show(error.message || String(error), 'error');
+              } finally {
+                exportSql.disabled = false;
+              }
+            });
+            card.appendChild(exportSql);
+            const verifyManual = el('button', 'btn btn-s btn-sm mt', '✓ Já executei o SQL — verificar instalação');
+            verifyManual.type = 'button';
+            verifyManual.addEventListener('click', async () => {
+              if (!confirm('Confirmas que executaste o ficheiro SQL completo nesta base nova? O SGE vai verificar o marcador e registar as 84 migrações como instaladas.')) return;
+              verifyManual.disabled = true;
+              try {
+                const result = await provisionerCall('verify_manual_schema', {
+                  connection_id: project.connection_id,
+                  project_id: project.id
+                });
+                if (!result.verified) throw new Error('A instalação SQL ainda não foi confirmada.');
+                show('SQL manual validado: ' + result.migration_count + ' migrações oficiais reconhecidas. Podes avançar para instalar as Edge Functions.', 'success');
+                await loadStatus();
+              } catch (error) {
+                show(error.message || String(error), 'error');
+                try { await loadStatus(); } catch (_) {}
+              } finally {
+                verifyManual.disabled = false;
+              }
+            });
+            card.appendChild(verifyManual);
             const progress = project.health && project.health.schema_install;
             if (progress && Array.isArray(progress.applied)) {
               card.appendChild(el('p', 'text-muted mt', 'Progresso: ' + progress.applied.length + '/' + (progress.total || 84) + ' migrações.'));
