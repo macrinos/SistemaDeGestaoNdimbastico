@@ -205,8 +205,8 @@ begin
      or p_rows is null or jsonb_typeof(p_rows)<>'array' or jsonb_array_length(p_rows)>500 then
     raise exception 'Bloco de restauro inválido (máximo 500 registos).';
   end if;
-  if exists(select 1 from jsonb_array_elements(p_rows) r where jsonb_typeof(r)<>'object'
-      or private.sge_backup_contains_secret_keys(r)) then
+  if exists(select 1 from jsonb_array_elements(p_rows) as items(row_value) where jsonb_typeof(row_value)<>'object'
+      or private.sge_backup_contains_secret_keys(row_value)) then
     raise exception 'O bloco contém registos inválidos ou campos de credenciais/segredos.';
   end if;
   select * into v_job from public.sge_backup_restore_jobs
@@ -292,11 +292,20 @@ begin
   -- Perfis só podem ser repostos para identidades Auth que já existem. Nunca cria nem altera auth.users.
   select count(*) into v_missing
   from public.sge_backup_restore_chunks c
-  cross join lateral jsonb_array_elements(c.rows_data) r
-  left join auth.users au on au.id=(r->>'id')::uuid
+  cross join lateral jsonb_array_elements(c.rows_data) as items(row_value)
+  left join auth.users au on au.id=(items.row_value->>'id')::uuid
+  left join public.profiles existing_profile on existing_profile.id=(items.row_value->>'id')::uuid
   where c.restore_id=p_restore_id and c.table_name='profiles'
-    and nullif(r->>'id','') is not null and au.id is null;
+    and nullif(items.row_value->>'id','') is not null and au.id is null;
   if v_missing>0 then v_issue:=v_issue||jsonb_build_array(jsonb_build_object('code','missing_auth_users','count',v_missing)); end if;
+  select count(*) into v_missing
+  from public.sge_backup_restore_chunks c
+  cross join lateral jsonb_array_elements(c.rows_data) as items(row_value)
+  join auth.users au on au.id=(items.row_value->>'id')::uuid
+  left join public.profiles existing_profile on existing_profile.id=au.id
+  where c.restore_id=p_restore_id and c.table_name='profiles'
+    and existing_profile.id is null and au.email is null;
+  if v_missing>0 then v_issue:=v_issue||jsonb_build_array(jsonb_build_object('code','auth_user_without_email_for_profile','count',v_missing)); end if;
   update public.sge_backup_restore_jobs set diagnostic=jsonb_build_object(
     'compatible',jsonb_array_length(v_issue)=0,'issues',v_issue,'checked_at',now(),
     'source_schema_version',v_source->>'version','target_schema_version',v_target->>'version'
