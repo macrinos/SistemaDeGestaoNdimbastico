@@ -234,7 +234,7 @@
     }
     if (errors.length) throw new Error('Backup interrompido: não foi possível garantir a recolha integral. '+errors.join(' | '));
     files['dados/indexeddb-local.json'] = JSON.stringify(scrub(local));
-    counts.indexeddb_local = Object.values(local).reduce((n,rows)=>n+rows.length,0);
+    counts.indexeddb_local = Object.entries(local).filter(([name])=>name!=='custom_config_pending').reduce((n,[,rows])=>n+rows.length,0);
     const manifest = {
       format:'SGE_BACKUP_INTEGRAL', schema_version:'3.0.0', created_at:now(),
       project_ref: window._SB && window._SB._schoolId || null,
@@ -252,7 +252,8 @@
       local_pending_counts:localPendingCounts,
       local_pending_conflicts:localPendingConflicts,
       local_remote_merge_policy:'Only persistent pending writes are merged; note grades use changed-field markers; history remains append-only; delete tombstones are retained locally and never applied by restore.',
-      local_stores:Object.fromEntries(Object.entries(local).map(([name,rows])=>[name,rows.length])),
+      local_stores:Object.fromEntries(Object.entries(local).filter(([name])=>name!=='custom_config_pending').map(([name,rows])=>[name,rows.length])),
+      local_custom_pending_config_count:(local.custom_config_pending||[]).length,
       files:{}
     };
     for (const [path,content] of Object.entries(files)) {
@@ -518,6 +519,16 @@
       }
       for(const store of ['sync_queue','sync_deletions']) {
         for(const row of (local[store]||[])) if(row&&row.id) await dbPut(store,row);
+      }
+      report.localPendingCustomConfigRestored=0;
+      for(const item of (local.custom_config_pending||[])) {
+        if(!item||item.table!=='config'||item.id!=='permissoes_professores'||!item.data) continue;
+        try {
+          localStorage.setItem('sge_sync_pending_rqmkhnzuovpcgrsbbcdm_config_permissoes_professores',JSON.stringify(item.data));
+          report.localPendingCustomConfigRestored++;
+        } catch(error) {
+          report.localPendingCustomConfigError=error&&error.message||String(error);
+        }
       }
       report.operationalStoresRestored={};
       for(const store of coreStores.concat(['cfg','sync_queue','sync_deletions'])) {
