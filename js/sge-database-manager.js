@@ -473,14 +473,20 @@
             }
           });
           card.appendChild(refresh);
-          if (project.status === 'active' && (!project.health || project.health.schema_status !== 'installed') &&
-              !(project.health && project.health.schema_install && project.health.schema_install.status === 'ambiguous')) {
-            const install = el('button', 'btn btn-p btn-sm mt', project.health && project.health.schema_install && project.health.schema_install.applied
+          const schemaAppliedCount = project.health && project.health.schema_install &&
+            Array.isArray(project.health.schema_install.applied) ? project.health.schema_install.applied.length : 0;
+          const schemaNeedsInstall = project.status === 'active' &&
+            (!project.health || project.health.schema_status !== 'installed' || schemaAppliedCount < 86) &&
+            !(project.health && project.health.schema_install && project.health.schema_install.status === 'ambiguous');
+          if (schemaNeedsInstall) {
+            const install = el('button', 'btn btn-p btn-sm mt', schemaAppliedCount > 0
               ? '▶ Continuar instalação do SGE'
-              : '⚙ Instalar esquema SGE (84 migrações)');
+              : '⚙ Instalar esquema SGE (86 migrações)');
             install.type = 'button';
             install.addEventListener('click', async () => {
-              if (!confirm('Instalar as 84 migrações oficiais do SGE neste projecto novo? A operação altera o esquema da base de dados e não deve ser interrompida.')) return;
+              const pendingMigrations = Math.max(0, 86 - schemaAppliedCount);
+              if (!confirm('Instalar/continuar a instalação do SGE: ' + pendingMigrations +
+                ' migrações pendentes. A operação altera o esquema da base de dados e não deve ser interrompida.')) return;
               install.disabled = true;
               try {
                 let complete = false;
@@ -492,7 +498,7 @@
                     project_id: project.id
                   });
                   const progress = result.progress || {};
-                  show('Instalação do esquema SGE: ' + (progress.applied || 0) + '/' + (progress.total || 84) +
+                  show('Instalação do esquema SGE: ' + (progress.applied || 0) + '/' + (progress.total || 86) +
                     ' migrações. Estado: ' + (progress.status || 'a processar') + '.', 'info');
                   if (progress.status === 'ambiguous') {
                     show('A Supabase não confirmou o resultado da última migração. Não repitas automaticamente. Verifica o histórico de migrações deste projecto no Dashboard antes de retomar. Detalhe: ' +
@@ -508,7 +514,7 @@
                   if (!progress.applied && progress.applied !== 0) break;
                 }
                 if (complete) {
-                  show('As 84 migrações foram aplicadas. Falta instalar as Edge Functions e concluir a configuração e validação de Auth, Administrador VIP, Storage e Realtime.', 'success');
+                  show('As 86 migrações foram aplicadas. Falta instalar as Edge Functions e concluir a configuração e validação de Auth, Administrador VIP, Storage e Realtime.', 'success');
                 } else if (attempts >= 32) {
                   show('O lote terminou sem concluir todas as migrações. Volta a carregar em Continuar instalação.', 'info');
                 }
@@ -521,6 +527,7 @@
               }
             });
             card.appendChild(install);
+            if (schemaAppliedCount === 0 && (!project.health || project.health.schema_status !== 'installed')) {
             const manualNote = el('p', 'text-muted mt', 'Alternativa manual: descarrega o SQL oficial, executa-o no SQL Editor desta base nova e regressa aqui para validar. Não combines a instalação manual com a automática. O SQL também prepara os dois buckets Storage e as respectivas políticas.');
             card.appendChild(manualNote);
             const exportSql = el('button', 'btn btn-s btn-sm mt', '⬇ Descarregar SQL de preparação manual');
@@ -532,7 +539,7 @@
                   connection_id: project.connection_id,
                   project_id: project.id
                 });
-                if (!bundle.sql || bundle.migration_count !== 84) throw new Error('O exportador não devolveu o manifesto SQL completo.');
+                if (!bundle.sql || bundle.migration_count !== 86) throw new Error('O exportador não devolveu o manifesto SQL completo.');
                 const blob = new Blob([bundle.sql], { type: 'application/sql;charset=utf-8' });
                 const url = URL.createObjectURL(blob);
                 const link = document.createElement('a');
@@ -553,7 +560,7 @@
             const verifyManual = el('button', 'btn btn-s btn-sm mt', '✓ Já executei o SQL — verificar instalação');
             verifyManual.type = 'button';
             verifyManual.addEventListener('click', async () => {
-              if (!confirm('Confirmas que executaste o ficheiro SQL completo nesta base nova? O SGE vai verificar o marcador e registar as 84 migrações como instaladas.')) return;
+              if (!confirm('Confirmas que executaste o ficheiro SQL completo nesta base nova? O SGE vai verificar o marcador e registar as 86 migrações como instaladas.')) return;
               verifyManual.disabled = true;
               try {
                 const result = await provisionerCall('verify_manual_schema', {
@@ -571,9 +578,10 @@
               }
             });
             card.appendChild(verifyManual);
+            }
             const progress = project.health && project.health.schema_install;
             if (progress && Array.isArray(progress.applied)) {
-              card.appendChild(el('p', 'text-muted mt', 'Progresso: ' + progress.applied.length + '/' + (progress.total || 84) + ' migrações.'));
+              card.appendChild(el('p', 'text-muted mt', 'Progresso: ' + progress.applied.length + '/' + (progress.total || 86) + ' migrações.'));
             }
           } else if (project.status === 'active' && project.health && project.health.schema_install &&
                      project.health.schema_install.status === 'ambiguous') {
