@@ -184,7 +184,7 @@
     callbackBox.appendChild(callbackValue);
     panel.appendChild(callbackBox);
 
-    const setupNote = el('p', 'text-muted', 'Na organização Supabase, publica uma OAuth App e activa Scoped access. Para o SGE criar projectos e depois instalar neles o esquema e as Edge Functions, na opção de acesso a projectos escolhe “All current and future projects”; a opção “Specific projects” não inclui automaticamente projectos criados depois da autorização e pode bloquear a instalação com HTTP 403. Âmbitos OAuth: organizations:read, projects:read, projects:write, secrets:read, database:write, auth:write, edge_functions:write e storage:read. Permissões finas necessárias: organizations_read, organization_admin_read, organization_projects_create, project_admin_read, project_admin_write, api_gateway_keys_read, api_gateway_keys_secret_read, database_migrations_write, edge_functions_write, auth_config_write e storage_read. Não uses o âmbito global `all`. Scoped access está em Public Alpha; se as opções não aparecerem na OAuth App, pede activação à Supabase Support. A publicação da OAuth App é uma etapa manual.');
+    const setupNote = el('p', 'text-muted', 'Na organização Supabase, publica uma OAuth App e activa Scoped access. Para importar um projecto existente, a autorização “Specific projects” tem de incluir expressamente esse projecto; para o SGE também poder criar projectos futuros, escolhe “All current and future projects”. Projectos fora da lista autorizada são rejeitados pela Management API com HTTP 403. Âmbitos OAuth: organizations:read, projects:read, projects:write, secrets:read, database:write, auth:write, edge_functions:write e storage:read. Permissões finas necessárias: organizations_read, organization_admin_read, organization_projects_create, project_admin_read, project_admin_write, api_gateway_keys_read, api_gateway_keys_secret_read, database_migrations_write, edge_functions_write, auth_config_write e storage_read. Não uses o âmbito global `all`. Scoped access está em Public Alpha; se as opções não aparecerem na OAuth App, pede activação à Supabase Support. A publicação da OAuth App é uma etapa manual.');
     panel.appendChild(setupNote);
 
     const message = el('div', 'alert a-in');
@@ -511,7 +511,7 @@
 
       const projects = statusData.projects || [];
       if (projects.length) {
-        workspace.appendChild(el('h5', 'mt', 'Projectos criados pelo SGE'));
+        workspace.appendChild(el('h5', 'mt', 'Projectos geridos pelo SGE'));
         projects.forEach(project => {
           const card = el('div', 'card');
           card.style.cssText = 'padding:12px;margin:8px 0';
