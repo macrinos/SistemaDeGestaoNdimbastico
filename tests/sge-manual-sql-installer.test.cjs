@@ -24,6 +24,8 @@ test('manual SQL export is compatible with SQL Editor and guards against existin
   assert.match(provisioner, /sge_manual_preflight/);
   assert.match(provisioner, /Instalação manual cancelada para evitar sobrescrever uma base existente/);
   assert.match(provisioner, /migrations\.join\("\\n"\)/);
+  assert.match(provisioner, /sql: "BEGIN;/);
+  assert.match(provisioner, /COMMIT;/);
   assert.match(provisioner, /CREATE TABLE public\.sge_manual_installation_marker/);
   assert.match(provisioner, /GRANT SELECT ON TABLE public\.sge_manual_installation_marker TO service_role/);
 });
