@@ -379,8 +379,7 @@
       }
       await recoveryPut(recovery,'imports',{id:archiveId,...report});
       toast('ZIP validado e guardado integralmente na área local de recuperação. A reposição operacional local foi aplicada.','success');
-      if (manifest.schema_version === '3.0.0' && manifest.schema_snapshot &&
-          confirm('A recuperação local terminou. Pretende também preparar e, após diagnóstico, confirmar o restauro remoto?')) {
+      if (manifest.schema_version === '3.0.0' && manifest.schema_snapshot) {
         try {
           const remote = await restoreRemote(manifest,parsed);
           report.remoteRestore = remote.status;
