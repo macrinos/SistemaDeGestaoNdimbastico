@@ -38,6 +38,10 @@ test('manifesto do cliente coincide exactamente com a whitelist da RPC e o limit
   assert.match(source, /const CHUNK_SIZE = 250;/);
   assert.match(migrationSource, /if v_submitted > 250 then/);
   assert.match(migrationSource, /auth\.uid\(\) is null or not private\.is_admin_vip\(\)/);
+  assert.match(migrationSource, /v_conflict_clause := 'ON CONFLICT DO NOTHING'/,
+    'O modo skip deve preservar o destino perante qualquer restrição UNIQUE.');
+  assert.match(migrationSource, /ON CONFLICT \(' \|\| v_pk_columns \|\| '\) DO UPDATE SET/,
+    'O modo overwrite deve actualizar apenas colisões pela chave primária.');
 });
 
 test('ordem respeita dependências de Histórico Escolar e ano operacional', () => {
