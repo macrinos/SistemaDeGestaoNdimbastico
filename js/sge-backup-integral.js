@@ -355,6 +355,17 @@
       req.onerror=()=>reject(req.error);
     });
   }
+  async function recoveryDeleteChunks(db,archiveId) {
+    return new Promise((resolve,reject)=>{
+      const tx=db.transaction('chunks','readwrite'),store=tx.objectStore('chunks');
+      const req=store.getAll();
+      req.onsuccess=()=>{for(const row of req.result||[]) if(row.archiveId===archiveId) store.delete(row.id);};
+      req.onerror=()=>reject(req.error||new Error('Falha ao limpar blocos incompletos.'));
+      tx.oncomplete=resolve;
+      tx.onerror=()=>reject(tx.error||new Error('Falha ao limpar blocos incompletos.'));
+      tx.onabort=()=>reject(tx.error||new Error('Limpeza dos blocos incompletos cancelada.'));
+    });
+  }
   async function listRecoveryArchives() {
     const db = await openRecoveryDB();
     try {
@@ -526,20 +537,25 @@
           for(let i=0;i<rows.length;i+=200) chunks.push({path,offset:i,rows:rows.slice(i,i+200)});
         }
       }
-      for(let i=0;i<chunks.length;i++) {
-        const item=chunks[i];
-        await recoveryPut(recovery,'chunks',{id:archiveId+':'+item.path+':'+item.offset,archiveId,path:item.path,offset:item.offset,rows:item.rows});
+      try {
+        for(let i=0;i<chunks.length;i++) {
+          const item=chunks[i];
+          await recoveryPut(recovery,'chunks',{id:archiveId+':'+item.path+':'+item.offset,archiveId,path:item.path,offset:item.offset,rows:item.rows});
+        }
+        const saved=await recoveryCount(recovery,'chunks',archiveId);
+        if(saved!==chunks.length) throw new Error('A validação da área local de recuperação falhou ('+saved+'/'+chunks.length+' blocos).');
+        const report={
+          archiveId,createdAt:now(),manifest,
+          localImport:'complete_recovery_archive',
+          remoteRestore:'not_performed',
+          remoteRestoreReason:'O restauro remoto requer diagnóstico de esquema, permissões RLS, dependências e confirmação transaccional; não foi executada qualquer escrita remota.',
+          chunks:chunks.length,files:Object.keys(parsed).length
+        };
+        await recoveryPut(recovery,'imports',{id:archiveId,...report});
+      } catch(error) {
+        await recoveryDeleteChunks(recovery,archiveId).catch(()=>{});
+        throw error;
       }
-      const saved=await recoveryCount(recovery,'chunks',archiveId);
-      if(saved!==chunks.length) throw new Error('A validação da área local de recuperação falhou ('+saved+'/'+chunks.length+' blocos).');
-      const report={
-        archiveId,createdAt:now(),manifest,
-        localImport:'complete_recovery_archive',
-        remoteRestore:'not_performed',
-        remoteRestoreReason:'O restauro remoto requer diagnóstico de esquema, permissões RLS, dependências e confirmação transaccional; não foi executada qualquer escrita remota.',
-        chunks:chunks.length,files:Object.keys(parsed).length
-      };
-      await recoveryPut(recovery,'imports',{id:archiveId,...report});
       const coreStores=['alunos','notas','users','historico'];
       const remoteToStore={alunos:'alunos',notas:'notas',users:'users',historico:'historico'};
       const dbPut=window.dbPutRemote||window.dbPut;
