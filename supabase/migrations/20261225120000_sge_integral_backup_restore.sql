@@ -426,11 +426,15 @@ begin
   select count(*) into v_missing
   from public.sge_backup_restore_chunks c
   cross join lateral jsonb_array_elements(c.rows_data) as items(row_value)
-  join auth.users au on au.id=(items.row_value->>'id')::uuid
-  left join public.profiles existing_profile on existing_profile.id=au.id
+  left join public.profiles existing_profile on existing_profile.id=(items.row_value->>'id')::uuid
   where c.restore_id=p_restore_id and c.table_name='profiles'
-    and existing_profile.id is null and au.email is null;
-  if v_missing>0 then v_issue:=v_issue||jsonb_build_array(jsonb_build_object('code','auth_user_without_email_for_profile','count',v_missing)); end if;
+    and existing_profile.id is null;
+  if v_missing>0 then
+    v_issue:=v_issue||jsonb_build_array(jsonb_build_object(
+      'code','missing_existing_profile','count',v_missing,
+      'message','O restauro não cria perfis nem atribui permissões por defeito; os perfis têm de existir previamente no destino.'
+    ));
+  end if;
   update public.sge_backup_restore_jobs set diagnostic=jsonb_build_object(
     'compatible',jsonb_array_length(v_issue)=0,'issues',v_issue,'checked_at',now(),
     'source_schema_version',v_source->>'version','target_schema_version',v_target->>'version'
