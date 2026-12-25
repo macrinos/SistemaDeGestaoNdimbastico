@@ -41,6 +41,11 @@
     for (const [key, val] of Object.entries(value)) if (!SECRET_KEY.test(key)) out[key] = scrub(val);
     return out;
   }
+  function containsSecretKeys(value) {
+    if (Array.isArray(value)) return value.some(containsSecretKeys);
+    if (!value || typeof value !== 'object') return false;
+    return Object.entries(value).some(([key,val])=>SECRET_KEY.test(key)||containsSecretKeys(val));
+  }
   function keyOf(row, keys) { return JSON.stringify(keys.map(k => row && row[k])); }
   const LOCAL_PENDING_TABLES = {alunos:'alunos',notas:'notas',users:'users',cfg:'cfg',historico:'historico'};
   const NOTE_GRADE_FIELDS = ['mac1','npt1','mt1','mac2','npt2','mt2','mac3','npt3','mt3','ne','rec'];
@@ -422,8 +427,11 @@
     const assets = parsed['dados/storage-assets.json'] || [];
     if (!Array.isArray(assets) || assets.some(asset => !asset || asset.bucket !== 'school-assets' ||
         typeof asset.path !== 'string' || !/^school\/[a-zA-Z0-9._/-]+$/.test(asset.path) ||
-        asset.path.includes('..') || typeof asset.base64 !== 'string' || !asset.base64)) {
-      throw new Error('O ZIP contém uma lista de recursos escolares inválida ou um destino não autorizado.');
+        asset.path.includes('..') || typeof asset.base64 !== 'string' || !asset.base64 ||
+        asset.base64.length > 14*1024*1024 || !Number.isSafeInteger(Number(asset.size)) ||
+        Number(asset.size) < 0 || Number(asset.size) > 10*1024*1024) ||
+        assets.reduce((total,asset)=>total+Number(asset&&asset.size||0),0)>50*1024*1024) {
+      throw new Error('O ZIP contém recursos escolares inválidos ou excede os limites de tamanho autorizados.');
     }
     const sb = await client();
     const pendingConflicts = Array.isArray(manifest.local_pending_conflicts) ? manifest.local_pending_conflicts : [];
@@ -525,6 +533,7 @@
       const value=JSON.parse(content);
       const actualRecords=Array.isArray(value)?value.length:Object.values(value||{}).reduce((n,rows)=>n+(Array.isArray(rows)?rows.length:0),0);
       if(Number.isFinite(Number(meta.records))&&actualRecords!==Number(meta.records)) throw new Error('Contagem divergente no manifesto: '+path+' ('+actualRecords+'/'+meta.records+').');
+      if(containsSecretKeys(value)) throw new Error('O ZIP contém campos de credenciais ou segredos em '+path+'. Importação cancelada para proteger as contas.');
       parsed[path]=value;
     }
     if(!confirm('O ZIP foi validado. A importação vai guardar todos os dados na área local de recuperação e repor os registos operacionais compatíveis. Continuar?')) return false;
