@@ -254,6 +254,12 @@
     if (!manifest || manifest.schema_version !== '3.0.0' || !manifest.schema_snapshot) {
       throw new Error('Este ZIP não contém a assinatura de esquema necessária para o restauro remoto.');
     }
+    const assets = parsed['dados/storage-assets.json'] || [];
+    if (!Array.isArray(assets) || assets.some(asset => !asset || asset.bucket !== 'school-assets' ||
+        typeof asset.path !== 'string' || !/^school\/[a-zA-Z0-9._/-]+$/.test(asset.path) ||
+        asset.path.includes('..') || typeof asset.base64 !== 'string' || !asset.base64)) {
+      throw new Error('O ZIP contém uma lista de recursos escolares inválida ou um destino não autorizado.');
+    }
     const sb = await client();
     if (!confirm('Iniciar o restauro remoto? Os registos correspondentes serão actualizados por chave primária. Os registos que não constam do ZIP NÃO serão apagados. Credenciais e Supabase Auth ficam protegidos.')) return {status:'cancelled'};
     const begun = await sb.rpc('sge_backup_restore_begin', {p_manifest:manifest});
@@ -299,14 +305,18 @@
       }
       businessCommitCompleted = true;
       const assetErrors = [];
-      for (const asset of (parsed['dados/storage-assets.json'] || [])) {
-        const restoredAsset = await sb.functions.invoke('sge-backup-integral', {
-          body:{action:'restore_storage_asset',bucket:asset.bucket,path:asset.path,
-            content_type:asset.content_type,base64:asset.base64}
-        });
-        if (restoredAsset.error || !restoredAsset.data || restoredAsset.data.restored !== true) {
-          assetErrors.push({path:asset.path,error:restoredAsset.data && restoredAsset.data.error ||
-            restoredAsset.error && restoredAsset.error.message || 'resposta inválida'});
+      for (const asset of assets) {
+        try {
+          const restoredAsset = await sb.functions.invoke('sge-backup-integral', {
+            body:{action:'restore_storage_asset',bucket:asset.bucket,path:asset.path,
+              content_type:asset.content_type,base64:asset.base64}
+          });
+          if (restoredAsset.error || !restoredAsset.data || restoredAsset.data.restored !== true) {
+            assetErrors.push({path:asset.path,error:restoredAsset.data && restoredAsset.data.error ||
+              restoredAsset.error && restoredAsset.error.message || 'resposta inválida'});
+          }
+        } catch (assetError) {
+          assetErrors.push({path:asset.path,error:assetError && assetError.message || String(assetError)});
         }
       }
       return {status:assetErrors.length?'committed_with_asset_errors':'committed',restoreId,
