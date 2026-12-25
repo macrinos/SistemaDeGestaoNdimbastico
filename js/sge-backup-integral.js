@@ -297,6 +297,17 @@
       manifest.files[path]={records,sha256:await sha(content)};
     }
     manifest.excluded_tables = EXCLUDED_TABLES;
+    manifest.excluded_table_reasons = {
+      sge_system_reset_state:'Estado e geração de segurança do reset; nunca restaurar sobre o destino.',
+      sge_sync_changes:'Diário técnico incremental regenerado pelos triggers das tabelas.',
+      academic_year_restore_runs:'Execuções técnicas de restauro anual, não são dados escolares.',
+      academic_year_restore_staging:'Blocos temporários de restauro anual.',
+      sge_backup_notas_mac4_20261223:'Tabela técnica legada sem chave primária estável.'
+    };
+    manifest.excluded_storage_bucket_reasons = {
+      'academic-year-archives':'Bucket vazio na última verificação; os arquivos antigos existentes permanecem intocados.'
+    };
+    manifest.full_database_verification_reason = 'Registos Supabase Auth, tabelas técnicas de reset/sincronização/restauro e o bucket técnico de arquivos anuais não são exportados.';
     manifest.remote_restore = 'not_performed';
     const zip = new JSZip();
     for (const [path,content] of Object.entries(files)) zip.file(path,content);
