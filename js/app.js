@@ -13223,7 +13223,10 @@ async function ensureBackupZipLibrary(){
  return window.JSZip;
 }
 async function backup(auto){
-  if(window.SGEIntegralBackup&&typeof window.SGEIntegralBackup.exportBackup==='function') return window.SGEIntegralBackup.exportBackup(auto);
+  if(window.SGEIntegralBackup&&typeof window.SGEIntegralBackup.exportBackup==='function') {
+    try { return await window.SGEIntegralBackup.exportBackup(auto); }
+    catch(error) { (window.toast||function(){})('Não foi possível criar um backup integral: '+(error&&error.message||error),'error',10000); return false; }
+  }
   const JSZipLib=await ensureBackupZipLibrary();
   const alunos = await dbAll('alunos'), notas = await dbAll('notas'), users = await dbAll('users');
   const data = { v:4, ts:new Date().toISOString(), ano:S.ano, settings:S, alunos, notas, users };
