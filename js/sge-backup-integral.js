@@ -98,8 +98,15 @@
         (schemaResponse.data && schemaResponse.data.error || schemaResponse.error && schemaResponse.error.message || 'resposta inválida'));
     }
     const schemaSnapshot = schemaResponse.data.schema_snapshot;
+    const assetResponse = await sb.functions.invoke('sge-backup-integral', {body:{action:'export_storage_assets'}});
+    if (assetResponse.error || !assetResponse.data || !Array.isArray(assetResponse.data.assets)) {
+      throw new Error('Não foi possível exportar os recursos escolares do Storage: ' +
+        (assetResponse.data && assetResponse.data.error || assetResponse.error && assetResponse.error.message || 'resposta inválida'));
+    }
     const files = {}, counts = {}, errors = [];
     const tableList = TABLES.filter(([name]) => !OMIT_TABLES.has(name));
+    files['dados/storage-assets.json'] = JSON.stringify(assetResponse.data.assets);
+    counts.storage_assets = assetResponse.data.assets.length;
     const schemaNames = (schemaSnapshot.tables || []).map(item => item.name).sort();
     const exportNames = tableList.map(([name]) => name).sort();
     if (JSON.stringify(schemaNames) !== JSON.stringify(exportNames)) {
@@ -142,13 +149,14 @@
       format:'SGE_BACKUP_INTEGRAL', schema_version:'3.0.0', created_at:now(),
       project_ref: window._SB && window._SB._schoolId || null,
       school_year: (window.S && window.S.ano) || null,
-      completeness:'all-business-tables-exported-with-explicit-system-exclusions',
-      visibility_scope:'Exportação no servidor com verificação VIP e acesso administrativo; as exclusões técnicas são declaradas no manifesto.',
+      completeness:'all-allowlisted-business-tables-and-school-assets-exported-with-explicit-system-exclusions',
+      visibility_scope:'Tabelas públicas autorizadas e ficheiros do bucket school-assets exportados no servidor após verificação VIP; exclusões técnicas e de Auth declaradas no manifesto.',
       business_data_verified:true,
       full_database_verified:false,
       credential_policy:'passwords_hashes_verifiers_tokens_and_auth_records_excluded',
       schema_snapshot:schemaSnapshot,
       remote_tables:tableList.map(([name,primary_key])=>({name,primary_key,records:counts[name]||0})),
+      storage_assets:assetResponse.data.assets.map(({bucket,path,content_type,size})=>({bucket,path,content_type,size})),
       local_stores:Object.fromEntries(Object.entries(local).map(([name,rows])=>[name,rows.length])),
       files:{}
     };
@@ -162,7 +170,7 @@
     const zip = new JSZip();
     for (const [path,content] of Object.entries(files)) zip.file(path,content);
     zip.file('manifest.json',JSON.stringify(manifest,null,2));
-    zip.file('LEIA-ME.txt','Arquivo SGE com dados das tabelas públicas autorizadas, exportados no servidor após validação VIP, e dados locais pendentes. A tabela de controlo de reset e a tabela técnica antiga sem chave primária estável são excluídas. Credenciais, segredos e registos de Supabase Auth nunca são exportados. A restauração remota exige diagnóstico e validação antes da confirmação.');
+    zip.file('LEIA-ME.txt','Arquivo SGE com dados das tabelas públicas autorizadas, exportados no servidor após validação VIP, e dados locais pendentes. A tabela de controlo de reset, os registos técnicos de sincronização/restauro e a tabela antiga sem chave primária estável são excluídos. Os ficheiros do bucket school-assets são incluídos. Credenciais, segredos e registos de Supabase Auth nunca são exportados. A restauração remota exige diagnóstico e validação antes da confirmação.');
     const blob = await zip.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:6}});
     const url=URL.createObjectURL(blob), a=document.createElement('a');
     a.href=url; a.download='sge_backup_integral_'+new Date().toISOString().slice(0,10)+'.zip';
@@ -230,14 +238,26 @@
     if (diagnosed.data.compatible !== true) {
       return {status:'blocked',restoreId,diagnostic:diagnosed.data};
     }
-    if (!confirm('Diagnóstico aprovado. Foram verificadas as tabelas, colunas, tipos, chaves, contagens, blocos e referências Auth. Confirmar agora a aplicação transaccional dos dados?')) {
+    if (!confirm('Diagnóstico aprovado. Foram verificadas as tabelas, colunas, tipos, chaves, contagens, blocos e referências Auth. Confirmar agora a aplicação transaccional dos dados e a reposição posterior dos ficheiros escolares?')) {
       return {status:'staged_not_committed',restoreId,diagnostic:diagnosed.data};
     }
     const committed = await sb.rpc('sge_backup_restore_commit', {p_restore_id:restoreId});
     if (committed.error || !committed.data || committed.data.status !== 'committed') {
       throw new Error('A transacção remota não foi confirmada: ' + (committed.error && committed.error.message || 'resposta inválida'));
     }
-    return {status:'committed',restoreId,result:committed.data,diagnostic:diagnosed.data};
+    const assetErrors = [];
+    for (const asset of (parsed['dados/storage-assets.json'] || [])) {
+      const restoredAsset = await sb.functions.invoke('sge-backup-integral', {
+        body:{action:'restore_storage_asset',bucket:asset.bucket,path:asset.path,
+          content_type:asset.content_type,base64:asset.base64}
+      });
+      if (restoredAsset.error || !restoredAsset.data || restoredAsset.data.restored !== true) {
+        assetErrors.push({path:asset.path,error:restoredAsset.data && restoredAsset.data.error ||
+          restoredAsset.error && restoredAsset.error.message || 'resposta inválida'});
+      }
+    }
+    return {status:assetErrors.length?'committed_with_asset_errors':'committed',restoreId,
+      result:committed.data,diagnostic:diagnosed.data,assetErrors};
   }
   async function importBackup(file) {
     if (!file || !/\.zip$/i.test(file.name||'')) throw new Error('Seleccione um ficheiro ZIP válido.');
@@ -352,7 +372,8 @@
           report.remoteRestore = remote.status;
           report.remoteRestoreDetails = remote;
           await recoveryPut(recovery,'imports',{id:archiveId,...report});
-          if (remote.status === 'committed') toast('Restauro remoto concluído e confirmado transaccionalmente.','success');
+          if (remote.status === 'committed') toast('Restauro remoto concluído: dados confirmados transaccionalmente e recursos escolares repostos.','success');
+          else if (remote.status === 'committed_with_asset_errors') toast('Os dados foram restaurados, mas alguns ficheiros do Storage falharam. Consulte o relatório de recursos.','warning');
           else if (remote.status === 'blocked') toast('Restauro remoto bloqueado pelo diagnóstico. Nenhum dado remoto foi aplicado. Consulte o relatório.','warning');
           else if (remote.status === 'staged_not_committed') toast('Dados preparados remotamente, mas a confirmação final foi cancelada. Nenhum dado de negócio foi aplicado.','warning');
         } catch (remoteError) {
