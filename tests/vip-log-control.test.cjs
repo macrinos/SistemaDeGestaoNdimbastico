@@ -8,17 +8,18 @@ const path = require('node:path');
 const root = path.resolve(__dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 
-test('painel VIP só é carregado dentro do Controlo de Acessos', () => {
+test('painel VIP tem separador próprio e é carregado apenas nessa área', () => {
   const html = read('index.html');
   const app = read('js/app.js');
   const moduleSource = read('js/sge-log-controls.js');
   const sw = read('sw.js');
-  const tab = html.indexOf('<div class="tab-pane" id="tab-controlo">');
+  const tab = html.indexOf('<div class="tab-pane" id="tab-log-consumption">');
   const panel = html.indexOf('id="sge-log-control-panel"');
-  assert.ok(tab >= 0 && panel > tab, 'painel dentro da aba protegida');
+  assert.ok(tab >= 0 && panel > tab, 'painel dentro do separador próprio');
+  assert.match(html, /data-tab="log-consumption"/);
   assert.match(html, /js\/sge-log-controls\.js\?v=/);
-  assert.match(app, /n === 'controlo'.*?SGELogControls\.load/s);
-  assert.match(moduleSource, /macrinondimba@gmail\.com/);
+  assert.match(app, /n === 'log-consumption'.*?SGELogControls\.load/s);
+  assert.match(moduleSource, /user\.isVip === true/);
   assert.match(sw, /SW_VERSION = '[^']*vip-log-control-auto-20261225/);
 });
 
@@ -161,8 +162,10 @@ test('automação suspensa preserva Sync manual e pára Realtime, retries e veri
   assert.match(sync, /_automaticLogsEnabled\(\) && _getAutoSyncIntervalMs\(\) > 0/);
   assert.match(sync, /_isOnline\(\) && _automaticLogsEnabled\(\)/);
   assert.match(sync, /visibilitychange[\s\S]*_loadAutomaticLogsControl\(\)/);
+  assert.match(sync, /if \(window\.__SGE_AUTO_LOGS_ENABLED === undefined\) \{\s*window\.__SGE_AUTO_LOGS_ENABLED = false;\s*\}/,
+    'o módulo inicia fail-closed antes de app.js poder agendar automações');
   assert.match(sync, /if \(window\.__SGE_AUTO_LOGS_ENABLED === undefined\) _setAutomaticLogsEnabled\(false\)/,
-    'o arranque mantém a automação suspensa até validar o estado remoto');
+    'a leitura do controlo mantém a automação suspensa até validar o estado remoto');
   assert.match(sync, /if \(error\) \{\s*_setAutomaticLogsEnabled\(false\)/,
     'uma falha na RPC não pode reactivar a automação');
   assert.match(sync, /reason: 'automatic-logs-disabled'/,
