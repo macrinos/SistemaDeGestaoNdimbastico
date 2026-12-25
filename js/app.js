@@ -107,7 +107,7 @@ const TAB_TITLES = {
   dados:'Dados dos Alunos',minipautas:'Mini-Pautas',pautastrim:'Pautas Trimestrais',
   pautageral:'Pauta Geral',boletim:'Boletim do Aluno',termos:'Termos de Frequência',
   certificados:'Certificados', historicoescolar:'📚 Histórico Escolar',
-  cartao:'Cartão do Aluno',professores:'Professores',estatistica:'Estatística',users:'Gestão de Utilizadores',definicoes:'Definições',controlo:'Controlo de Acessos',historico:'📋 Histórico de Alterações',
+  cartao:'Cartão do Aluno',professores:'Professores',estatistica:'Estatística',users:'Gestão de Utilizadores',definicoes:'Definições',controlo:'Controlo de Acessos',historico:'📋 Histórico de Alterações',log-consumption:'Controlo de Consumo de Logs',
 };
 
 let DB = null;
@@ -3863,7 +3863,7 @@ function applyPermissions() {
     const tab = btn.dataset.tab;
 
     // Admins não VIP mantêm as áreas de trabalho e todas as edições, mas não entram nas separadores administrativas.
-    if (isAdmin && !isVip && ['definicoes','users','controlo','historico'].includes(tab)) {
+    if (isAdmin && !isVip && ['definicoes','users','controlo','historico','log-consumption'].includes(tab)) {
       btn.style.display = 'none';
       btn.classList.add('disabled');
       return;
@@ -5456,7 +5456,7 @@ function showTab(name){
   const isTeacher = currentUser.role === 'teacher';
 
   // Admins não VIP não podem abrir directamente as separadores administrativas.
-  if (isAdmin && !isVip && ['definicoes','users','controlo','historico'].includes(name)) {
+  if (isAdmin && !isVip && ['definicoes','users','controlo','historico','log-consumption'].includes(name)) {
     toast('Acesso reservado ao Administrador VIP.','warning');
     return;
   }
@@ -5499,11 +5499,11 @@ function showTab(name){
 let _sgeLazyTabRequest = 0;
 function onLoad(n) {
   if (!currentUser) return;
-  if (n === 'controlo' && window.SGELogControls && typeof window.SGELogControls.load === 'function') {
+  if (n === 'log-consumption' && window.SGELogControls && typeof window.SGELogControls.load === 'function') {
     window.SGELogControls.load();
   }
   const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
-  if (isAdmin && !isVip && ['definicoes','users','controlo','historico'].includes(n)) return;
+  if (isAdmin && !isVip && ['definicoes','users','controlo','historico','log-consumption'].includes(n)) return;
   if (n === 'certificados' && !isAdmin) return;
   if (n === 'professores' && !isAdmin) return;
 
@@ -5617,12 +5617,12 @@ window.addEventListener('storage',event=>{
 });
 function _carregarTab(n) {
   const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
-  if (isAdmin && !isVip && ['definicoes','users','controlo','historico'].includes(n)) return;
+  if (isAdmin && !isVip && ['definicoes','users','controlo','historico','log-consumption'].includes(n)) return;
   const isTeacher = currentUser.role === 'teacher';
   
   // Teachers: check dynamic permissions, only restrict controlo/historico and users always
   if (isTeacher) {
-    if (n === 'controlo' || n === 'historico' || n === 'users') return;
+    if (n === 'controlo' || n === 'historico' || n === 'users' || n === 'log-consumption') return;
     const allowedTabs = getPermTabsAcesso();
     if (!allowedTabs.includes(n) && n !== 'dashboard') return;
   }
