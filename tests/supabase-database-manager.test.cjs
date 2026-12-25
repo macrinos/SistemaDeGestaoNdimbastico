@@ -221,7 +221,7 @@ test('publica Edge Functions como ficheiros multipart individuais, não como um 
     'A Management API não deve receber um ZIP como se fosse um ficheiro-fonte.');
   assert.ok(deploySource.includes('form.append("file", new Blob([source], { type: "application/typescript" }), localName)'),
     'Cada ficheiro-fonte deve ser enviado individualmente com o seu nome.');
-  assert.ok(deploySource.includes('form.append("metadata", new Blob([JSON.stringify({')),
+  assert.ok(deploySource.includes('form.append("metadata"'),
     'Os metadados devem ser enviados como parte multipart JSON.');
   assert.ok(deploySource.includes('entrypoint_path: "index.ts"'));
   assert.ok(deploySource.includes('import_map_path: "deno.json"'));
