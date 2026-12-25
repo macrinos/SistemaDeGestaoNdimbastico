@@ -299,7 +299,7 @@ begin
         v_issue:=v_issue||jsonb_build_array(jsonb_build_object('code','required_target_column_missing_in_source','table',v_name,'column',v_dst_col->>'name'));
       end if;
     end loop;
-    select coalesce((t->>'records')::bigint,0) into v_expected
+    select coalesce((item->>'records')::bigint,0) into v_expected
       from jsonb_array_elements(v_job.manifest->'remote_tables') as items(item) where item->>'name'=v_name;
     select coalesce(sum(row_count),0) into v_count from public.sge_backup_restore_chunks
       where restore_id=p_restore_id and table_name=v_name;
@@ -366,7 +366,8 @@ declare
   v_job public.sge_backup_restore_jobs%rowtype;
   v_diag jsonb; v_pending text[]; v_done text[]:=array[]::text[];
   v_table text; v_candidate text; v_cols text; v_select text; v_pk text; v_updates text;
-  v_sql text; v_rows jsonb; v_count bigint; v_total bigint:=0; v_pass boolean;
+  v_sql text; v_rows jsonb; v_count bigint; v_total bigint:=0;
+  v_note_batch jsonb; v_note_result jsonb;
   v_pkcols text[]; v_insertcols text[]; v_updatecols text[];
 begin
   if auth.uid() is null or not private.is_admin_vip() then raise exception 'Apenas o Administrador VIP pode confirmar o restauro integral.'; end if;
@@ -395,7 +396,7 @@ begin
     end loop;
     if v_candidate is null then raise exception 'Dependências circulares entre tabelas impedem o restauro seguro: %',v_pending; end if;
     v_table:=v_candidate;
-    select coalesce(array_agg(att.attname order by k.ord),'{}') into v_pkcols
+    select coalesce(array_agg(att.attname::text order by k.ord),'{}') into v_pkcols
       from pg_index i cross join lateral unnest(i.indkey) with ordinality k(attnum,ord)
       join pg_attribute att on att.attrelid=i.indrelid and att.attnum=k.attnum
       where i.indrelid=to_regclass('public.'||v_table) and i.indisprimary;
@@ -426,6 +427,51 @@ begin
       from public.sge_backup_restore_chunks c
       cross join lateral jsonb_array_elements(c.rows_data) with ordinality x(r,ord)
       where c.restore_id=p_restore_id and c.table_name=v_table;
+    if v_table='notas' then
+      -- Notas passam pela RPC de campos, para manter validação, autoria e auditoria existentes.
+      for v_note_batch in
+        select jsonb_agg(payload order by note_id)
+        from (
+          select row_value->>'id' as note_id,
+            jsonb_build_object(
+              'id',row_value->>'id',
+              'alunoId',row_value->'data'->>'alunoId',
+              'disciplina',row_value->'data'->>'disciplina',
+              'anoLectivo',row_value->'data'->>'anoLectivo',
+              'fields',field_data.fields,
+              'expected',(
+                select jsonb_object_agg(k.key,coalesce(existing.data->k.key,'null'::jsonb))
+                from jsonb_object_keys(field_data.fields) as field_keys(key)
+                join lateral (select field_keys.key) k(key) on true
+              ),
+              'updatedByName','Restauro integral SGE'
+            ) as payload
+          from jsonb_array_elements(v_rows) as staged(row_value)
+          left join public.notas existing on existing.id=row_value->>'id'
+          cross join lateral (
+            select coalesce(jsonb_object_agg(k.key,row_value->'data'->k.key),'{}'::jsonb) as fields
+            from unnest(array['mac1','npt1','mt1','mac2','npt2','mt2','mac3','npt3','mt3','ne','rec']) k(key)
+            where row_value->'data' ? k.key
+          ) field_data
+          where field_data.fields<>'{}'::jsonb
+        ) prepared
+        group by floor((row_number() over(order by note_id)-1)/200)
+      loop
+        v_note_result:=public.sge_sync_note_fields(v_note_batch);
+        if jsonb_array_length(v_note_result)<>jsonb_array_length(v_note_batch)
+           or exists(select 1 from jsonb_array_elements(v_note_result) as results(result)
+             where result->>'status' not in ('updated','inserted')) then
+          raise exception 'A RPC segura de notas rejeitou o lote de restauro: %',v_note_result;
+        end if;
+        v_total:=v_total+jsonb_array_length(v_note_batch);
+      end loop;
+      v_done:=array_append(v_done,v_table);
+      v_pending:=array_remove(v_pending,v_table);
+      continue;
+    end if;
+    if v_table in ('historico','academic_history_audit_log','academic_year_audit_log','academic_history_import_row_archive','academic_year_transitions') then
+      v_updatecols:='{}'::text[];
+    end if;
     if cardinality(v_updatecols)>0 then
       v_updates:=array_to_string(array(select format('%1$I=excluded.%1$I',x) from unnest(v_updatecols) x),',');
     else v_updates:='';
