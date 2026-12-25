@@ -93,10 +93,10 @@
       ]);
       if (controlsResult.error) throw controlsResult.error;
       if (automationResult.error) throw automationResult.error;
-      const automaticEnabled = automationResult.data !== false;
+      const automaticEnabled = automationResult.data === true;
       const previousAutomaticEnabled = window.__SGE_AUTO_LOGS_ENABLED;
       window.__SGE_AUTO_LOGS_ENABLED = automaticEnabled;
-      if (previousAutomaticEnabled !== undefined && previousAutomaticEnabled !== automaticEnabled) {
+      if (previousAutomaticEnabled !== automaticEnabled) {
         window.dispatchEvent(new CustomEvent('sge-automatic-logs-changed', { detail: { enabled: automaticEnabled } }));
       }
       render({ ...(controlsResult.data || {}), automaticEnabled });
