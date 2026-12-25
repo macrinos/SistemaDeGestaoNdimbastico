@@ -66,19 +66,27 @@
   }
   function _isSyncPaused() { return !!(window._isSupabaseManualPaused && window._isSupabaseManualPaused()); }
   function _automaticLogsEnabled() { return window.__SGE_AUTO_LOGS_ENABLED !== false; }
-  async function _loadAutomaticLogsControl() {
+  function _setAutomaticLogsEnabled(enabled) {
     const previous = window.__SGE_AUTO_LOGS_ENABLED;
-    if (previous === undefined) window.__SGE_AUTO_LOGS_ENABLED = false;
+    window.__SGE_AUTO_LOGS_ENABLED = enabled === true;
+    if (previous !== window.__SGE_AUTO_LOGS_ENABLED) {
+      window.dispatchEvent(new CustomEvent('sge-automatic-logs-changed', {
+        detail: { enabled: window.__SGE_AUTO_LOGS_ENABLED }
+      }));
+    }
+  }
+  async function _loadAutomaticLogsControl() {
+    _setAutomaticLogsEnabled(false);
     const fb = _SB();
     const client = fb && fb.db && fb.db._supabaseClient;
     if (!client || typeof client.rpc !== 'function' || !_currentUser()) return false;
     const { data, error } = await client.rpc('sge_get_automatic_log_control');
-    if (error) throw error;
-    const enabled = data !== false;
-    window.__SGE_AUTO_LOGS_ENABLED = enabled;
-    if (previous !== undefined && previous !== enabled) {
-      window.dispatchEvent(new CustomEvent('sge-automatic-logs-changed', { detail: { enabled } }));
+    if (error) {
+      _setAutomaticLogsEnabled(false);
+      throw error;
     }
+    const enabled = data === true;
+    _setAutomaticLogsEnabled(enabled);
     return enabled;
   }
   function _isQuotaBlocked() { return !!(window._isQuotaExcedida && window._isQuotaExcedida()); }
@@ -1121,7 +1129,7 @@
     try {
       await _loadAutomaticLogsControl();
     } catch (error) {
-      window.__SGE_AUTO_LOGS_ENABLED = false;
+      _setAutomaticLogsEnabled(false);
       console.warn('[SGE-SYNC] Não foi possível validar o controlo global da automação; as rotinas automáticas ficam suspensas até nova leitura. Sync manual continua disponível:', error && (error.message || error));
     }
     _inicializado = true;
