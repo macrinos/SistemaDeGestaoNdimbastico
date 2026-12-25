@@ -88,6 +88,8 @@ with allowed as (
       and con.contype in ('u','c')),'[]'::jsonb) as other_constraints,
     coalesce((select rel.relrowsecurity from pg_class rel
       where rel.oid=to_regclass('public.'||a.table_name)),false) as rls_enabled,
+    coalesce((select rel.relforcerowsecurity from pg_class rel
+      where rel.oid=to_regclass('public.'||a.table_name)),false) as rls_forced,
     coalesce((select jsonb_agg(jsonb_build_object('name',pol.polname,'command',pol.polcmd,
       'roles',(select jsonb_agg(case when pr.oid=0 then 'public' else role.rolname end
         order by case when pr.oid=0 then 'public' else role.rolname end) from unnest(pol.polroles) pr(oid)
@@ -149,7 +151,7 @@ begin
     for v_pair in select item,ord from jsonb_array_elements(p_existing) with ordinality as items(item,ord) loop
       if v_pair.ord<=jsonb_array_length(v_result) then
         v_result:=jsonb_set(v_result,array[(v_pair.ord-1)::text],
-          private.sge_backup_preserve_secrets(v_pair.item,v_result->(v_pair.ord-1)),true);
+          private.sge_backup_preserve_secrets(v_pair.item,v_result->((v_pair.ord-1)::integer)),true);
       end if;
     end loop;
     return v_result;
