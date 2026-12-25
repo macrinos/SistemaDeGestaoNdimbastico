@@ -264,6 +264,8 @@
 
     let statusData = null;
     let organizations = [];
+    let existingProjects = [];
+    let existingProjectsLoaded = false;
     let selectedConnection = '';
     let selectedOrganization = '';
     let selectedOrganizationDetails = null;
@@ -287,6 +289,14 @@
       } else {
         show('Configuração OAuth encontrada no Control Plane.', 'success');
       }
+      renderWorkspace();
+    }
+
+    async function loadExistingProjects() {
+      if (!selectedConnection) return;
+      const result = await provisionerCall('list_existing_projects', { connection_id: selectedConnection });
+      existingProjects = result.projects || [];
+      existingProjectsLoaded = true;
       renderWorkspace();
     }
 
@@ -346,6 +356,8 @@
           selectedOrganization = '';
           selectedRegion = '';
           organizations = [];
+          existingProjects = [];
+          existingProjectsLoaded = false;
           try { await loadOrganizations(); } catch (error) { show(error.message || String(error), 'error'); }
         });
         workspace.appendChild(field('Conta autorizada', 'sge-oauth-connection', connectionSelect));
@@ -359,6 +371,57 @@
           });
           workspace.appendChild(loadOrg);
         }
+      }
+
+      if (selectedConnection) {
+        const existingBox = el('div', 'card');
+        existingBox.style.cssText = 'padding:12px;margin-top:12px';
+        existingBox.appendChild(el('strong', '', 'Importar projecto Supabase já existente'));
+        existingBox.appendChild(el('p', 'text-muted mt', 'Lista apenas os projectos a que esta autorização OAuth tem acesso. Importar não cria nem altera o projecto remoto; apenas o regista no Control Plane para poderes preparar o esquema SGE.'));
+        const listExisting = el('button', 'btn btn-s mt', existingProjectsLoaded ? '↻ Actualizar lista de projectos' : 'Carregar projectos existentes');
+        listExisting.type = 'button';
+        listExisting.addEventListener('click', async () => {
+          listExisting.disabled = true;
+          try { await loadExistingProjects(); }
+          catch (error) { show(error.message || String(error), 'error'); }
+          finally { listExisting.disabled = false; }
+        });
+        existingBox.appendChild(listExisting);
+        if (existingProjectsLoaded) {
+          const managedRefs = new Set((statusData.projects || []).map(project => project.project_ref));
+          const availableProjects = existingProjects.filter(project => !managedRefs.has(project.ref));
+          if (!availableProjects.length) {
+            existingBox.appendChild(el('p', 'text-muted mt', 'Não há projectos por importar nesta autorização.'));
+          }
+          availableProjects.forEach(project => {
+            const item = el('div', 'card');
+            item.style.cssText = 'padding:10px;margin-top:8px';
+            item.appendChild(el('strong', '', project.name));
+            item.appendChild(el('div', 'text-muted mt', project.ref + ' · ' + project.organization_slug + ' · ' + project.region));
+            item.appendChild(el('div', 'text-muted', 'Estado Supabase: ' + (project.status || 'não indicado')));
+            const importButton = el('button', 'btn btn-p btn-sm mt', '＋ Registar este projecto no SGE');
+            importButton.type = 'button';
+            importButton.addEventListener('click', async () => {
+              if (!confirm('Registar o projecto existente "' + project.name + '" (' + project.ref + ') no gestor SGE?\n\nEsta operação não cria, apaga nem altera dados no projecto Supabase. A instalação do esquema será uma etapa separada e exigirá confirmação própria.')) return;
+              importButton.disabled = true;
+              try {
+                const result = await provisionerCall('register_existing_project', {
+                  connection_id: selectedConnection,
+                  project_ref: project.ref
+                });
+                show('Projecto existente registado: ' + project.ref + '. Estado: ' + result.project.status + '. A instalação do esquema continua separada.', 'success');
+                await loadStatus();
+              } catch (error) {
+                show(error.message || String(error), 'error');
+              } finally {
+                importButton.disabled = false;
+              }
+            });
+            item.appendChild(importButton);
+            existingBox.appendChild(item);
+          });
+        }
+        workspace.appendChild(existingBox);
       }
 
       if (organizations.length) {
@@ -782,7 +845,7 @@
     window.dispatchEvent(new CustomEvent('sge-db-manager-rendered'));
 
     const roadmap = el('div','alert a-wa');
-    roadmap.textContent = 'A alternância e a transferência selectiva estão disponíveis. O provisionador automático permite ligar a conta Supabase, listar organizações/regiões, criar projectos, aplicar as 85 migrações oficiais, instalar as Edge Functions e configurar Auth. A conclusão exige ainda validar o Administrador VIP, Storage e Realtime; só depois o projecto pode ser registado como base SGE activa.';
+    roadmap.textContent = 'A alternância e a transferência selectiva estão disponíveis. O provisionador automático permite ligar a conta Supabase, listar organizações/regiões e projectos existentes, importar projectos ou criar novos, aplicar as 86 migrações oficiais, instalar as Edge Functions e configurar Auth. A conclusão exige ainda validar o Administrador VIP, Storage e Realtime; só depois o projecto pode ser registado como base SGE activa.';
     root.appendChild(roadmap);
 
     const message = el('div','alert a-in');
