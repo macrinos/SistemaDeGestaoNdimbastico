@@ -140,6 +140,14 @@
           conflicts.push({table,id,reason:'nota_marcada_para_criacao_ja_existe_no_backup_remoto'});
           continue;
         }
+        if(existing&&existing.data&&(
+          String(existing.data.alunoId||'')!==String(source.alunoId||'')||
+          String(existing.data.disciplina||'')!==String(source.disciplina||'')||
+          String(existing.data.anoLectivo||'')!==String(source.anoLectivo||'')
+        )) {
+          conflicts.push({table,id,reason:'identidade_da_nota_diferente_no_servidor'});
+          continue;
+        }
         if(!existing&&!source._syncCreatePending) {
           conflicts.push({table,id,reason:'nota_pendente_sem_registo_remoto_e_sem_criacao_confirmada'});
           continue;
