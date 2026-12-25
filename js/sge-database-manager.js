@@ -21,6 +21,21 @@
       managedProject.health?.provisioning_status === 'ready';
   }
 
+  function isSgeInstallationComplete(managedProject) {
+    const health = managedProject && managedProject.health ? managedProject.health : {};
+    const schemaApplied = health.schema_install && Array.isArray(health.schema_install.applied)
+      ? health.schema_install.applied : [];
+    const schemaTotal = Number(health.schema_install && health.schema_install.total) || 0;
+    const schemaInstalled = health.schema_status === 'installed' ||
+      (health.schema_install?.status === 'completed' && schemaTotal > 0 && schemaApplied.length === schemaTotal);
+    const deployed = health.functions_install && Array.isArray(health.functions_install.deployed)
+      ? health.functions_install.deployed : [];
+    const functionsInstalled = health.functions_status === 'installed' ||
+      (health.functions_install?.status === 'completed' &&
+       ['manage-users', 'reset-system'].every(name => deployed.includes(name)));
+    return managedProject.status === 'active' && schemaInstalled && functionsInstalled;
+  }
+
   function el(tag, className, text) {
     const node = document.createElement(tag);
     if (className) node.className = className;
@@ -210,9 +225,7 @@
         item.id === managedProject.connection_id && !item.revoked_at
       );
       if (!connection) throw new Error('A ligação OAuth que gere este projecto não está disponível. Volta a ligar a conta Supabase.');
-      if (managedProject.status !== 'active' ||
-          managedProject.health?.schema_status !== 'installed' ||
-          managedProject.health?.functions_status !== 'installed') {
+      if (!isSgeInstallationComplete(managedProject)) {
         throw new Error('Antes de alternar, instala o esquema SGE e as Edge Functions manage-users/reset-system neste projecto.');
       }
 
@@ -245,9 +258,7 @@
       item.id === managedProject.connection_id && !item.revoked_at
     );
     if (!connection) throw new Error('A ligação OAuth que gere este projecto não está disponível. Volta a ligar a conta Supabase.');
-    if (managedProject.status !== 'active' ||
-        managedProject.health?.schema_status !== 'installed' ||
-        managedProject.health?.functions_status !== 'installed') {
+    if (!isSgeInstallationComplete(managedProject)) {
       throw new Error('Antes de alternar, instala o esquema SGE e as Edge Functions manage-users/reset-system neste projecto.');
     }
 
