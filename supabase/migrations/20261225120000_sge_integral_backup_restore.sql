@@ -39,7 +39,7 @@ as $$
     'msgs_conversas','notas','operational_academic_years','operational_year_import_batches',
     'operational_year_import_pending_reviews','operational_year_roster_reconcile_batches',
     'operational_year_roster_reconcile_items','operational_year_roster_reconcile_pending_reviews',
-    'profiles','school_settings','teacher_permissions','teachers','typing_indicators','users'
+    'profiles','school_settings','sge_log_automation_control','sge_log_control_audit','sge_log_control_rules','teacher_permissions','teachers','typing_indicators','users'
   ]::text[];
 $$;
 
