@@ -280,6 +280,7 @@ declare
   v_source jsonb; v_target jsonb; v_src_table jsonb; v_dst_table jsonb;
   v_src_col jsonb; v_dst_col jsonb; v_issue jsonb:='[]'::jsonb;
   v_name text; v_count bigint; v_expected bigint; v_missing bigint:=0;
+  v_fk record; v_fk_sql text;
 begin
   if auth.uid() is null or not private.is_admin_vip() then raise exception 'Apenas o Administrador VIP pode diagnosticar o restauro.'; end if;
   select * into v_job from public.sge_backup_restore_jobs
@@ -355,15 +356,26 @@ begin
   if to_regprocedure('public.sge_sync_note_fields(jsonb)') is null then
     v_issue:=v_issue||jsonb_build_array(jsonb_build_object('code','note_sync_rpc_missing'));
   end if;
-  -- Perfis só podem ser repostos para identidades Auth que já existem. Nunca cria nem altera auth.users.
-  select count(*) into v_missing
-  from public.sge_backup_restore_chunks c
-  cross join lateral jsonb_array_elements(c.rows_data) as items(row_value)
-  left join auth.users au on au.id=(items.row_value->>'id')::uuid
-  left join public.profiles existing_profile on existing_profile.id=(items.row_value->>'id')::uuid
-  where c.restore_id=p_restore_id and c.table_name='profiles'
-    and nullif(items.row_value->>'id','') is not null and au.id is null;
-  if v_missing>0 then v_issue:=v_issue||jsonb_build_array(jsonb_build_object('code','missing_auth_users','count',v_missing)); end if;
+  -- Nenhuma referência a auth.users pode ser criada ou alterada. Validar todas
+  -- as FKs Auth existentes nas tabelas incluídas, não apenas profiles.
+  for v_fk in
+    select src.relname as table_name,att.attname::text as column_name
+    from pg_constraint con
+    join pg_class src on src.oid=con.conrelid
+    join pg_namespace sn on sn.oid=src.relnamespace
+    cross join lateral unnest(con.conkey) keycols(attnum)
+    join pg_attribute att on att.attrelid=con.conrelid and att.attnum=keycols.attnum
+    where con.contype='f' and con.confrelid='auth.users'::regclass
+      and sn.nspname='public' and src.relname=any(private.sge_backup_restore_tables())
+  loop
+    v_fk_sql:=format(
+      'select count(*) from public.sge_backup_restore_chunks c cross join lateral jsonb_array_elements(c.rows_data) as items(row_value) left join auth.users au on au.id=nullif(items.row_value->>%L,'''')::uuid where c.restore_id=$1 and c.table_name=$2 and nullif(items.row_value->>%L,'''') is not null and au.id is null',
+      v_fk.column_name,v_fk.column_name);
+    execute v_fk_sql into v_missing using p_restore_id,v_fk.table_name;
+    if v_missing>0 then
+      v_issue:=v_issue||jsonb_build_array(jsonb_build_object('code','missing_auth_users','table',v_fk.table_name,'column',v_fk.column_name,'count',v_missing));
+    end if;
+  end loop;
   select count(*) into v_missing
   from public.sge_backup_restore_chunks c
   cross join lateral jsonb_array_elements(c.rows_data) as items(row_value)
@@ -408,7 +420,8 @@ declare
   v_diag jsonb; v_pending text[]; v_done text[]:=array[]::text[];
   v_table text; v_candidate text; v_cols text; v_select text; v_pk text; v_updates text;
   v_sql text; v_rows jsonb; v_count bigint; v_total bigint:=0;
-  v_note_batch jsonb; v_note_result jsonb;
+  v_note_batch jsonb; v_note_result jsonb; v_identity_clause text;
+  v_sequence text; v_sequence_last bigint; v_sequence_called boolean; v_max_audit_id bigint;
   v_pkcols text[]; v_insertcols text[]; v_updatecols text[];
 begin
   if auth.uid() is null or not private.is_admin_vip() then raise exception 'Apenas o Administrador VIP pode confirmar o restauro integral.'; end if;
@@ -516,18 +529,22 @@ begin
       v_pending:=array_remove(v_pending,v_table);
       continue;
     end if;
-    if v_table in ('historico','academic_history_audit_log','academic_year_audit_log','academic_history_import_row_archive','academic_year_transitions') then
+    if v_table in ('historico','academic_history_audit_log','academic_year_audit_log','academic_history_import_row_archive','academic_year_transitions','sge_log_control_audit') then
       v_updatecols:='{}'::text[];
     end if;
     if cardinality(v_updatecols)>0 then
       v_updates:=array_to_string(array(select format('%1$I=excluded.%1$I',x) from unnest(v_updatecols) x),',');
     else v_updates:='';
     end if;
-    v_sql:=format('insert into public.%1$I (%2$s) select %3$s from jsonb_populate_recordset(null::public.%1$I,$1) r left join public.%1$I existing on %4$s %7$s on conflict (%5$s) %6$s',
+    select case when exists(select 1 from information_schema.columns
+      where table_schema='public' and table_name=v_table and is_identity='YES')
+      then ' overriding system value' else '' end into v_identity_clause;
+    v_sql:=format('insert into public.%1$I (%2$s)%7$s select %3$s from jsonb_populate_recordset(null::public.%1$I,$1) r left join public.%1$I existing on %4$s %8$s on conflict (%5$s) %6$s',
       v_table,v_cols,v_select,
       (select string_agg(format('existing.%1$I=r.%1$I',x),' and ') from unnest(v_pkcols) x),
       v_pk,
       case when v_updates<>'' then 'do update set '||v_updates else 'do nothing' end,
+      v_identity_clause,
       case when v_table='profiles' then 'left join auth.users au on au.id=r.id::uuid' else '' end);
     execute v_sql using v_rows;
     get diagnostics v_count=row_count;
@@ -535,6 +552,16 @@ begin
     v_done:=array_append(v_done,v_table);
     v_pending:=array_remove(v_pending,v_table);
   end loop;
+  -- A tabela de auditoria usa identity ALWAYS: alinhar a sequência sem
+  -- a fazer recuar relativamente ao valor já consumido no destino.
+  v_sequence:=pg_get_serial_sequence('public.sge_log_control_audit','id');
+  if v_sequence is not null then
+    execute format('select last_value,is_called from %s',v_sequence) into v_sequence_last,v_sequence_called;
+    select coalesce(max(id),0) into v_max_audit_id from public.sge_log_control_audit;
+    perform setval(v_sequence::regclass,
+      greatest(coalesce(v_sequence_last,1),coalesce(v_max_audit_id,0)),
+      coalesce(v_sequence_called,false) or coalesce(v_max_audit_id,0)>coalesce(v_sequence_last,0));
+  end if;
   -- Os blocos só são mantidos enquanto o processo está em staging; após
   -- confirmação, libertar a cópia temporária na mesma transacção.
   delete from public.sge_backup_restore_chunks where restore_id=p_restore_id;
