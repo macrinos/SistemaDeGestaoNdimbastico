@@ -655,6 +655,13 @@
           const remote = await restoreRemote(manifest,parsed);
           report.remoteRestore = remote.status;
           report.remoteRestoreDetails = remote;
+          report.remoteRestoreReason = remote.status==='committed'||remote.status==='committed_with_asset_errors'
+            ? 'A transacção de dados foi confirmada; os recursos Storage foram processados após o commit.'
+            : remote.status==='blocked'
+              ? 'O diagnóstico bloqueou o restauro antes de qualquer alteração de dados.'
+              : remote.status==='cancelled'||remote.status==='cancelled_after_diagnosis'
+                ? 'O restauro foi cancelado e os blocos temporários foram descartados.'
+                : 'Consulte os detalhes do processo de restauro.';
           await recoveryPut(recovery,'imports',{id:archiveId,...report});
           if (remote.status === 'committed') toast('Restauro remoto concluído: dados confirmados transaccionalmente e recursos escolares repostos.'+(remote.pendingLocalCount?' '+remote.pendingLocalCount+' alteração(ões) local(is) continuam na fila para sincronização manual.':''),'success');
           else if (remote.status === 'committed_with_asset_errors') toast('Os dados foram restaurados, mas alguns ficheiros do Storage falharam. Consulte o relatório de recursos.'+(remote.pendingLocalCount?' As alterações locais pendentes continuam na fila de sincronização.':''),'warning');
