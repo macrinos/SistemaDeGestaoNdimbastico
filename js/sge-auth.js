@@ -558,6 +558,10 @@
       client.auth.onAuthStateChange((event) => {
         if (event === 'SIGNED_OUT') {
           if (typeof finishInitialAuth === 'function') finishInitialAuth(true);
+          // Fechar explicitamente os listeners e retries do módulo de sync no logout.
+          if (window.SGESync && typeof window.SGESync.parar === 'function') {
+            window.SGESync.parar();
+          }
           window.__SGE_OFFLINE_MODE = false;
           window.currentUser = null;
           const status = document.getElementById('sge-connection-status');
