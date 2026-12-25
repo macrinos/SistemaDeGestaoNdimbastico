@@ -2367,6 +2367,9 @@
   }
 
   async function sincronizarNotasImportadas(options = {}) {
+    if (!_automaticLogsEnabled()) {
+      return { enviados: 0, falhas: [], pendentes: 0, skipped: true, reason: 'automatic-logs-disabled' };
+    }
     if (_notesWriteFlush) await _notesWriteFlush.catch(() => {});
     if (_miniPautaFlush) {
       _agendarNovaTentativaNotasImportadas(1500);
