@@ -116,7 +116,7 @@ begin
       if private.sge_backup_contains_secret_keys(v_item) then return true; end if;
     end loop;
   elsif jsonb_typeof(p_value)='array' then
-    for v_item in select value from jsonb_array_elements(p_value) loop
+    for v_item in select item from jsonb_array_elements(p_value) as items(item) loop
       if private.sge_backup_contains_secret_keys(v_item) then return true; end if;
     end loop;
   end if;
@@ -145,7 +145,7 @@ begin
   elsif jsonb_typeof(p_existing)='array' then
     if jsonb_typeof(p_incoming)<>'array' then return p_existing; end if;
     v_result:=p_incoming;
-    for v_pair in select value,ordinality from jsonb_array_elements(p_existing) with ordinality loop
+    for v_pair in select item,ord from jsonb_array_elements(p_existing) with ordinality as items(item,ord) loop
       if v_pair.ordinality<=jsonb_array_length(v_result) then
         v_result:=jsonb_set(v_result,array[(v_pair.ordinality-1)::text],
           private.sge_backup_preserve_secrets(v_pair.value,v_result->(v_pair.ordinality-1)),true);
@@ -183,9 +183,9 @@ begin
   if jsonb_array_length(p_manifest->'remote_tables')<>cardinality(private.sge_backup_restore_tables())
      or jsonb_array_length(p_manifest->'schema_snapshot'->'tables')<>cardinality(private.sge_backup_restore_tables())
      or exists(select 1 from unnest(private.sge_backup_restore_tables()) allowed(name)
-       where not exists(select 1 from jsonb_array_elements(p_manifest->'remote_tables') item where item->>'name'=allowed.name)
-          or not exists(select 1 from jsonb_array_elements(p_manifest->'schema_snapshot'->'tables') item where item->>'name'=allowed.name))
-     or exists(select 1 from jsonb_array_elements(p_manifest->'remote_tables') item
+       where not exists(select 1 from jsonb_array_elements(p_manifest->'remote_tables') as items(item) where item->>'name'=allowed.name)
+          or not exists(select 1 from jsonb_array_elements(p_manifest->'schema_snapshot'->'tables') as items(item) where item->>'name'=allowed.name))
+     or exists(select 1 from jsonb_array_elements(p_manifest->'remote_tables') as items(item)
        where not ((item->>'name')=any(private.sge_backup_restore_tables()))
           or coalesce((item->>'records')::bigint,-1)<0) then
     raise exception 'O manifesto não contém exactamente todas as tabelas autorizadas ou tem contagens inválidas.';
@@ -217,8 +217,8 @@ begin
   end if;
   select * into v_job from public.sge_backup_restore_jobs
   where id=p_restore_id and requested_by=auth.uid() and status='staging' for update;
-  if not found or not exists(select 1 from jsonb_array_elements(v_job.manifest->'remote_tables') t
-    where t->>'name'=p_table) then raise exception 'Processo ou tabela não autorizados neste restauro.'; end if;
+  if not found or not exists(select 1 from jsonb_array_elements(v_job.manifest->'remote_tables') as items(item)
+    where item->>'name'=p_table) then raise exception 'Processo ou tabela não autorizados neste restauro.'; end if;
   v_count:=jsonb_array_length(p_rows);
   insert into public.sge_backup_restore_chunks(restore_id,table_name,chunk_index,rows_data,row_count)
   values(p_restore_id,p_table,p_chunk_index,p_rows,v_count)
@@ -245,15 +245,15 @@ begin
   if not found then raise exception 'Processo de restauro inexistente ou encerrado.'; end if;
   v_source:=v_job.manifest->'schema_snapshot';
   v_target:=private.sge_backup_schema_snapshot();
-  for v_src_table in select value from jsonb_array_elements(v_source->'tables') loop
+  for v_src_table in select item from jsonb_array_elements(v_source->'tables') as items(item) loop
     v_name:=v_src_table->>'name';
-    select value into v_dst_table from jsonb_array_elements(v_target->'tables') where value->>'name'=v_name;
+    select item into v_dst_table from jsonb_array_elements(v_target->'tables') as items(item) where item->>'name'=v_name;
     if v_dst_table is null then
       v_issue:=v_issue||jsonb_build_array(jsonb_build_object('code','missing_table','table',v_name));
       continue;
     end if;
-    for v_src_col in select value from jsonb_array_elements(v_src_table->'columns') loop
-      select value into v_dst_col from jsonb_array_elements(v_dst_table->'columns') where value->>'name'=v_src_col->>'name';
+    for v_src_col in select item from jsonb_array_elements(v_src_table->'columns') as items(item) loop
+      select item into v_dst_col from jsonb_array_elements(v_dst_table->'columns') as items(item) where item->>'name'=v_src_col->>'name';
       if v_dst_col is null then
         v_issue:=v_issue||jsonb_build_array(jsonb_build_object('code','missing_column','table',v_name,'column',v_src_col->>'name'));
       elsif v_dst_col->>'udt_name' is distinct from v_src_col->>'udt_name'
@@ -274,15 +274,15 @@ begin
        or v_dst_table->'policies' is distinct from v_src_table->'policies' then
       v_issue:=v_issue||jsonb_build_array(jsonb_build_object('code','rls_policy_mismatch','table',v_name));
     end if;
-    for v_dst_col in select value from jsonb_array_elements(v_dst_table->'columns') loop
-      if not exists(select 1 from jsonb_array_elements(v_src_table->'columns') sc where sc->>'name'=v_dst_col->>'name')
+    for v_dst_col in select item from jsonb_array_elements(v_dst_table->'columns') as items(item) loop
+      if not exists(select 1 from jsonb_array_elements(v_src_table->'columns') as source_columns(column_data) where column_data->>'name'=v_dst_col->>'name')
         and v_dst_col->>'is_nullable'='NO' and v_dst_col->>'column_default' is null
         and coalesce(v_dst_col->>'is_generated','NEVER')='NEVER' then
         v_issue:=v_issue||jsonb_build_array(jsonb_build_object('code','required_target_column_missing_in_source','table',v_name,'column',v_dst_col->>'name'));
       end if;
     end loop;
     select coalesce((t->>'records')::bigint,0) into v_expected
-      from jsonb_array_elements(v_job.manifest->'remote_tables') t where t->>'name'=v_name;
+      from jsonb_array_elements(v_job.manifest->'remote_tables') as items(item) where item->>'name'=v_name;
     select coalesce(sum(row_count),0) into v_count from public.sge_backup_restore_chunks
       where restore_id=p_restore_id and table_name=v_name;
     if v_count<>v_expected then
@@ -341,8 +341,8 @@ begin
   if coalesce((v_diag->>'compatible')::boolean,false) is not true then
     raise exception 'Restauro bloqueado pelo diagnóstico: %',v_diag->'issues';
   end if;
-  v_pending:=array(select t->>'name' from jsonb_array_elements(v_job.manifest->'remote_tables') t
-    where t->>'name'=any(private.sge_backup_restore_tables()));
+  v_pending:=array(select item->>'name' from jsonb_array_elements(v_job.manifest->'remote_tables') as items(item)
+    where item->>'name'=any(private.sge_backup_restore_tables()));
   -- Ordenação topológica: pais antes dos filhos; ciclos FK bloqueiam antes de qualquer escrita.
   while cardinality(v_pending)>0 loop
     v_candidate:=null;
