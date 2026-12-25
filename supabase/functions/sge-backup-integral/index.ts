@@ -51,18 +51,24 @@ Deno.serve(async(req:Request)=>{
   if(body.action==="export_storage_assets"){
    const bucket="school-assets",assets:Array<Record<string,unknown>>=[];
    const walk=async(prefix:string):Promise<void>=>{
-    const {data,error}=await admin.storage.from(bucket).list(prefix,{limit:1000,offset:0});
-    if(error)throw new Error("Falha ao listar recursos escolares: "+error.message);
-    for(const item of data||[]){
-     const path=prefix?prefix+"/"+item.name:item.name;
-     if(!item.id){await walk(path);continue;}
-     const size=Number(item.metadata?.size||0);
-     if(!Number.isSafeInteger(size)||size<0||size>10*1024*1024)throw new Error("Recurso escolar excede o limite de 10 MB: "+path);
-     const {data:file,error:downloadError}=await admin.storage.from(bucket).download(path);
-     if(downloadError||!file)throw new Error("Falha ao descarregar recurso escolar "+path+": "+(downloadError?.message||"ficheiro vazio"));
-     const bytes=new Uint8Array(await file.arrayBuffer());
-     assets.push({bucket,path,content_type:String(item.metadata?.mimetype||"application/octet-stream"),size:bytes.length,base64:bytesToBase64(bytes)});
-     if(assets.reduce((n,x)=>n+Number(x.size||0),0)>50*1024*1024)throw new Error("Os recursos escolares excedem o limite total de 50 MB.");
+    let offset=0;
+    while(true){
+     const {data,error}=await admin.storage.from(bucket).list(prefix,{limit:1000,offset});
+     if(error)throw new Error("Falha ao listar recursos escolares: "+error.message);
+     const entries=data||[];
+     for(const item of entries){
+      const path=prefix?prefix+"/"+item.name:item.name;
+      if(!item.id){await walk(path);continue;}
+      const size=Number(item.metadata?.size||0);
+      if(!Number.isSafeInteger(size)||size<0||size>10*1024*1024)throw new Error("Recurso escolar excede o limite de 10 MB: "+path);
+      const {data:file,error:downloadError}=await admin.storage.from(bucket).download(path);
+      if(downloadError||!file)throw new Error("Falha ao descarregar recurso escolar "+path+": "+(downloadError?.message||"ficheiro vazio"));
+      const bytes=new Uint8Array(await file.arrayBuffer());
+      assets.push({bucket,path,content_type:String(item.metadata?.mimetype||"application/octet-stream"),size:bytes.length,base64:bytesToBase64(bytes)});
+      if(assets.reduce((n,x)=>n+Number(x.size||0),0)>50*1024*1024)throw new Error("Os recursos escolares excedem o limite total de 50 MB.");
+     }
+     if(entries.length<1000)break;
+     offset+=entries.length;
     }
    };
    await walk("");
