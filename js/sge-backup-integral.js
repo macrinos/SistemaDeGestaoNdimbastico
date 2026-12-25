@@ -444,6 +444,10 @@
     const sb = await client();
     const pendingConflicts = Array.isArray(manifest.local_pending_conflicts) ? manifest.local_pending_conflicts : [];
     const pendingLocalCount = Object.values(manifest.local_pending_counts||{}).reduce((total,value)=>total+(Number(value)||0),0)+(Number(manifest.local_pending_deletions)||0);
+    if (pendingConflicts.length) {
+      return {status:'blocked_local_conflicts',pendingConflicts,pendingLocalCount,
+        reason:'Existem alterações locais pendentes com conflitos de identidade ou de conteúdo. O restauro remoto foi bloqueado para evitar perda de dados.'};
+    }
     const pendingNotice = pendingLocalCount
       ? ' Existem ' + pendingLocalCount + ' alterações locais pendentes e eliminações registadas que serão preservadas na fila local e NÃO serão aplicadas nesta transacção remota; poderão ser sincronizadas manualmente depois.'
       : '';
@@ -679,13 +683,16 @@
             ? 'A transacção de dados foi confirmada; os recursos Storage foram processados após o commit.'
             : remote.status==='blocked'
               ? 'O diagnóstico bloqueou o restauro antes de qualquer alteração de dados.'
-              : remote.status==='cancelled'||remote.status==='cancelled_after_diagnosis'
+              : remote.status==='blocked_local_conflicts'
+                ? 'Existem conflitos locais pendentes; nenhum dado remoto foi aplicado até à sua resolução.'
+                : remote.status==='cancelled'||remote.status==='cancelled_after_diagnosis'
                 ? 'O restauro foi cancelado e os blocos temporários foram descartados.'
                 : 'Consulte os detalhes do processo de restauro.';
           await recoveryPut(recovery,'imports',{id:archiveId,...report});
           if (remote.status === 'committed') toast('Restauro remoto concluído: dados confirmados transaccionalmente e recursos escolares repostos.'+(remote.pendingLocalCount?' '+remote.pendingLocalCount+' alteração(ões) local(is) continuam na fila para sincronização manual.':''),'success');
           else if (remote.status === 'committed_with_asset_errors') toast('Os dados foram restaurados, mas alguns ficheiros do Storage falharam. Consulte o relatório de recursos.'+(remote.pendingLocalCount?' As alterações locais pendentes continuam na fila de sincronização.':''),'warning');
           else if (remote.status === 'blocked') toast('Restauro remoto bloqueado pelo diagnóstico. Nenhum dado remoto foi aplicado. Consulte o relatório.','warning');
+          else if (remote.status === 'blocked_local_conflicts') toast('Restauro remoto bloqueado: existem conflitos locais pendentes que precisam de resolução. Os dados permanecem preservados na recuperação local e na fila de sincronização.','warning');
           else if (remote.status === 'cancelled' || remote.status === 'cancelled_after_diagnosis') toast('Restauro remoto cancelado. Nenhum dado de negócio foi aplicado e os blocos temporários foram descartados.','warning');
         } catch (remoteError) {
           report.remoteRestore = 'failed_or_unavailable';
