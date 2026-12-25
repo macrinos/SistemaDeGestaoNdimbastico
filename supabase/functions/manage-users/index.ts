@@ -22,7 +22,7 @@ function isActiveVipProfile(profile:any, callerId:string, callerEmail:unknown){
 }
 function assertAdminActionAccess(profile:any,isVip:boolean,action:string){
  if(!profile||profile.role!=="admin"||profile.status!=="active")throw new Error("Apenas um Administrador activo pode executar esta operação.");
- const vipOnlyActions=new Set(["list","invite","create_user","reconcile_generated_accounts","update","delete","delete_teacher","clear_teacher_schedules","reconcile_deleted_teacher","restore_first_access","generate_teacher_accounts","sync_teachers"]);
+ const vipOnlyActions=new Set(["list","invite","create_user","reconcile_generated_accounts","update","delete","delete_teacher","clear_teacher_schedules","reconcile_deleted_teacher","restore_first_access","generate_teacher_accounts"]);
  if(vipOnlyActions.has(action)&&!isVip)throw new Error("Apenas o Administrador VIP pode aceder à Gestão de Utilizadores e às operações administrativas.");
  return true;
 }
@@ -31,19 +31,8 @@ function assertNonVipRosterIntegrity(previousRows:any[],incomingRows:any[]){
  const incoming=new Set(incomingRows.map((t:any)=>String(t.id)));
  const removed=[...previous].filter(id=>!incoming.has(id));
  if(removed.length)throw new Error("Apenas o Administrador VIP pode remover professores ou contas da lista operacional.");
- const added=[...incoming].filter(id=>!previous.has(id));
- if(added.length)throw new Error("Apenas o Administrador VIP pode adicionar professores à lista operacional.");
  const incomingById=new Map<string,any>(incomingRows.map((t:any):[string,any]=>[String(t.id),t]));
  const previousById=new Map<string,any>(previousRows.map((t:any):[string,any]=>[String(t.id),t]));
- for(const previousRow of previousRows){
-  const next=incomingById.get(String(previousRow.id));
-  if(!next)continue;
-  if(String(next.func||"")!==String(previousRow.func||"")||
-     String(next.nome||"")!==String(previousRow.nome||"")||
-     String(next.ag||"")!==String(previousRow.ag||"")||
-     String(next.email||"")!==String(previousRow.email||""))
-   throw new Error("Apenas o Administrador VIP pode alterar a identidade, a categoria ou o e-mail operacional de um professor.");
- }
  for(const previousRow of previousRows){
   if(!previousRow.authUserId)continue;
   const next=incomingById.get(String(previousRow.id));
@@ -54,73 +43,6 @@ function assertNonVipRosterIntegrity(previousRows:any[],incomingRows:any[]){
   const previousRow=previousById.get(String(next.id));
   if(!previousRow||String(previousRow.authUserId||"")!==String(next.authUserId))throw new Error("Apenas o Administrador VIP pode associar contas existentes a professores.");
  }
-}
-function assertNonVipTeacherAssignmentsStable(previousRows:any[],incomingRows:any[]){
- const incomingById=new Map<string,any>(incomingRows.map((t:any):[string,any]=>[String(t.id),t]));
- for(const previousRow of previousRows){
-  const next=incomingById.get(String(previousRow.id));
-  if(!next)continue;
-  const beforeAssignments=teacherAssignments(previousRow).assignments.map((x:any)=>JSON.stringify(x)).sort();
-  const afterAssignments=teacherAssignments(next).assignments.map((x:any)=>JSON.stringify(x)).sort();
-  const beforeDisciplines=arr(previousRow.ds).map(canonicalTeacherDisc).sort();
-  const afterDisciplines=arr(next.ds).map(canonicalTeacherDisc).sort();
-  // Comparar também os dados originais: células fora do formato reconhecido
-  // por teacherAssignments() não podem servir para contornar a protecção.
-  const beforeSchedule=JSON.stringify(previousRow.hor??null);
-  const afterSchedule=JSON.stringify(next.hor??null);
-  const beforeHours=JSON.stringify(previousRow.hrs??null);
-  const afterHours=JSON.stringify(next.hrs??null);
-  const beforeMeta={turno:String(previousRow.turno||""),classe:String(previousRow.man?.classe||""),turma:String(previousRow.man?.turma||"")};
-  const afterMeta={turno:String(next.turno||""),classe:String(next.man?.classe||""),turma:String(next.man?.turma||"")};
-  if(JSON.stringify(beforeAssignments)!==JSON.stringify(afterAssignments)||
-     JSON.stringify(beforeDisciplines)!==JSON.stringify(afterDisciplines)||
-     beforeSchedule!==afterSchedule||
-     beforeHours!==afterHours||
-     JSON.stringify(beforeMeta)!==JSON.stringify(afterMeta))
-   throw new Error("Apenas o Administrador VIP pode alterar as atribuições de turma, disciplina ou turno dos professores.");
- }
-}
-function assertNonVipTeacherRosterLinksStable(previousRoster:any,incomingRoster:any){
- const groups=new Set(["Professores frente ao aluno","Professores sem horários"]);
- const rows=(roster:any)=>Array.isArray(roster?.forcaTrabalho)?roster.forcaTrabalho.filter((r:any)=>r&&groups.has(String(r.grupo||""))):[];
- const key=(r:any)=>{
-  const ftId=str(r.ftId,120),agent=str(r.agente,120),name=normalizedPersonName(str(r.nome,160));
-  return ftId?"ft:"+ftId:agent?"agent:"+agent:name?"name:"+name:"";
- };
- const makeMap=(items:any[])=>{
-  const map=new Map<string,any>();
-  for(const row of items){
-   const id=key(row);
-   if(!id||map.has(id))throw new Error("Não é possível validar a identidade única dos registos de professores da Força de Trabalho.");
-   map.set(id,row);
-  }
-  return map;
- };
- const before=makeMap(rows(previousRoster)),after=makeMap(rows(incomingRoster));
- const beforeKeys=[...before.keys()].sort(),afterKeys=[...after.keys()].sort();
- if(JSON.stringify(beforeKeys)!==JSON.stringify(afterKeys))
-  throw new Error("Apenas o Administrador VIP pode adicionar, arquivar, remover ou reclassificar professores na Força de Trabalho.");
- for(const id of beforeKeys){
-  const a=before.get(id),b=after.get(id);
-  if(String(a.operacionalProfessorId||"")!==String(b.operacionalProfessorId||"")||
-     String(a.nome||"")!==String(b.nome||"")||
-     String(a.agente||"")!==String(b.agente||"")||
-     String(a.email||"")!==String(b.email||"")||
-     String(a.grupo||"")!==String(b.grupo||"")||
-     (a.ativo!==false)!==(b.ativo!==false))
-   throw new Error("Apenas o Administrador VIP pode alterar a identidade, o estado ou o vínculo operacional de um professor da Força de Trabalho.");
- }
- const mapEntries=(value:any)=>Object.entries(value&&typeof value==="object"&&!Array.isArray(value)?value:{}).map(([k,v])=>[String(k),String(v??"")]).sort((a,b)=>a[0].localeCompare(b[0]));
- if(JSON.stringify(mapEntries(previousRoster?.dtm))!==JSON.stringify(mapEntries(incomingRoster?.dtm)))
-  throw new Error("Apenas o Administrador VIP pode alterar a atribuição de Directores de Turma.");
- const planProjection=(roster:any)=>(Array.isArray(roster?.planificacaoDocente)?roster.planificacaoDocente:[]).map((r:any)=>({
-  professorId:String(r?.professorId||""),disciplina:String(r?.disciplina||""),classe:String(r?.classe||""),
-  turma:String(r?.turma||""),turno:String(r?.turno||""),disciplinaAdicional:String(r?.disciplinaAdicional||""),
-  lectiva:String(r?.lectiva??""),cargo:String(r?.cargo||"")
- })).map((r:any)=>JSON.stringify(r)).sort();
- if(String(previousRoster?.planificacaoDocenteAno||"")!==String(incomingRoster?.planificacaoDocenteAno||"")||
-    JSON.stringify(planProjection(previousRoster))!==JSON.stringify(planProjection(incomingRoster)))
-  throw new Error("Apenas o Administrador VIP pode alterar as atribuições da Planificação Docente.");
 }
 function assertRosterAccountEmailsStable(previousRows:any[],incomingRows:any[]){
  const previousById=new Map<string,any>(previousRows.map((t:any):[string,any]=>[String(t.id),t]));
@@ -369,7 +291,7 @@ function validatedTeacherEmail(profileEmailValue:any,authEmailValue:any,rosterEm
  return profileEmail;
 }
 async function syncTeacherRoster(db:any,roster:any,allowRemovals=true){
- const liveTeachers=(Array.isArray(roster?.profs)?roster.profs:[]).filter((t:any)=>t&&(!t.func||String(t.func).trim().toLowerCase()==="professor"));
+ const liveTeachers=(Array.isArray(roster?.profs)?roster.profs:[]).filter((t:any)=>t&&(!t.func||t.func==="Professor"));
  const liveIds=new Set(liveTeachers.map((t:any)=>String(t.id)));
  // Registos arquivados deixam de ser operacionais, mas não autorizam apagar contas antigas.
  const preservedIds=new Set<string>((Array.isArray(roster?.profs)?roster.profs:[])
@@ -411,6 +333,22 @@ Deno.serve(async(req:Request)=>{
  try{
   const b=await req.json().catch(()=>({})), action=str(b.action,30);
   const {actor,db,isVip}=await requireAdmin(req,action);
+
+  // Enforcement central: não confiar apenas nos botões da interface.
+  const controlledOperation = action==="get_teacher_roster" ? "teacher_roster_read"
+    : action==="save_teacher_roster" ? "teacher_roster_write"
+    : action==="sync_teachers" ? "teacher_sync" : null;
+  if(controlledOperation && !isVip){
+   const {data:rules,error:rulesError}=await db.from("sge_log_control_rules")
+    .select("operation_key,enabled,blocked_until")
+    .eq("profile_key","admin_non_vip")
+    .in("operation_key",["*",controlledOperation]);
+   if(rulesError)throw rulesError;
+   const selected=(Array.isArray(rules)?rules:[]).find((r:any)=>r.operation_key===controlledOperation)
+    ||(Array.isArray(rules)?rules:[]).find((r:any)=>r.operation_key==="*");
+   if(selected&&selected.enabled===false&&(!selected.blocked_until||Date.parse(selected.blocked_until)>Date.now()))
+    return response(403,{error:"Esta operação foi temporariamente bloqueada pelo Administrador VIP."});
+  }
 
   if(action==="check_admin_vip")return response(200,{isVip});
   if(action==="get_teacher_roster"){
@@ -455,7 +393,7 @@ Deno.serve(async(req:Request)=>{
    const {data:old,error:oldError}=await db.from("teachers").select("data,updated_at").eq("id","main").maybeSingle();if(oldError)throw oldError;
    if(!old?.data||!Array.isArray(old.data.profs))throw new Error("A lista central de professores não está disponível.");
    if(!sameTimestamp(old.updated_at,expectedUpdatedAt))return response(409,{error:"A lista central foi alterada noutro dispositivo. Actualize a lista antes de eliminar o professor."});
-   const matches=old.data.profs.filter((t:any)=>t&&String(t.id)===teacherId&&(!t.func||String(t.func).trim().toLowerCase()==="professor"));
+   const matches=old.data.profs.filter((t:any)=>t&&String(t.id)===teacherId&&(!t.func||t.func==="Professor"));
    if(matches.length!==1)return response(404,{error:matches.length?"O identificador do professor não é único.":"Professor não encontrado na lista central."});
    const teacher=matches[0];
    let authUserId=str(teacher.authUserId,80);
@@ -582,20 +520,14 @@ Deno.serve(async(req:Request)=>{
      roster.hs=incoming;
     }
    }
-   const previousRows=Array.isArray(old?.data?.profs)?old.data.profs.filter((t:any)=>t&&(!t.func||String(t.func).trim().toLowerCase()==="professor")):[];
-   const incomingRows=roster.profs.filter((t:any)=>t&&(!t.func||String(t.func).trim().toLowerCase()==="professor"));
+   const previousRows=Array.isArray(old?.data?.profs)?old.data.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor")):[];
+   const incomingRows=roster.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor"));
    assertRosterAccountEmailsStable(previousRows,incomingRows);
-   if(!isVip){
-    assertNonVipRosterIntegrity(previousRows,incomingRows);
-    assertNonVipTeacherAssignmentsStable(previousRows,incomingRows);
-    assertNonVipTeacherRosterLinksStable(old?.data||{},roster);
-   }
+   if(!isVip)assertNonVipRosterIntegrity(previousRows,incomingRows);
    const updatedAt=new Date().toISOString();
    const {error:saveError}=await db.from("teachers").upsert({id:"main",data:roster,updated_at:updatedAt},{onConflict:"id"});if(saveError)throw saveError;
    try{
-    const result=isVip
-     ?await syncTeacherRoster(db,roster,false)
-     :{synced:0,removed:0,preservedUnmatched:0,failed:[],profileSyncSkipped:true};
+    const result=await syncTeacherRoster(db,roster,false);
     return response(result.failed.length?207:200,{saved:true,updated_at:updatedAt,teachers:roster.profs.length,...result});
    }catch(syncError){
     const rollback=old
@@ -614,7 +546,7 @@ Deno.serve(async(req:Request)=>{
   if(action==="reconcile_generated_accounts"){
    const {data:rosterRow,error:rosterError}=await db.from("teachers").select("data").eq("id","main").maybeSingle();if(rosterError)throw rosterError;
    const roster=rosterRow?.data;if(!roster||!Array.isArray(roster.profs))throw new Error("A lista da Força de Trabalho não está disponível.");
-   const teacherRows=roster.profs.filter((t:any)=>t&&(!t.func||String(t.func).trim().toLowerCase()==="professor"));
+   const teacherRows=roster.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor"));
    const staffRows=Array.isArray(roster.forcaTrabalho)?roster.forcaTrabalho:[];
    const profiles=await listAllRows(db,"profiles","id,role,status","created_at",500);
    const profileById=new Map<string,any>(profiles.map((p:any):[string,any]=>[String(p.id),p]));
@@ -668,7 +600,7 @@ Deno.serve(async(req:Request)=>{
   if(action==="generate_teacher_accounts"){
    const {data:row,error:re}=await db.from("teachers").select("data").eq("id","main").maybeSingle();if(re)throw re;
    if(!row?.data||!Array.isArray(row.data.profs))return response(400,{error:"A lista da Força de Trabalho ainda não foi sincronizada. Abra primeiro «Gerir Professores»."});
-   const roster=row.data,teachers=roster.profs.filter((t:any)=>t&&(!t.func||String(t.func).trim().toLowerCase()==="professor"));
+   const roster=row.data,teachers=roster.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor"));
    const force=Array.isArray(roster.forcaTrabalho)?roster.forcaTrabalho:[],direction=force.filter((t:any)=>t&&t.grupo==="Direcção do Colégio"),administrative=force.filter((t:any)=>t&&t.grupo==="Pessoal administrativo"),staff=[...direction,...administrative];
    if(teachers.length!==72||direction.length!==3||administrative.length!==9)return response(400,{error:"Mapa incompleto ou inconsistente. Esperados: 72 professores frente ao aluno, 3 membros da Direcção e 9 funcionários administrativos. Não foram criadas contas."});
    const allAuthUsers=await listAllAuthUsers(db.auth.admin,1000);
