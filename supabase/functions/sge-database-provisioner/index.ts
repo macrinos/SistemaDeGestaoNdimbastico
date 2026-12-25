@@ -921,6 +921,8 @@ async function buildManualSqlExport() {
 -- Não executar na MCN, na base activa, nem numa base com dados.
 -- As migrações também criam/configuram os buckets Storage e as respectivas políticas.
 -- As Edge Functions e a conta VIP são instaladas/validadas separadamente pelo gestor SGE.
+-- Esta via usa um marcador SGE próprio; não escreve no histórico interno de migrações Supabase.
+-- Não executar "supabase db push" nesta base sem reconciliar primeiro esse histórico.
 
 DO $sge_manual_preflight$
 BEGIN
