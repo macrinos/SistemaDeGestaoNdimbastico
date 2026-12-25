@@ -176,3 +176,27 @@ test('automação suspensa preserva Sync manual e pára Realtime, retries e veri
   assert.match(app, /const envio = await service\.sincronizarTudo[\s\S]*?if \(window\.__SGE_AUTO_LOGS_ENABLED === false\) return/,
     'a auto-sync não inicia a fase seguinte depois da suspensão');
 });
+
+
+test('logout fecha o estado local da automação e cancela os retries automáticos', () => {
+  const source = read('js/sge-sync.js');
+  const start = source.indexOf('parar: function ()');
+  const end = source.indexOf('sincronizarAgora: sincronizacaoInicial', start);
+  assert.ok(start >= 0 && end > start, 'método parar() encontrado');
+  const block = source.slice(start, end);
+  assert.match(block, /_setAutomaticLogsEnabled\(false\)/);
+  assert.match(block, /clearTimeout\(_priorityNotesRetryTimer\)/);
+  assert.match(block, /clearTimeout\(_localWriteTimer\)/);
+  assert.match(block, /clearTimeout\(_deleteFlushTimer\)/);
+});
+
+test('falha ao carregar o painel global suspende a automação local por segurança', () => {
+  const source = read('js/sge-log-controls.js');
+  const start = source.indexOf('async function load()');
+  const end = source.indexOf('async function save(', start);
+  assert.ok(start >= 0 && end > start, 'função load() do painel encontrada');
+  const block = source.slice(start, end);
+  assert.match(block, /previousAutomaticEnabled = window\.__SGE_AUTO_LOGS_ENABLED/);
+  assert.match(block, /window\.__SGE_AUTO_LOGS_ENABLED = false/);
+  assert.match(block, /detail: \{ enabled: false \}/);
+});
