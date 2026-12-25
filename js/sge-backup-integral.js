@@ -275,7 +275,7 @@
     const url=URL.createObjectURL(blob), a=document.createElement('a');
     a.href=url; a.download='sge_backup_integral_'+new Date().toISOString().slice(0,10)+'.zip';
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),60000);
-    if (!auto) { if(typeof window.logAction==='function') window.logAction('backup','sistema','Backup integral ZIP local realizado'); toast('ZIP criado. Consulte o manifesto: as tabelas de negócio autorizadas foram exportadas; tabelas técnicas estão excluídas e a cobertura total da BD não foi declarada.','warning',9000); }
+    if (!auto) { if(typeof window.logAction==='function') window.logAction('backup','sistema','Backup integral ZIP local realizado'); toast('ZIP criado. As tabelas autorizadas e os recursos escolares foram exportados. '+(localPendingConflicts.length?localPendingConflicts.length+' conflito(s) local(is) ficaram preservados para revisão. ':'')+'Consulte o manifesto para exclusões e cobertura.','warning',10000); }
     return true;
   }
   async function openRecoveryDB() {
