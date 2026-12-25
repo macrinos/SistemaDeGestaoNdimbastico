@@ -65,6 +65,17 @@
     return navigator.onLine !== false && window.__SGE_OFFLINE_MODE !== true && window.isOnline !== false;
   }
   function _isSyncPaused() { return !!(window._isSupabaseManualPaused && window._isSupabaseManualPaused()); }
+  function _automaticLogsEnabled() { return window.__SGE_AUTO_LOGS_ENABLED !== false; }
+  async function _loadAutomaticLogsControl() {
+    window.__SGE_AUTO_LOGS_ENABLED = true;
+    const fb = _SB();
+    const client = fb && fb.db && fb.db._supabaseClient;
+    if (!client || typeof client.rpc !== 'function' || !_currentUser()) return true;
+    const { data, error } = await client.rpc('sge_get_automatic_log_control');
+    if (error) throw error;
+    window.__SGE_AUTO_LOGS_ENABLED = data !== false;
+    return window.__SGE_AUTO_LOGS_ENABLED;
+  }
   function _isQuotaBlocked() { return !!(window._isQuotaExcedida && window._isQuotaExcedida()); }
   function _invalidarCache(c) { if (typeof window._invalidarCache === 'function') window._invalidarCache(c); }
   function _setLastSyncAt(ts) {
@@ -1097,17 +1108,30 @@
     // Arranque Local-First: manter os dados operacionais em IndexedDB.
     // Só activar a recepção Realtime das notas; não descarregar colecções
     // nem iniciar a sincronização geral durante o arranque.
+    try {
+      await _loadAutomaticLogsControl();
+    } catch (error) {
+      window.__SGE_AUTO_LOGS_ENABLED = true;
+      console.warn('[SGE-SYNC] Não foi possível ler o controlo global da automação; mantém-se o comportamento anterior:', error && (error.message || error));
+    }
     _inicializado = true;
     // Hidratar a fila em segundo plano uma única vez. A sincronização manual
     // aguarda esta promessa, sem atrasar o arranque nem repetir a leitura.
     _ensurePendingQueueLoaded().catch(error =>
       console.warn('[SGE-SYNC] Não foi possível hidratar a fila local no arranque:', error)
     );
-    _iniciarListenerNotasImportadas();
-    console.log('[SGE-SYNC] Modo Local-First activo; recepção Realtime limitada às notas e sincronização geral aguardará acção explícita do utilizador.');
-    setTimeout(() => sincronizarNotasImportadas({ startup: true }).catch(error =>
-      console.warn('[SGE-SYNC] Retoma do envio prioritário de notas importadas falhou:', error)
-    ), 0);
+    if (_automaticLogsEnabled()) {
+      _iniciarListenerNotasImportadas();
+      console.log('[SGE-SYNC] Automação activa: recepção Realtime limitada às notas; sincronização geral aguarda a acção configurada.');
+      setTimeout(() => {
+        if (!_automaticLogsEnabled()) return;
+        sincronizarNotasImportadas({ startup: true }).catch(error =>
+          console.warn('[SGE-SYNC] Retoma do envio prioritário de notas importadas falhou:', error)
+        );
+      }, 0);
+    } else {
+      console.log('[SGE-SYNC] Automação global suspensa pelo Admin VIP; filas locais preservadas e Sync manual disponível.');
+    }
   }
 
   // ════════════════════════════════════════════════════════════════
@@ -1171,7 +1195,7 @@
     _resetGenerationRetryTimer = setTimeout(() => {
       _resetGenerationRetryTimer = null;
       _ensureResetGeneration().then(validated => {
-        if (validated) {
+        if (validated && _automaticLogsEnabled()) {
           return sincronizarNotasImportadas({ generationRetry: true }).catch(error =>
             console.warn('[SGE-SYNC] Retoma das notas após validar geração falhou:', error)
           );
@@ -2264,6 +2288,11 @@
   }
 
   function _agendarNovaTentativaNotasImportadas(delay) {
+    if (!_automaticLogsEnabled()) {
+      if (_priorityNotesRetryTimer) clearTimeout(_priorityNotesRetryTimer);
+      _priorityNotesRetryTimer = null;
+      return;
+    }
     if (_priorityNotesRetryTimer) clearTimeout(_priorityNotesRetryTimer);
     _priorityNotesRetryTimer = setTimeout(() => {
       _priorityNotesRetryTimer = null;
@@ -3156,7 +3185,23 @@
   // agenda novas tentativas sem eliminar nem descartar as filas locais.
   window.addEventListener('online', () => {
     console.log('[SGE-SYNC] Ligação restaurada. Os dados locais permanecem intactos; use ☁️ Sync para sincronizar.');
-    _agendarNovaTentativaNotasImportadas(1000);
+    if (_automaticLogsEnabled()) _agendarNovaTentativaNotasImportadas(1000);
+  });
+
+  window.addEventListener('sge-automatic-logs-changed', event => {
+    const enabled = !(event && event.detail && event.detail.enabled === false);
+    window.__SGE_AUTO_LOGS_ENABLED = enabled;
+    if (!enabled) {
+      if (_priorityNotesRetryTimer) clearTimeout(_priorityNotesRetryTimer);
+      _priorityNotesRetryTimer = null;
+      _pararListener('notas-importadas');
+      console.log('[SGE-SYNC] Automação suspensa; canal Realtime e retries automáticos parados.');
+      return;
+    }
+    if (_currentUser() && _SB()) {
+      _iniciarListenerNotasImportadas();
+      _agendarNovaTentativaNotasImportadas(1000);
+    }
   });
 
   // Re-sincronizar após login (throttle resetado — login é sempre uma sessão nova)
