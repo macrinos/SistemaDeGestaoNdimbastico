@@ -217,6 +217,9 @@ begin
           or coalesce((item->>'records')::bigint,-1)<0) then
     raise exception 'O manifesto não contém exactamente todas as tabelas autorizadas ou tem contagens inválidas.';
   end if;
+  -- Limpar apenas processos de staging abandonados há mais de 24 horas.
+  delete from public.sge_backup_restore_jobs
+   where status='staging' and created_at<now()-interval '24 hours';
   insert into public.sge_backup_restore_jobs(requested_by,manifest)
   values(auth.uid(),p_manifest) returning id into v_id;
   return jsonb_build_object('restore_id',v_id,'status','staging');
