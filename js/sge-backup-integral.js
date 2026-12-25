@@ -155,7 +155,7 @@
     const url=URL.createObjectURL(blob), a=document.createElement('a');
     a.href=url; a.download='sge_backup_integral_'+new Date().toISOString().slice(0,10)+'.zip';
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),60000);
-    if (!auto) { if(typeof window.logAction==='function') window.logAction('backup','sistema','Backup integral ZIP local realizado'); toast('ZIP criado. Consulte o manifesto: a cobertura total da BD não foi confirmada devido às políticas RLS.','warning',9000); }
+    if (!auto) { if(typeof window.logAction==='function') window.logAction('backup','sistema','Backup integral ZIP local realizado'); toast('ZIP criado. Consulte o manifesto: as tabelas de negócio autorizadas foram exportadas; tabelas técnicas estão excluídas e a cobertura total da BD não foi declarada.','warning',9000); }
     return true;
   }
   async function openRecoveryDB() {
