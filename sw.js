@@ -7,7 +7,7 @@
  * ══════════════════════════════════════════════════════════════════
  */
 
-const SW_VERSION = 'sge-v6.45-integral-backup-restore-schema-storage-20261225';
+const SW_VERSION = 'sge-v6.46-integral-backup-restore-schema-storage-20261225-secret-guards-20261225';
 const CACHE_STATIC = SW_VERSION + '-static';
 const CACHE_PAGES = SW_VERSION + '-pages';
 const CACHE_API = SW_VERSION + '-api';
