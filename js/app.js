@@ -1804,7 +1804,7 @@ function initSupabase() {
     window.isOnline = true;
     window.__SGE_OFFLINE_MODE = false;
     updateSBStatus('online');
-    if (SB && _getAutoSyncInterval() > 0) {
+    if (SB && window.__SGE_AUTO_LOGS_ENABLED !== false && _getAutoSyncInterval() > 0) {
       setTimeout(async () => {
         await _marcarDocsPendentes();
         // O módulo SGESync faz a comparação integral nesta reconexão.
@@ -2159,7 +2159,7 @@ function updateOnlineStatus() {
   const wasOnline = isOnline;
   isOnline = navigator.onLine !== false; // só false se navigator explicitamente diz offline
   if (isOnline !== wasOnline) updateSBStatus(isOnline ? 'online' : 'offline');
-  if (isOnline && !wasOnline && SB && _getAutoSyncInterval() > 0) {
+  if (isOnline && !wasOnline && SB && window.__SGE_AUTO_LOGS_ENABLED !== false && _getAutoSyncInterval() > 0) {
     setTimeout(() => _executarVerificacaoAutoSync(true), 8000);
   }
 }
@@ -2591,7 +2591,7 @@ let _autoSyncRunPromise = null;
 let _lastAutoSyncRunAt = 0;
 
 function scheduleAutoSync() {
-  if (_getAutoSyncInterval() <= 0) return;
+  if (window.__SGE_AUTO_LOGS_ENABLED === false || _getAutoSyncInterval() <= 0) return;
   window.__SGE_AUTO_SYNC_DIRTY = true;
 }
 
