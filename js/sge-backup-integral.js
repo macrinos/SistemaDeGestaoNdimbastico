@@ -554,6 +554,7 @@
         const key='config_'+String(raw.id);
         cfgByKey.set(key,{...data,k:key,id:key});
       }
+      const cfgTimestamp=value=>typeof value==='number'?value:(Date.parse(value||'')||Number(value)||0);
       const pendingCfgIds=new Set(),pendingCfgItems=new Map();
       for(const item of (local.sync_queue||[])) if(item&&(item.table==='cfg'||item.table==='config')) {
         const id=String(item.recordId||item.data&&item.data.id||String(item.id||'').split('/').pop());
@@ -564,7 +565,6 @@
           if(!previous||cfgTimestamp(item.data&&item.data._updatedAt)>=cfgTimestamp(previous.data&&previous.data._updatedAt)) pendingCfgItems.set(key,item);
         }
       }
-      const cfgTimestamp=value=>typeof value==='number'?value:(Date.parse(value||'')||Number(value)||0);
       for(const row of localCfg) if(row&&(row.k||row.id)) {
         const key=String(row.k||row.id),current=cfgByKey.get(key);
         const pending=!!row._syncPending||pendingCfgIds.has(key);
