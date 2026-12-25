@@ -226,3 +226,13 @@ test('tab de consumo de logs exige explicitamente Admin VIP', () => {
   assert.match(app, /name === 'log-consumption' && \(!isAdmin \|\| !isVip\)/);
   assert.match(app, /n === 'log-consumption' && \(!isAdmin \|\| !isVip\)/);
 });
+
+test('logout Supabase chama SGESync.parar ao receber SIGNED_OUT', () => {
+  const auth = read('js/sge-auth.js');
+  const start = auth.indexOf("if (event === 'SIGNED_OUT')");
+  const end = auth.indexOf("\n        }", start);
+  assert.ok(start >= 0 && end > start, 'callback SIGNED_OUT encontrado');
+  const block = auth.slice(start, end);
+  assert.match(block, /window\.SGESync && typeof window\.SGESync\.parar === 'function'/);
+  assert.match(block, /window\.SGESync\.parar\(\)/);
+});
