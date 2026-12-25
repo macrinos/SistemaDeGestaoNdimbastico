@@ -493,6 +493,22 @@ begin
   end if;
   v_pending:=array(select item->>'name' from jsonb_array_elements(v_job.manifest->'remote_tables') as items(item)
     where item->>'name'=any(private.sge_backup_restore_tables()));
+  -- Reservar previamente os IDs da auditoria do arquivo, antes de triggers
+  -- das notas/regras criarem novos eventos durante a mesma transacção.
+  v_sequence:=pg_get_serial_sequence('public.sge_log_control_audit','id');
+  if v_sequence is not null then
+    execute format('select last_value,is_called from %s',v_sequence) into v_sequence_last,v_sequence_called;
+    select greatest(
+      coalesce((select max(id) from public.sge_log_control_audit),0),
+      coalesce((select max((items.row_value->>'id')::bigint)
+        from public.sge_backup_restore_chunks c
+        cross join lateral jsonb_array_elements(c.rows_data) as items(row_value)
+        where c.restore_id=p_restore_id and c.table_name='sge_log_control_audit'),0)
+    ) into v_max_audit_id;
+    perform setval(v_sequence::regclass,
+      greatest(coalesce(v_sequence_last,1),coalesce(v_max_audit_id,0)),
+      coalesce(v_sequence_called,false) or (coalesce(v_max_audit_id,0)>0 and coalesce(v_max_audit_id,0)>=coalesce(v_sequence_last,0)));
+  end if;
   -- Ordenação topológica: pais antes dos filhos; ciclos FK bloqueiam antes de qualquer escrita.
   while cardinality(v_pending)>0 loop
     v_candidate:=null;
@@ -611,16 +627,6 @@ begin
     v_done:=array_append(v_done,v_table);
     v_pending:=array_remove(v_pending,v_table);
   end loop;
-  -- A tabela de auditoria usa identity ALWAYS: alinhar a sequência sem
-  -- a fazer recuar relativamente ao valor já consumido no destino.
-  v_sequence:=pg_get_serial_sequence('public.sge_log_control_audit','id');
-  if v_sequence is not null then
-    execute format('select last_value,is_called from %s',v_sequence) into v_sequence_last,v_sequence_called;
-    select coalesce(max(id),0) into v_max_audit_id from public.sge_log_control_audit;
-    perform setval(v_sequence::regclass,
-      greatest(coalesce(v_sequence_last,1),coalesce(v_max_audit_id,0)),
-      coalesce(v_sequence_called,false) or (coalesce(v_max_audit_id,0)>0 and coalesce(v_max_audit_id,0)>=coalesce(v_sequence_last,0)));
-  end if;
   -- Os blocos só são mantidos enquanto o processo está em staging; após
   -- confirmação, libertar a cópia temporária na mesma transacção.
   delete from public.sge_backup_restore_chunks where restore_id=p_restore_id;
