@@ -41,6 +41,9 @@ test('manual SQL validates core tables, RLS, VIP helpers, transfer RPC, Realtime
   assert.match(provisioner, /tablename = 'notas'/);
   assert.match(provisioner, /id = 'school-assets' AND public = true/);
   assert.match(provisioner, /id = 'academic-year-archives' AND public = false/);
+  assert.match(provisioner, /'sge_data_transfer_audit'/);
+  assert.match(provisioner, /i\\.indisprimary/);
+  assert.match(provisioner, /'sge_sync_changes'/);
 });
 
 test('manual verification only accepts the matching immutable manifest marker', () => {
