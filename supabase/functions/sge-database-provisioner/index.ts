@@ -932,6 +932,16 @@ BEGIN
     JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
     WHERE n.nspname = 'public'
       AND c.relkind IN ('r', 'p')
+  ) THEN
+    RAISE EXCEPTION 'O schema public não está vazio. A instalação manual só pode ser executada num projecto Supabase novo e sem tabelas de aplicação.';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM pg_catalog.pg_class c
+    JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public'
+      AND c.relkind IN ('r', 'p')
       AND c.relname = ANY (ARRAY[
         'alunos', 'notas', 'cfg', 'profiles', 'users',
         'sge_system_reset_state', 'sge_database_manager_config',
