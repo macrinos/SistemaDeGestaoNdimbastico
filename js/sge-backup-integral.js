@@ -298,6 +298,9 @@
       visibility_scope:'Tabelas públicas autorizadas e ficheiros do bucket school-assets exportados no servidor após verificação VIP; exclusões técnicas e de Auth declaradas no manifesto.',
       business_data_verified:true,
       full_database_verified:false,
+      snapshot_consistency:'paginated_per_table_across_independent_requests',
+      consistent_snapshot_verified:false,
+      consistency_notice:'As páginas são lidas em pedidos separados, não numa única transacção MVCC global. Evitar sincronizações e alterações concorrentes durante a exportação.',
       credential_policy:'passwords_hashes_verifiers_tokens_and_auth_records_excluded',
       auth_policy:'auth_users_never_created_updated_or_deleted; existing_profile_role_status_email_preserved',
       restore_strategy:'remote_snapshot_schema_diagnosis_then_chunked_staging_and_single_transactional_upsert_without_remote_deletes; pending_local_writes_remain_in_local_queue_for_manual_sync; notes_via_field_level_audited_rpc; storage_assets_after_database_commit',
@@ -339,7 +342,7 @@
     const zip = new JSZip();
     for (const [path,content] of Object.entries(files)) zip.file(path,content);
     zip.file('manifest.json',JSON.stringify(manifest,null,2));
-    zip.file('LEIA-ME.txt','Arquivo SGE com as 43 tabelas de negócio e controlo autorizadas, assinatura do esquema (colunas, chaves, restrições, RLS e triggers), ficheiros do bucket school-assets e dados locais. Credenciais, segredos e registos Supabase Auth nunca são exportados. As tabelas técnicas de reset/sincronização/restauro e o snapshot legado sem chave estável são excluídos. O bucket academic-year-archives não é incluído (estava vazio na última verificação). A restauração remota exige diagnóstico, preparação por blocos e confirmação transaccional. Não elimina registos remotos ausentes no ZIP. Alterações locais e tombstones de eliminação permanecem na fila local para sincronização manual posterior. As notas passam pela RPC auditada de campos; ficheiros Storage são repostos depois da transacção de dados.');
+    zip.file('LEIA-ME.txt','Arquivo SGE com as 43 tabelas de negócio e controlo autorizadas, assinatura do esquema (colunas, chaves, restrições, RLS e triggers), ficheiros do bucket school-assets e dados locais. Credenciais, segredos e registos Supabase Auth nunca são exportados. A exportação é paginada por tabela e não representa uma única transacção MVCC global; evitar sincronizações e alterações concorrentes enquanto o ZIP é criado. As tabelas técnicas de reset/sincronização/restauro e o snapshot legado sem chave estável são excluídos. O bucket academic-year-archives não é incluído (estava vazio na última verificação). A restauração remota exige diagnóstico, preparação por blocos e confirmação transaccional. Não elimina registos remotos ausentes no ZIP. Alterações locais e tombstones de eliminação permanecem na fila local para sincronização manual posterior. As notas passam pela RPC auditada de campos; ficheiros Storage são repostos depois da transacção de dados.');
     const blob = await zip.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:6}});
     const url=URL.createObjectURL(blob), a=document.createElement('a');
     a.href=url; a.download='sge_backup_integral_'+new Date().toISOString().slice(0,10)+'.zip';
