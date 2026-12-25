@@ -1013,7 +1013,7 @@ VALUES (true, '${MIGRATION_SOURCE_COMMIT}', ${MIGRATION_PATHS.length});
     filename: "PREPARAR_NOVA_BASE_SGE.sql",
     source_commit: MIGRATION_SOURCE_COMMIT,
     migration_count: MIGRATION_PATHS.length,
-    sql: preflight + migrations.join("\n") + verification
+    sql: "BEGIN;\\n" + preflight + migrations.join("\n") + verification + "\\nCOMMIT;\\n"
   };
 }
 
