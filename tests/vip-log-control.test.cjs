@@ -128,3 +128,30 @@ test('as operações da Força de Trabalho são verificadas no servidor Edge', (
   assert.match(source, /teacher_roster_write/);
   assert.match(source, /teacher_sync/);
 });
+
+
+test('o controlo global de automação é exclusivo do VIP e auditado no servidor', () => {
+  const sql = read('supabase/migrations/20261224180000_sge_vip_log_consumption_control.sql');
+  const panel = read('js/sge-log-controls.js');
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS public\.sge_log_automation_control/);
+  assert.match(sql, /CREATE OR REPLACE FUNCTION public\.sge_get_automatic_log_control/);
+  assert.match(sql, /CREATE OR REPLACE FUNCTION public\.sge_set_automatic_log_control/);
+  assert.match(sql, /IF NOT private\.sge_is_admin_vip\(\) THEN[\s\S]*automação global/);
+  assert.match(sql, /'system','automatic_background'/);
+  assert.match(sql, /REVOKE ALL ON public\.sge_log_automation_control FROM anon, authenticated, PUBLIC/);
+  assert.match(panel, /sge_get_automatic_log_control/);
+  assert.match(panel, /sge_set_automatic_log_control/);
+  assert.match(panel, /data-log-automation/);
+});
+
+test('automação suspensa preserva Sync manual e pára Realtime, retries e verificações periódicas', () => {
+  const sync = read('js/sge-sync.js');
+  const app = read('js/app.js');
+  assert.match(sync, /if \(_automaticLogsEnabled\(\)\) \{[\s\S]*_iniciarListenerNotasImportadas\(\)/);
+  assert.match(sync, /if \(!_automaticLogsEnabled\(\)\) \{[\s\S]*_priorityNotesRetryTimer = null/);
+  assert.match(sync, /sge-automatic-logs-changed/);
+  assert.match(app, /window\.__SGE_AUTO_LOGS_ENABLED === false/);
+  assert.match(app, /sge-automatic-logs-changed/);
+  assert.match(sync, /sincronizarAgora: sincronizacaoInicial/);
+  assert.match(sync, /sincronizarTudo/);
+});
