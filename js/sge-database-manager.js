@@ -102,6 +102,7 @@
     heading.id = 'sge-db-switch-title';
     panel.appendChild(heading);
     panel.appendChild(el('p', 'text-muted', 'Antes de mudar para "' + project.label + '", confirma as credenciais do Administrador VIP que será validado nesta base de dados.'));
+    panel.appendChild(el('p', 'text-muted', 'Cada projecto mantém a sua própria sessão, IndexedDB, fila offline e cache. Fecha os outros separadores do SGE antes de continuar para evitar perder formulários ainda não guardados.'));
     panel.appendChild(el('div', 'alert a-in', 'O SGE reconhece actualmente como VIP apenas o endereço ' + VIP_EMAIL + '. A senha é enviada directamente ao provisionador para criar ou validar a conta; não é guardada pelo SGE. Se a conta já existir, introduz a senha actual.'));
 
     const form = el('form');
