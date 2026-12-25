@@ -484,6 +484,9 @@ begin
               select coalesce(jsonb_object_agg(k.key,row_value->'data'->k.key),'{}'::jsonb) as fields
               from unnest(array['mac1','npt1','mt1','mac2','npt2','mt2','mac3','npt3','mt3','ne','rec']) k(key)
               where row_value->'data' ? k.key
+                and (existing.id is null
+                  or coalesce(existing.data->k.key,'null'::jsonb)
+                     is distinct from coalesce(row_value->'data'->k.key,'null'::jsonb))
             ) field_data
             where field_data.fields<>'{}'::jsonb
           ) note_rows
