@@ -3250,8 +3250,16 @@
     },
     parar: function () {
       _inicializado = false; _prevCountPendentes = -1;
+      // Logout também fecha a autorização local da automação e cancela retries pendentes.
+      _setAutomaticLogsEnabled(false);
+      if (_priorityNotesRetryTimer) clearTimeout(_priorityNotesRetryTimer);
+      _priorityNotesRetryTimer = null;
+      if (_localWriteTimer) clearTimeout(_localWriteTimer);
+      _localWriteTimer = null;
+      if (_deleteFlushTimer) clearTimeout(_deleteFlushTimer);
+      _deleteFlushTimer = null;
       _pararTodosListeners();
-      console.log('[SGE-SYNC] Listeners parados (logout).');
+      console.log('[SGE-SYNC] Listeners e automação parados (logout).');
     },
     sincronizarAgora: sincronizacaoInicial,
     sincronizarTudo,
