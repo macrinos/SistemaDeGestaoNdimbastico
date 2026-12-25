@@ -83,9 +83,18 @@
         byId.set(id,scrub(source));
       } else if(table==='historico') {
         if(pending) byId.set(id,scrub(source));
-      } else if(pending) {
-        const merged={...scrub(source),...current};
+      } else if(pending&&table==='notas') {
+        const clean=scrub(source),merged={...current};
+        const fields=source._syncCreatePending
+          ? NOTE_GRADE_FIELDS.filter(key=>Object.prototype.hasOwnProperty.call(source,key))
+          : (Array.isArray(source._syncChangedFields)?source._syncChangedFields.filter(key=>NOTE_GRADE_FIELDS.includes(key)):[]);
+        if(source._syncLegacyNeedsReconcile||source._syncLegacyUnresolved||!fields.length) Object.assign(merged,clean);
+        else for(const field of fields) merged[field]=clean[field];
         for(const key of Object.keys(source)) if(key.startsWith('_sync')) merged[key]=source[key];
+        for(const key of Object.keys(clean)) if(!Object.prototype.hasOwnProperty.call(merged,key)) merged[key]=clean[key];
+        byId.set(id,merged);
+      } else if(pending) {
+        const merged={...current,...scrub(source)};
         byId.set(id,merged);
       } else {
         const remoteTs=timestamp(current._updatedAt||current.updatedAt||current.updated_at||current._sb_updated_at);
@@ -94,78 +103,54 @@
     }
     return [...byId.values()];
   }
-  function mergeLocalPendingRows(table, remoteRows, local, conflicts, counts) {
-    const byId = new Map((remoteRows || []).filter(row=>row&&row.id).map(row=>[String(row.id),row]));
-    const pending = new Map();
-    for (const item of (local.sync_queue || [])) {
-      if (!item || item.table !== table || !item.data) continue;
-      const id=String(item.recordId || item.data.id || String(item.id||'').split('/').pop());
-      if (id) pending.set(id,{id,data:item.data,store:item.store||null});
+  function inspectLocalPendingRows(table, remoteRows, local, conflicts, counts) {
+    const remoteById=new Map((remoteRows||[]).filter(row=>row&&row.id).map(row=>[String(row.id),row]));
+    const pending=new Map();
+    for(const item of (local.sync_queue||[])) {
+      if(!item||item.table!==table||!item.data) continue;
+      const id=String(item.recordId||item.data.id||String(item.id||'').split('/').pop());
+      if(id) pending.set(id,{id,data:item.data});
     }
-    for (const item of (local.custom_config_pending || [])) {
-      if (item && item.table===table && item.id && item.data) {
-        pending.set(String(item.id),{id:String(item.id),data:item.data,store:'__custom_config__'});
-      }
+    for(const item of (local.custom_config_pending||[])) {
+      if(item&&item.table===table&&item.id&&item.data) pending.set(String(item.id),{id:String(item.id),data:item.data});
     }
     const store=Object.keys(LOCAL_PENDING_TABLES).find(name=>LOCAL_PENDING_TABLES[name]===table);
-    if (store) {
-      for (const row of (local[store] || [])) {
-        if (!row || !row.id || !row._syncPending) continue;
-        const id=String(row.id);
-        const queued=pending.get(id);
-        const queuedTs=queued&&queued.data?Number(queued.data._updatedAt)||Date.parse(queued.data._updatedAt||'')||0:0;
-        const localTs=Number(row._updatedAt)||Date.parse(row._updatedAt||'')||0;
-        if (!queued || localTs>=queuedTs) pending.set(id,{id,data:row,store});
-      }
+    if(store) for(const row of (local[store]||[])) {
+      if(!row||!row.id||!row._syncPending) continue;
+      const id=String(row.id),queued=pending.get(id);
+      const queuedTs=queued&&queued.data?Number(queued.data._updatedAt)||Date.parse(queued.data._updatedAt||'')||0:0;
+      const localTs=Number(row._updatedAt)||Date.parse(row._updatedAt||'')||0;
+      if(!queued||localTs>=queuedTs) pending.set(id,{id,data:row});
     }
     counts[table]=pending.size;
-    for (const item of pending.values()) {
-      const id=String(item.id), source=item.data||{}, existing=byId.get(id);
-      if (table==='notas') {
-        if (source._syncLegacyNeedsReconcile || source._syncLegacyUnresolved ||
-            (source._syncRemoteConflicts && Object.keys(source._syncRemoteConflicts).length)) {
+    for(const item of pending.values()) {
+      const id=String(item.id),source=item.data||{},existing=remoteById.get(id);
+      if(table==='notas') {
+        if(source._syncLegacyNeedsReconcile||source._syncLegacyUnresolved||
+          (source._syncRemoteConflicts&&Object.keys(source._syncRemoteConflicts).length)) {
           conflicts.push({table,id,reason:'nota_com_conflito_local_remoto_nao_resolvido'});
           continue;
         }
-        if (existing && source._syncCreatePending) {
+        if(existing&&source._syncCreatePending) {
           conflicts.push({table,id,reason:'nota_marcada_para_criacao_ja_existe_no_backup_remoto'});
           continue;
         }
-        if (!existing && !source._syncCreatePending) {
+        if(!existing&&!source._syncCreatePending) {
           conflicts.push({table,id,reason:'nota_pendente_sem_registo_remoto_e_sem_criacao_confirmada'});
           continue;
         }
-        const fields = source._syncCreatePending
+        const fields=source._syncCreatePending
           ? NOTE_GRADE_FIELDS.filter(key=>Object.prototype.hasOwnProperty.call(source,key))
-          : (Array.isArray(source._syncChangedFields) ? source._syncChangedFields.filter(key=>NOTE_GRADE_FIELDS.includes(key)) : []);
-        if (!fields.length) {
-          conflicts.push({table,id,reason:'nota_pendente_sem_campos_de_classificacao_identificados'});
-          continue;
-        }
-        const clean=cleanLocalPendingRecord(source);
-        const data=existing && existing.data && typeof existing.data==='object' ? {...existing.data} : {};
-        for (const key of fields) data[key]=clean[key]===undefined?null:clean[key];
-        if (!data.alunoId) data.alunoId=source.alunoId;
-        if (!data.disciplina) data.disciplina=source.disciplina;
-        if (!data.anoLectivo) data.anoLectivo=source.anoLectivo;
-        byId.set(id,{...(existing||{}),id,data,
-          created_at:(existing&&existing.created_at)||source._sb_created_at||now(),
-          updated_at:source._sb_updated_at||(existing&&existing.updated_at)||now()});
-        continue;
-      }
-      const clean=cleanLocalPendingRecord(source);
-      if (table==='historico' && existing) {
-        if (JSON.stringify(existing.data||{})!==JSON.stringify({...existing.data,...clean})) {
+          : (Array.isArray(source._syncChangedFields)?source._syncChangedFields.filter(key=>NOTE_GRADE_FIELDS.includes(key)):[]);
+        if(!fields.length) conflicts.push({table,id,reason:'nota_pendente_sem_campos_de_classificacao_identificados'});
+      } else if(table==='historico'&&existing) {
+        const clean=cleanLocalPendingRecord(source),existingData=existing.data||{};
+        if(Object.keys(clean).some(key=>JSON.stringify(existingData[key])!==JSON.stringify(clean[key]))) {
           conflicts.push({table,id,reason:'historico_append_only_id_ja_existe_com_conteudo_diferente'});
         }
-        continue;
       }
-      const existingData=existing&&existing.data&&typeof existing.data==='object'?existing.data:{};
-      byId.set(id,{...(existing||{}),id,data:{...existingData,...clean},
-        created_at:(existing&&existing.created_at)||source._sb_created_at||now(),
-        updated_at:source._sb_updated_at||(existing&&existing.updated_at)||now()});
     }
-    return {rows:[...byId.values()],pendingCount:pending.size};
+    return pending.size;
   }
   function preserveSecrets(existing, incoming) {
     if (Array.isArray(existing)) {
@@ -267,8 +252,7 @@
         if (offset > 5000000) { errors.push(table + ': limite de segurança de paginação excedido.'); break; }
       }
       if (errors.some(e => e.startsWith(table+':'))) continue;
-      const merged = mergeLocalPendingRows(table,rows,local,localPendingConflicts,localPendingCounts);
-      rows = merged.rows;
+      inspectLocalPendingRows(table,rows,local,localPendingConflicts,localPendingCounts);
       const path = 'dados/'+table+'.json';
       files[path] = JSON.stringify(rows);
       counts[table] = rows.length;
@@ -286,7 +270,7 @@
       full_database_verified:false,
       credential_policy:'passwords_hashes_verifiers_tokens_and_auth_records_excluded',
       auth_policy:'auth_users_never_created_updated_or_deleted; existing_profile_role_status_email_preserved',
-      restore_strategy:'schema_diagnosis_then_chunked_staging_then_single_transactional_upsert_without_remote_deletes; notes_via_field_level_audited_rpc; storage_assets_after_database_commit',
+      restore_strategy:'remote_snapshot_schema_diagnosis_then_chunked_staging_and_single_transactional_upsert_without_remote_deletes; pending_local_writes_remain_in_local_queue_for_manual_sync; notes_via_field_level_audited_rpc; storage_assets_after_database_commit',
       delete_policy:'remote_delete_tombstones_are_never_applied_by_restore_and_remain_in_local_recovery',
       local_recovery:'complete_archive_vault_plus_compatible_operational_indexeddb_stores',
       schema_snapshot:schemaSnapshot,
@@ -296,7 +280,7 @@
       storage_assets:assetResponse.data.assets.map(({bucket,path,content_type,size})=>({bucket,path,content_type,size})),
       local_pending_counts:localPendingCounts,
       local_pending_conflicts:localPendingConflicts,
-      local_remote_merge_policy:'Only persistent pending writes are merged; note grades use changed-field markers; history remains append-only; delete tombstones are retained locally and never applied by restore.',
+      local_remote_merge_policy:'Remote snapshot remains authoritative in remote restore; pending local writes are separately preserved in IndexedDB and sync_queue for normal manual sync after restore; note changes use field markers; history remains append-only; delete tombstones are retained locally and never applied by restore.',
       local_stores:Object.fromEntries(Object.entries(local).filter(([name])=>name!=='custom_config_pending').map(([name,rows])=>[name,rows.length])),
       local_custom_pending_config_count:(local.custom_config_pending||[]).length,
       files:{}
