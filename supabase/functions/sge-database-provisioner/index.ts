@@ -904,12 +904,12 @@ async function buildManualSqlExport() {
       const filename = migrationPath.split("/").pop() || migrationPath;
       const originalSql = await fetchPinnedFunctionFile(migrationPath);
       if (!originalSql.trim()) fail("A migração " + filename + " está vazia.", 502);
-      if (/^\\\\(?:i|ir|include|connect|copy|quit)\\b/im.test(originalSql)) {
+      if (/^\\(?:i|ir|include|connect|copy|quit)\b/im.test(originalSql)) {
         fail("A migração " + filename + " contém comandos psql incompatíveis com o SQL Editor.", 409);
       }
       const query = stripOuterTransaction(originalSql);
       if (!query) fail("A migração " + filename + " não contém SQL executável.", 502);
-      migrations[index] = "-- ============================================================\\n-- " + filename + "\\n-- ============================================================\\n" + query + "\\n";
+      migrations[index] = "-- ============================================================\n-- " + filename + "\n-- ============================================================\n" + query + "\n";
     }
   });
   await Promise.all(workers);
@@ -1013,7 +1013,7 @@ VALUES (true, '${MIGRATION_SOURCE_COMMIT}', ${MIGRATION_PATHS.length});
     filename: "PREPARAR_NOVA_BASE_SGE.sql",
     source_commit: MIGRATION_SOURCE_COMMIT,
     migration_count: MIGRATION_PATHS.length,
-    sql: preflight + migrations.join("\\n") + verification
+    sql: preflight + migrations.join("\n") + verification
   };
 }
 
