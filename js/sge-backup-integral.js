@@ -190,6 +190,54 @@
     }
     return out;
   }
+  function userEmailIndexKey(value) {
+    // IndexedDB index keys are case-sensitive and an empty string is still a
+    // valid key. Keep the same key semantics as the existing unique index.
+    if (typeof value === 'string') return 'string:' + value;
+    if (typeof value === 'number' && Number.isFinite(value)) return 'number:' + String(value);
+    if (value instanceof Date && Number.isFinite(value.getTime())) return 'date:' + value.getTime();
+    return null;
+  }
+  function maskedUserEmail(value) {
+    if (typeof value !== 'string' || !value) return '[sem email]';
+    const at = value.lastIndexOf('@');
+    return at > 0 ? value.slice(0,1) + '***' + value.slice(at) : value.slice(0,1) + '***';
+  }
+  function resolveUniqueUserRows(rows, existingRows) {
+    const existingById = new Map((existingRows || [])
+      .filter(row => row && row.id != null)
+      .map(row => [String(row.id), row]));
+    const emailOwners = new Map();
+    for (const row of existingById.values()) {
+      const key = userEmailIndexKey(row.email);
+      if (key !== null && !emailOwners.has(key)) emailOwners.set(key, String(row.id));
+    }
+    // Prefer the record already present on this device. This protects its
+    // existing account identity and locally-held credentials on email clashes.
+    const candidates = (rows || []).filter(row => row && row.id != null).slice()
+      .sort((a,b) => Number(existingById.has(String(b.id))) - Number(existingById.has(String(a.id))));
+    const accepted = [], conflicts = [];
+    for (const row of candidates) {
+      const id = String(row.id);
+      const key = userEmailIndexKey(row.email);
+      const owner = key === null ? null : emailOwners.get(key);
+      if (owner && owner !== id) {
+        conflicts.push({
+          recordId:id, keptRecordId:owner, email:maskedUserEmail(row.email),
+          reason:'email_unico_ja_associado_a_outro_utilizador'
+        });
+        continue;
+      }
+      const previous = existingById.get(id);
+      const previousKey = previous ? userEmailIndexKey(previous.email) : null;
+      if (previousKey !== null && previousKey !== key && emailOwners.get(previousKey) === id) {
+        emailOwners.delete(previousKey);
+      }
+      if (key !== null) emailOwners.set(key,id);
+      accepted.push(row);
+    }
+    return {rows:accepted,conflicts};
+  }
   function toast(message, type) { if (typeof window.toast === 'function') window.toast(message,type||'info',7000); }
   async function client() {
     const sb = window._SB && window._SB.db && window._SB.db._supabaseClient;
@@ -593,9 +641,21 @@
       const remoteToStore={alunos:'alunos',notas:'notas',users:'users',historico:'historico'};
       const dbPut=window.dbPutRemote||window.dbPut;
       if(typeof dbPut!=='function') throw new Error('A escrita local do SGE não está disponível.');
+      const userEmailConflicts=[];
       for(const [table,store] of Object.entries(remoteToStore)) {
         const remoteRows=parsed['dados/'+table+'.json']||[];
-        const restoredRows=buildLocalRestoreRows(table,remoteRows,local,store);
+        let restoredRows=buildLocalRestoreRows(table,remoteRows,local,store);
+        if(store==='users') {
+          // A store users tem um índice IndexedDB UNIQUE em email. Não remover
+          // esse índice: preservar a conta já existente e reportar as contas
+          // do ZIP cujo email colide com outro identificador.
+          const existingUsers=typeof window.dbAllStrict==='function'
+            ? await window.dbAllStrict('users')
+            : await window.dbAll('users');
+          const resolved=resolveUniqueUserRows(restoredRows,existingUsers);
+          restoredRows=resolved.rows;
+          userEmailConflicts.push(...resolved.conflicts);
+        }
         for(const row of restoredRows) {
           let restored=row;
           // Credenciais nunca vêm do ZIP. Se já existirem neste dispositivo,
@@ -604,9 +664,25 @@
             const existing=await window.dbGet('users',row.id);
             if(existing&&typeof existing==='object') restored=preserveSecrets(existing,row);
           }
-          await dbPut(store,restored);
+          try {
+            await dbPut(store,restored);
+          } catch(error) {
+            if(store==='users'&&error&&error.name==='ConstraintError') {
+              userEmailConflicts.push({
+                recordId:String(row.id),keptRecordId:null,email:maskedUserEmail(row.email),
+                reason:'conflito_de_indice_unico_email_detectado_na_gravacao'
+              });
+              continue;
+            }
+            throw error;
+          }
         }
       }
+      report.localUserEmailConflicts={
+        count:userEmailConflicts.length,
+        skippedRecords:userEmailConflicts.length,
+        entries:userEmailConflicts
+      };
       const cfgRows=parsed['dados/cfg.json']||[];
       const localCfg=Array.isArray(local.cfg)?local.cfg:[];
       const cfgByKey=new Map();
@@ -676,7 +752,7 @@
       }
       report.operationalRestore='completed';
       await recoveryPut(recovery,'imports',{id:archiveId,...report});
-      toast('ZIP validado e guardado integralmente na área local de recuperação. A reposição operacional local foi aplicada.','success');
+      toast('ZIP validado e guardado integralmente na área local de recuperação. A reposição operacional local foi aplicada.'+(userEmailConflicts.length?' Foram ignorados '+userEmailConflicts.length+' registo(s) de utilizador com emails duplicados; as contas existentes foram preservadas. Consulte o relatório.':''),'success');
       if (manifest.schema_version === '3.0.0' && manifest.schema_snapshot) {
         try {
           const remote = await restoreRemote(manifest,parsed);
