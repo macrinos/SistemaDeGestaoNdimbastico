@@ -81,13 +81,25 @@ with allowed as (
         join pg_class rel on rel.oid=con.confrelid
         group by rel.relname
       ) dst
-      where con.conrelid=to_regclass('public.'||a.table_name) and con.contype='f'),'[]'::jsonb) as foreign_keys
+      where con.conrelid=to_regclass('public.'||a.table_name) and con.contype='f'),'[]'::jsonb) as foreign_keys,
+    coalesce((select jsonb_agg(jsonb_build_object('name',con.conname,'type',con.contype,
+      'definition',pg_get_constraintdef(con.oid,true)) order by con.conname)
+      from pg_constraint con where con.conrelid=to_regclass('public.'||a.table_name)
+      and con.contype in ('u','c')),'[]'::jsonb) as other_constraints,
+    coalesce((select rel.relrowsecurity from pg_class rel
+      where rel.oid=to_regclass('public.'||a.table_name)),false) as rls_enabled,
+    coalesce((select jsonb_agg(jsonb_build_object('name',pol.polname,'command',pol.polcmd,
+      'roles',(select jsonb_agg(role.rolname order by role.rolname) from unnest(pol.polroles) pr(oid)
+        join pg_roles role on role.oid=pr.oid),
+      'using',pg_get_expr(pol.polqual,pol.polrelid),
+      'with_check',pg_get_expr(pol.polwithcheck,pol.polrelid)) order by pol.polname)
+      from pg_policy pol where pol.polrelid=to_regclass('public.'||a.table_name)),'[]'::jsonb) as policies
   from allowed a
   where to_regclass('public.'||a.table_name) is not null
 )
 select jsonb_build_object('version',1,'schema','public',
   'tables',coalesce(jsonb_agg(jsonb_build_object('name',table_name,'columns',columns,
-    'primary_key',primary_key,'foreign_keys',foreign_keys) order by table_name),'[]'::jsonb))
+    'primary_key',primary_key,'foreign_keys',foreign_keys,'other_constraints',other_constraints,'rls_enabled',rls_enabled,'policies',policies) order by table_name),'[]'::jsonb))
 from tables;
 $$;
 
@@ -244,6 +256,16 @@ begin
     end loop;
     if v_dst_table->'primary_key' is distinct from v_src_table->'primary_key' then
       v_issue:=v_issue||jsonb_build_array(jsonb_build_object('code','primary_key_mismatch','table',v_name));
+    end if;
+    if v_dst_table->'foreign_keys' is distinct from v_src_table->'foreign_keys' then
+      v_issue:=v_issue||jsonb_build_array(jsonb_build_object('code','foreign_key_mismatch','table',v_name));
+    end if;
+    if v_dst_table->'other_constraints' is distinct from v_src_table->'other_constraints' then
+      v_issue:=v_issue||jsonb_build_array(jsonb_build_object('code','unique_or_check_constraint_mismatch','table',v_name));
+    end if;
+    if v_dst_table->'rls_enabled' is distinct from v_src_table->'rls_enabled'
+       or v_dst_table->'policies' is distinct from v_src_table->'policies' then
+      v_issue:=v_issue||jsonb_build_array(jsonb_build_object('code','rls_policy_mismatch','table',v_name));
     end if;
     for v_dst_col in select value from jsonb_array_elements(v_dst_table->'columns') loop
       if not exists(select 1 from jsonb_array_elements(v_src_table->'columns') sc where sc->>'name'=v_dst_col->>'name')
