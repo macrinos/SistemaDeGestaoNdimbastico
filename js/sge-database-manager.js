@@ -106,7 +106,7 @@
 
     const form = el('form');
     const emailGroup = el('div', 'fg mt');
-    const emailLabel = el('label', 'fl', 'E-mail do Administrador VIP');
+    const emailLabel = el('label', 'fl', 'E-mail do Administrador VIP (definido pelo SGE)');
     emailLabel.htmlFor = 'sge-switch-vip-email';
     const email = el('input', 'fc');
     email.id = 'sge-switch-vip-email';
@@ -114,6 +114,7 @@
     email.required = true;
     email.autocomplete = 'username';
     email.value = VIP_EMAIL;
+    email.readOnly = true;
     emailGroup.append(emailLabel, email);
     form.appendChild(emailGroup);
 
