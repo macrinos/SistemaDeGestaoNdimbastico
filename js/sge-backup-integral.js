@@ -44,8 +44,9 @@
   function keyOf(row, keys) { return JSON.stringify(keys.map(k => row && row[k])); }
   function preserveSecrets(existing, incoming) {
     if (Array.isArray(existing)) {
-      if (!Array.isArray(incoming)) incoming = [];
-      return existing.map((value,index) => preserveSecrets(value,incoming[index]));
+      const out = Array.isArray(incoming) ? incoming.slice() : [];
+      for (let index=0;index<existing.length;index++) out[index]=preserveSecrets(existing[index],out[index]);
+      return out;
     }
     if (!existing || typeof existing !== 'object') return incoming;
     const out = incoming && typeof incoming === 'object' && !Array.isArray(incoming) ? {...incoming} : {};
