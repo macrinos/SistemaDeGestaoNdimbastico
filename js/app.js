@@ -1808,6 +1808,7 @@ function initSupabase() {
       setTimeout(async () => {
         if (window.__SGE_AUTO_LOGS_ENABLED === false) return;
         await _marcarDocsPendentes();
+        if (window.__SGE_AUTO_LOGS_ENABLED === false) return;
         // O módulo SGESync faz a comparação integral nesta reconexão.
         // Aqui só se recupera a fila legada de comunicados/conversas.
         if ([..._syncQueue.values()].some(item => item.col !== 'historico')) {
