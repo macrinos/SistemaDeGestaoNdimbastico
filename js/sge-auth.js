@@ -5,9 +5,9 @@
   const clientReady = () => window._SB && window._SB._client && window._SB._client.auth;
   let client = null;
   let booted = false;
-  const OFFLINE_CREDENTIAL_KEY = 'sge_offline_credential_v1';
-  const OFFLINE_CREDENTIALS_KEY = 'sge_offline_credentials_v1';
-  const OFFLINE_PROFILES_KEY = 'sge_offline_profiles_v1';
+  const OFFLINE_CREDENTIAL_KEY = window._sgeProjectStorageKey('sge_offline_credential_v1');
+  const OFFLINE_CREDENTIALS_KEY = window._sgeProjectStorageKey('sge_offline_credentials_v1');
+  const OFFLINE_PROFILES_KEY = window._sgeProjectStorageKey('sge_offline_profiles_v1');
   const OFFLINE_PROFILE_MAX_AGE = 7 * 24 * 60 * 60 * 1000;
   const PBKDF2_ITERATIONS = 600000;
 
@@ -197,7 +197,7 @@
     try {
       let profiles = {};
       try { profiles = JSON.parse(localStorage.getItem(OFFLINE_PROFILES_KEY) || '{}') || {}; } catch (_) {}
-      const legacy = JSON.parse(localStorage.getItem('sge_offline_profile') || 'null');
+      const legacy = JSON.parse(localStorage.getItem(window._sgeProjectStorageKey('sge_offline_profile')) || 'null');
       const cached = profiles[String(userId)] ||
         (legacy && legacy.userId === userId ? legacy : null);
       if (!cached || cached.userId !== userId || !cached.profile || !cached.cachedAt) return null;
@@ -213,7 +213,7 @@
     try { profiles = JSON.parse(localStorage.getItem(OFFLINE_PROFILES_KEY) || '{}') || {}; } catch (_) {}
     profiles[String(userId)] = cached;
     localStorage.setItem(OFFLINE_PROFILES_KEY, JSON.stringify(profiles));
-    localStorage.setItem('sge_offline_profile', JSON.stringify(cached));
+    localStorage.setItem(window._sgeProjectStorageKey('sge_offline_profile'), JSON.stringify(cached));
   }
 
   function clearOfflineProfile(userId) {
@@ -221,10 +221,10 @@
       const profiles = JSON.parse(localStorage.getItem(OFFLINE_PROFILES_KEY) || '{}') || {};
       delete profiles[String(userId)];
       localStorage.setItem(OFFLINE_PROFILES_KEY, JSON.stringify(profiles));
-      const legacy = JSON.parse(localStorage.getItem('sge_offline_profile') || 'null');
-      if (!userId || (legacy && legacy.userId === userId)) localStorage.removeItem('sge_offline_profile');
+      const legacy = JSON.parse(localStorage.getItem(window._sgeProjectStorageKey('sge_offline_profile')) || 'null');
+      if (!userId || (legacy && legacy.userId === userId)) localStorage.removeItem(window._sgeProjectStorageKey('sge_offline_profile'));
     } catch (_) {
-      try { localStorage.removeItem('sge_offline_profile'); } catch (_) {}
+      try { localStorage.removeItem(window._sgeProjectStorageKey('sge_offline_profile')); } catch (_) {}
     }
   }
 
@@ -558,6 +558,10 @@
       client.auth.onAuthStateChange((event) => {
         if (event === 'SIGNED_OUT') {
           if (typeof finishInitialAuth === 'function') finishInitialAuth(true);
+          // Fechar explicitamente os listeners e retries do módulo de sync no logout.
+          if (window.SGESync && typeof window.SGESync.parar === 'function') {
+            window.SGESync.parar();
+          }
           window.__SGE_OFFLINE_MODE = false;
           window.currentUser = null;
           const status = document.getElementById('sge-connection-status');
