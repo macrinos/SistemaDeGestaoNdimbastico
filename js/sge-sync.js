@@ -68,10 +68,10 @@
   function _automaticLogsEnabled() { return window.__SGE_AUTO_LOGS_ENABLED !== false; }
   async function _loadAutomaticLogsControl() {
     const previous = window.__SGE_AUTO_LOGS_ENABLED;
-    if (previous === undefined) window.__SGE_AUTO_LOGS_ENABLED = true;
+    if (previous === undefined) window.__SGE_AUTO_LOGS_ENABLED = false;
     const fb = _SB();
     const client = fb && fb.db && fb.db._supabaseClient;
-    if (!client || typeof client.rpc !== 'function' || !_currentUser()) return true;
+    if (!client || typeof client.rpc !== 'function' || !_currentUser()) return false;
     const { data, error } = await client.rpc('sge_get_automatic_log_control');
     if (error) throw error;
     const enabled = data !== false;
@@ -1121,8 +1121,8 @@
     try {
       await _loadAutomaticLogsControl();
     } catch (error) {
-      window.__SGE_AUTO_LOGS_ENABLED = true;
-      console.warn('[SGE-SYNC] Não foi possível ler o controlo global da automação; mantém-se o comportamento anterior:', error && (error.message || error));
+      window.__SGE_AUTO_LOGS_ENABLED = false;
+      console.warn('[SGE-SYNC] Não foi possível validar o controlo global da automação; as rotinas automáticas ficam suspensas até nova leitura. Sync manual continua disponível:', error && (error.message || error));
     }
     _inicializado = true;
     // Hidratar a fila em segundo plano uma única vez. A sincronização manual
@@ -3204,6 +3204,10 @@
     if (!enabled) {
       if (_priorityNotesRetryTimer) clearTimeout(_priorityNotesRetryTimer);
       _priorityNotesRetryTimer = null;
+      if (_localWriteTimer) clearTimeout(_localWriteTimer);
+      _localWriteTimer = null;
+      if (_deleteFlushTimer) clearTimeout(_deleteFlushTimer);
+      _deleteFlushTimer = null;
       _pararListener('notas-importadas');
       console.log('[SGE-SYNC] Automação suspensa; canal Realtime e retries automáticos parados.');
       return;
