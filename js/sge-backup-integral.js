@@ -27,7 +27,7 @@
     ['academic_year_restore_staging',['restore_id','file_path','chunk_index']],
     /* snapshot técnico legado sem chave primária estável: excluído */
   ];
-  const SECRET_KEY = /(password|passwd|pwd|hash|verifier|credential|secret|access.?token|refresh.?token|service.?role.?key|anon.?key|api.?key|private.?key|jwt|session|token)/i;
+  const SECRET_KEY = /(password|passwd|pwd|senha|hash|verifier|credential|secret|access.?token|refresh.?token|service.?role.?key|anon.?key|api.?key|private.?key|jwt|session|token)/i;
   const OMIT_TABLES = new Set(['sge_system_reset_state']);
   const EXCLUDED_TABLES = ['sge_system_reset_state','sge_backup_notas_mac4_20261223'];
   const CHUNK = 500;
@@ -239,7 +239,19 @@
           byId.set(String(data.id),scrub(data));
         }
         for(const raw of (local[store]||[])) if(raw&&raw.id) byId.set(String(raw.id),scrub(raw));
-        for(const row of byId.values()) await dbPut(store,row);
+        for(const row of byId.values()) {
+          let restored=row;
+          // Credenciais nunca vêm do ZIP. Se já existirem neste dispositivo,
+          // preservá-las exactamente como estão, sem as exportar nem alterar.
+          if(store==='users'&&typeof window.dbGet==='function') {
+            const existing=await window.dbGet('users',row.id);
+            if(existing&&typeof existing==='object') {
+              restored={...row};
+              for(const [key,value] of Object.entries(existing)) if(SECRET_KEY.test(key)) restored[key]=value;
+            }
+          }
+          await dbPut(store,restored);
+        }
       }
       const cfgRows=parsed['dados/cfg.json']||[];
       const localCfg=Array.isArray(local.cfg)?local.cfg:[];
