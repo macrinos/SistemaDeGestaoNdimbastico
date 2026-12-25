@@ -207,6 +207,47 @@
       req.onerror=()=>reject(req.error);
     });
   }
+  async function listRecoveryArchives() {
+    const db = await openRecoveryDB();
+    try {
+      return await new Promise((resolve,reject) => {
+        const req=db.transaction('imports','readonly').objectStore('imports').getAll();
+        req.onsuccess=()=>resolve((req.result||[]).sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||''))));
+        req.onerror=()=>reject(req.error||new Error('Não foi possível consultar os arquivos de recuperação.'));
+      });
+    } finally { db.close(); }
+  }
+  async function readRecoveryArchive(archiveId) {
+    if (!archiveId) throw new Error('Identificador do arquivo de recuperação em falta.');
+    const db = await openRecoveryDB();
+    try {
+      const record = await new Promise((resolve,reject) => {
+        const req=db.transaction('imports','readonly').objectStore('imports').get(archiveId);
+        req.onsuccess=()=>resolve(req.result||null);
+        req.onerror=()=>reject(req.error);
+      });
+      if (!record) throw new Error('Arquivo de recuperação não encontrado.');
+      const chunks = await new Promise((resolve,reject) => {
+        const req=db.transaction('chunks','readonly').objectStore('chunks').getAll();
+        req.onsuccess=()=>resolve((req.result||[]).filter(row=>row.archiveId===archiveId));
+        req.onerror=()=>reject(req.error);
+      });
+      chunks.sort((a,b)=>String(a.path).localeCompare(String(b.path))||Number(a.offset)-Number(b.offset));
+      const files = {};
+      for (const chunk of chunks) {
+        if (chunk.path.startsWith('dados/indexeddb-local/')) {
+          const store=chunk.path.slice('dados/indexeddb-local/'.length).replace(/\.json$/,'');
+          if (!files['dados/indexeddb-local.json']) files['dados/indexeddb-local.json']={};
+          if (!files['dados/indexeddb-local.json'][store]) files['dados/indexeddb-local.json'][store]=[];
+          files['dados/indexeddb-local.json'][store].push(...chunk.rows);
+        } else {
+          if (!files[chunk.path]) files[chunk.path]=[];
+          files[chunk.path].push(...chunk.rows);
+        }
+      }
+      return {archiveId,manifest:record.manifest,files,report:record};
+    } finally { db.close(); }
+  }
   async function restoreRemote(manifest, parsed) {
     if (!manifest || manifest.schema_version !== '3.0.0' || !manifest.schema_snapshot) {
       throw new Error('Este ZIP não contém a assinatura de esquema necessária para o restauro remoto.');
@@ -400,5 +441,5 @@
       return report;
     } finally { recovery.close(); }
   }
-  window.SGEIntegralBackup={exportBackup,importBackup,restoreRemote};
+  window.SGEIntegralBackup={exportBackup,importBackup,restoreRemote,listRecoveryArchives,readRecoveryArchive};
 })();
