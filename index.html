@@ -58,10 +58,10 @@
 <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 
 <!-- Supabase init (depois do SDK) — com paginação automática e onSnapshot optimizado -->
-<script defer src="js/supabase-init.js?v=20261220-realtime-subscribe1"></script>
+<script defer src="js/supabase-init.js?v=log-ingest-auth-gate-20261224-multi-project-v1"></script>
 
 <!-- Módulo de sincronização em tempo real (ANTES do app.js) -->
-<script defer src="js/sge-sync.js?v=vip-startup-cache-v2-minipauta-lock-20261223"></script>
+<script defer src="js/sge-sync.js?v=vip-startup-cache-v2-auto-log-control-20261225-multi-project-v1"></script>
 <script defer src="js/sge-lazy-loader.js?v=tab-modules-v6-local-zip-20261224-main1898c29"></script>
 
 <!-- Módulos documentais, estatísticos, de importação e gestão: carregados sob-demanda pelo SGELazy. -->
@@ -70,8 +70,9 @@
 <script defer src="js/angola-locations.js"></script>
 
 <!-- Lógica principal -->
-<script defer src="js/app.js?v=integral-backup-server-export-20261225"></script>
+<script defer src="js/app.js?v=local-backup-zip-20261224-main1898c29-vip-log-control-20261224-log-ingest-optimizations-20261224-multi-project-v1-integral-backup-20261225-v1"></script>
 <script defer src="js/sge-backup-integral.js?v=20261225-integral-restore-schema-storage-v7"></script>
+<script defer src="js/sge-log-controls.js?v=vip-log-control-auto-20261225"></script>
 <!-- Gestão do Ano Lectivo carregada apenas ao solicitar encerramento ou consulta de arquivos. -->
 <!-- Módulos de documentos e modelos carregados sob-demanda. -->
 <!-- Patch de migração Excel → Supabase (garante escrita directa ao servidor) -->
@@ -96,7 +97,9 @@
 <script defer src="js/sge-perf2.js?v=local-first-20261220"></script>
 
 <!-- Supabase Auth: último módulo para substituir o login legado -->
-<script defer src="js/sge-auth.js"></script>
+<script defer src="js/sge-auth.js?v=multi-project-db-manager-20261225-v2"></script>
+<script defer src="js/sge-database-manager.js?v=supabase-db-manager-v16"></script>
+<script defer src="js/sge-database-transfer.js?v=supabase-db-transfer-v7"></script>
 <!-- Estilos -->
 <style>
   #sb-status,
@@ -237,6 +240,7 @@
         <button class="nav-btn" data-tab="users"><span class="nav-icon">👤</span>Gestão de Utilizadores<span id="users-pending-badge" style="display:none;margin-left:auto;background:#ef4444;color:#fff;border-radius:10px;padding:1px 7px;font-size:11px;font-weight:700"></span></button>
         <button class="nav-btn" data-tab="controlo"><span class="nav-icon">🔐</span>Controlo de Acessos</button>
         <button class="nav-btn" data-tab="historico"><span class="nav-icon">🔍</span>Histórico de Auditoria</button>
+        <button class="nav-btn" data-tab="log-consumption"><span class="nav-icon">📉</span>Controlo de Consumo de Logs</button>
       </div>
     </div>
   </div>
@@ -898,7 +902,7 @@
 
     <!-- CONTROLO DE ACESSOS -->
 <div class="tab-pane" id="tab-controlo">
-  <div class="sh">
+<div class="sh">
     <div class="sh-title">🔐 Controlo de Acessos</div>
     <div class="sh-actions">
       <button class="btn btn-p btn-sm" id="btn-salvar-controlo">💾 Guardar Permissões</button>
@@ -934,6 +938,15 @@
     <div id="controlo-juris-empty" style="font-size:12px;color:var(--tx3);padding:8px 0;display:none">Nenhum professor aprovado encontrado.</div>
   </div>
 </div>
+
+    <!-- CONTROLO VIP DE CONSUMO DE LOGS -->
+    <div class="tab-pane" id="tab-log-consumption">
+      <section class="card mt" id="sge-log-control-panel">
+        <div class="card-title mb">🛡️ Controlo VIP de Consumo de Logs</div>
+        <div class="alert a-in" style="margin-bottom:12px">As regras são aplicadas no servidor. Por omissão, todas as operações continuam permitidas. Os bloqueios não impedem o trabalho local nem eliminam dados pendentes.</div>
+        <div id="sge-log-control-content" aria-live="polite">Abra esta secção para carregar as regras.</div>
+      </section>
+    </div>
 
     <!-- PROFESSORES (apenas administradores) -->
     <div class="tab-pane" id="tab-professores">
@@ -1117,6 +1130,15 @@ Para efeitos legais lhe é passado o presente CERTIFICADO, conforme consta do pr
 
       <!-- SUB-ABA: SISTEMA (apenas para admins) -->
       <div id="def-sub-sistema" class="def-system-layout">
+
+        <section class="def-system-section" id="sge-database-manager-section">
+          <header class="def-section-heading">
+            <div><h3>🗄️ Gestão de Bases de Dados Supabase</h3><p>Registar projectos, validar a estrutura SGE e alternar sem misturar sessões ou dados locais.</p></div>
+          </header>
+          <div class="card" id="sge-database-manager-root">
+            <div class="alert a-in">A inicializar o gestor de bases de dados…</div>
+          </div>
+        </section>
 
         <section class="def-system-section">
           <header class="def-section-heading">
