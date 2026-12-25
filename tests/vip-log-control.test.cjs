@@ -200,3 +200,20 @@ test('falha ao carregar o painel global suspende a automação local por seguran
   assert.match(block, /window\.__SGE_AUTO_LOGS_ENABLED = false/);
   assert.match(block, /detail: \{ enabled: false \}/);
 });
+
+
+test('painel de consumo de logs tem entrada própria na Administração VIP', () => {
+  const html = read('index.html');
+  const app = read('js/app.js');
+  assert.match(html, /data-tab="log-consumption"[\s\S]*?Controlo de Consumo de Logs/);
+  assert.match(html, /id="tab-log-consumption"[\s\S]*?id="sge-log-control-content"/);
+  assert.match(app, /log-consumption:'Controlo de Consumo de Logs'/);
+  assert.match(app, /n === 'log-consumption'[\s\S]*?SGELogControls\.load\(\)/);
+});
+
+test('painel de consumo de logs rejeita perfis que não sejam Admin VIP', () => {
+  const app = read('js/app.js');
+  const panel = read('js/sge-log-controls.js');
+  assert.match(app, /\['definicoes','users','controlo','historico','log-consumption'\]\.includes\(name\)/);
+  assert.match(panel, /user\.role \|\| ''\)\.toLowerCase\(\) === 'admin' && user\.isVip === true/);
+});
