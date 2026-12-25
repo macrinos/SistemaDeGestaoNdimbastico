@@ -479,7 +479,30 @@
       return {archiveId,manifest:record.manifest,files,report:record};
     } finally { db.close(); }
   }
-  async function restoreRemote(manifest, parsed) {
+  async function saveRestoreCheckpoint(archiveId, patch) {
+    if (!archiveId) return;
+    const db = await openRecoveryDB();
+    try {
+      const record = await new Promise((resolve,reject) => {
+        const req=db.transaction('imports','readonly').objectStore('imports').get(archiveId);
+        req.onsuccess=()=>resolve(req.result||null);
+        req.onerror=()=>reject(req.error||new Error('Não foi possível ler o arquivo de recuperação.'));
+      });
+      if (!record) throw new Error('Arquivo de recuperação não encontrado para guardar o progresso remoto.');
+      await recoveryPut(db,'imports',{...record,...patch,updatedAt:now()});
+    } finally { db.close(); }
+  }
+  function isTransientRestoreError(error) {
+    const status=Number(error&&(error.status||error.statusCode||error.context&&error.context.status)||0);
+    const code=String(error&&error.code||'');
+    const message=String(error&&error.message||error||'');
+    return [408,425,429].includes(status)||status>=500||/^08/.test(code)||
+      /network|fetch failed|failed to fetch|connection reset|timed? out|temporar|gateway/i.test(message);
+  }
+  async function restoreRemote(manifest, parsed, options) {
+    options=options||{};
+    const archiveId=options.archiveId||null;
+    let restoreId=options.restoreId||null;
     if (!manifest || manifest.schema_version !== '3.0.0' || !manifest.schema_snapshot) {
       throw new Error('Este ZIP não contém a assinatura de esquema necessária para o restauro remoto.');
     }
@@ -499,91 +522,199 @@
       return {status:'blocked_local_conflicts',pendingConflicts,pendingLocalCount,
         reason:'Existem alterações locais pendentes com conflitos de identidade ou de conteúdo. O restauro remoto foi bloqueado para evitar perda de dados.'};
     }
-    const pendingNotice = pendingLocalCount
-      ? ' Existem ' + pendingLocalCount + ' alterações locais pendentes e eliminações registadas que serão preservadas na fila local e NÃO serão aplicadas nesta transacção remota; poderão ser sincronizadas manualmente depois.'
-      : '';
-    const conflictNotice = pendingConflicts.length
-      ? ' Foram identificados ' + pendingConflicts.length + ' conflitos locais que exigem revisão.'
-      : '';
-    if (!confirm('Iniciar o restauro remoto? Os registos correspondentes serão actualizados por chave primária. Os registos que não constam do ZIP NÃO serão apagados. Credenciais e Supabase Auth ficam protegidos.' + pendingNotice + conflictNotice)) return {status:'cancelled',pendingConflicts,pendingLocalCount};
-    const begun = await sb.rpc('sge_backup_restore_begin', {p_manifest:manifest});
-    if (begun.error || !begun.data || !begun.data.restore_id) {
-      throw new Error('Não foi possível iniciar a preparação remota: ' + (begun.error && begun.error.message || 'resposta inválida'));
+
+    let currentStatus=null;
+    let commitResult=null;
+    let diagnosticData=null;
+    let businessCommitCompleted=false;
+    if (restoreId) {
+      const statusCheck=await sb.rpc('sge_backup_restore_status',{p_restore_id:restoreId});
+      if (statusCheck.error || !statusCheck.data) {
+        throw new Error('Não foi possível recuperar o estado do restauro ' + restoreId + ': ' +
+          (statusCheck.error&&statusCheck.error.message||'resposta inválida'));
+      }
+      currentStatus=statusCheck.data;
+      if (currentStatus.status==='aborted') {
+        throw new Error('O processo remoto ' + restoreId + ' já foi cancelado e não pode ser retomado.');
+      }
+      if (currentStatus.status==='committed') {
+        businessCommitCompleted=true;
+        commitResult={...(currentStatus.result||{}),status:'committed',restore_id:restoreId};
+        diagnosticData=currentStatus.diagnostic||null;
+      } else if (currentStatus.status!=='staging') {
+        throw new Error('O processo remoto ' + restoreId + ' está num estado não retomável: ' + currentStatus.status);
+      } else if (!Array.isArray(currentStatus.staged_chunks)) {
+        throw new Error('A base de dados ainda não disponibiliza o progresso dos blocos. Aplique a migração de retoma antes de continuar.');
+      }
+    } else {
+      const pendingNotice = pendingLocalCount
+        ? ' Existem ' + pendingLocalCount + ' alterações locais pendentes e eliminações registadas que serão preservadas na fila local e NÃO serão aplicadas nesta transacção remota; poderão ser sincronizadas manualmente depois.'
+        : '';
+      if (!confirm('Iniciar o restauro remoto? Os registos correspondentes serão actualizados por chave primária. Os registos que não constam do ZIP NÃO serão apagados. Credenciais e Supabase Auth ficam protegidos.' + pendingNotice)) {
+        return {status:'cancelled',pendingConflicts,pendingLocalCount};
+      }
+      const begun = await sb.rpc('sge_backup_restore_begin', {p_manifest:manifest});
+      if (begun.error || !begun.data || !begun.data.restore_id) {
+        throw new Error('Não foi possível iniciar a preparação remota: ' + (begun.error && begun.error.message || 'resposta inválida'));
+      }
+      restoreId=begun.data.restore_id;
+      try {
+        await saveRestoreCheckpoint(archiveId,{restoreId,remoteRestore:'staging',remoteRestoreError:null});
+      } catch(checkpointError) {
+        throw new Error('O processo remoto foi iniciado com o ID '+restoreId+
+          ', mas não foi possível guardar esse ID na recuperação local: '+
+          (checkpointError&&checkpointError.message||String(checkpointError)));
+      }
+      const statusCheck=await sb.rpc('sge_backup_restore_status',{p_restore_id:restoreId});
+      if (statusCheck.error || !statusCheck.data || !Array.isArray(statusCheck.data.staged_chunks)) {
+        throw new Error('O processo foi iniciado (' + restoreId + '), mas não foi possível consultar os blocos preparados. O estado remoto foi preservado.');
+      }
+      currentStatus=statusCheck.data;
     }
-    const restoreId = begun.data.restore_id;
-    let businessCommitCompleted = false;
-    const abort = async () => {
-      if (!businessCommitCompleted) {
-        try { await sb.rpc('sge_backup_restore_abort', {p_restore_id:restoreId}); } catch (_) {}
-      }
-    };
+
     try {
-      for (const item of manifest.remote_tables || []) {
-        const table = String(item.name || '');
-        const rows = parsed['dados/' + table + '.json'];
-        if (!Array.isArray(rows)) throw new Error('O ZIP não contém uma lista válida para a tabela ' + table + '.');
-        const batches = rows.length ? Math.ceil(rows.length / 500) : 1;
-        for (let index=0; index<batches; index++) {
-          const block = rows.slice(index*500,(index+1)*500);
-          const staged = await sb.rpc('sge_backup_restore_stage', {
-            p_restore_id:restoreId,p_table:table,p_chunk_index:index,p_rows:block
-          });
-          if (staged.error) throw new Error('Falha ao preparar ' + table + ' bloco ' + index + ': ' + staged.error.message);
+      if (!businessCommitCompleted) {
+        const stagedMap=new Map();
+        for (const item of currentStatus.staged_chunks) {
+          const key=String(item.table_name||'')+':'+Number(item.chunk_index);
+          stagedMap.set(key,Number(item.row_count));
         }
-      }
-      const diagnosed = await sb.rpc('sge_backup_restore_diagnose', {p_restore_id:restoreId});
-      if (diagnosed.error || !diagnosed.data) {
-        throw new Error('Não foi possível concluir o diagnóstico remoto: ' + (diagnosed.error && diagnosed.error.message || 'resposta inválida'));
-      }
-      if (diagnosed.data.compatible !== true) {
-        await abort();
-        return {status:'blocked',restoreId,diagnostic:diagnosed.data};
-      }
-      if (!confirm('Diagnóstico aprovado. Foram verificadas as tabelas, colunas, tipos, chaves, restrições, políticas RLS, contagens, blocos e referências Auth. Confirmar agora a aplicação transaccional dos dados e a reposição posterior dos ficheiros escolares?')) {
-        await abort();
-        return {status:'cancelled_after_diagnosis',restoreId,diagnostic:diagnosed.data};
-      }
-      const committed = await sb.rpc('sge_backup_restore_commit', {p_restore_id:restoreId});
-      let commitResult=committed.data;
-      if (committed.error || !commitResult || commitResult.status !== 'committed') {
-        const statusCheck=await sb.rpc('sge_backup_restore_status',{p_restore_id:restoreId});
-        if(statusCheck.error||!statusCheck.data||statusCheck.data.status!=='committed') {
-          throw new Error('A transacção remota não foi confirmada: ' +
-            (committed.error && committed.error.message || statusCheck.error && statusCheck.error.message || 'estado não confirmado'));
+        const tasks=[];
+        for (const item of manifest.remote_tables || []) {
+          const table=String(item.name||'');
+          const rows=parsed['dados/'+table+'.json'];
+          if (!Array.isArray(rows)) throw new Error('O ZIP não contém uma lista válida para a tabela '+table+'.');
+          const batches=rows.length?Math.ceil(rows.length/500):1;
+          for(let index=0;index<batches;index++) {
+            const block=rows.slice(index*500,(index+1)*500);
+            const key=table+':'+index;
+            if(stagedMap.has(key)) {
+              if(stagedMap.get(key)!==block.length) {
+                throw new Error('O bloco já preparado '+key+' tem uma contagem diferente da cópia local. Não foi sobrescrito.');
+              }
+              continue;
+            }
+            tasks.push({table,index,block});
+          }
         }
-        commitResult={...statusCheck.data.result,status:'committed',restore_id:restoreId};
+
+        let cursor=0;
+        let completed=0;
+        let workerFailure=null;
+        let checkpointChain=Promise.resolve();
+        async function stageWorker() {
+          while(cursor<tasks.length&&!workerFailure) {
+            const task=tasks[cursor++];
+            let lastError=null;
+            for(let attempt=0;attempt<=3;attempt++) {
+              try {
+                const staged=await sb.rpc('sge_backup_restore_stage',{
+                  p_restore_id:restoreId,p_table:task.table,p_chunk_index:task.index,p_rows:task.block
+                });
+                if(staged.error) throw staged.error;
+                lastError=null;
+                break;
+              } catch(error) {
+                lastError=error;
+                if(attempt===3||!isTransientRestoreError(error)) break;
+                await new Promise(resolve=>setTimeout(resolve,600*Math.pow(2,attempt)));
+              }
+            }
+            if(lastError) {
+              workerFailure=new Error('Falha ao preparar '+task.table+' bloco '+task.index+': '+
+                (lastError.message||String(lastError)));
+              break;
+            }
+            completed++;
+            if(completed%5===0||completed===tasks.length) {
+              checkpointChain=checkpointChain.then(()=>saveRestoreCheckpoint(archiveId,{
+                restoreId,remoteRestore:'staging',remoteChunksCompleted:stagedMap.size+completed,
+                remoteChunksRemaining:tasks.length-completed,remoteRestoreError:null
+              }));
+            }
+          }
+        }
+        await Promise.all(Array.from({length:Math.min(3,Math.max(1,tasks.length))},()=>stageWorker()));
+        await checkpointChain;
+        if(workerFailure) throw workerFailure;
+
+        const diagnosed=await sb.rpc('sge_backup_restore_diagnose',{p_restore_id:restoreId});
+        if(diagnosed.error||!diagnosed.data) {
+          throw new Error('Não foi possível concluir o diagnóstico remoto: '+
+            (diagnosed.error&&diagnosed.error.message||'resposta inválida'));
+        }
+        diagnosticData=diagnosed.data;
+        if(diagnosticData.compatible!==true) {
+          await saveRestoreCheckpoint(archiveId,{restoreId,remoteRestore:'blocked',remoteDiagnostic:diagnosticData});
+          return {status:'blocked',restoreId,diagnostic:diagnosticData,pendingLocalCount};
+        }
+        if(!confirm('Diagnóstico aprovado. Foram verificadas as tabelas, colunas, tipos, chaves, restrições, políticas RLS, contagens, blocos e referências Auth. Confirmar agora a aplicação transaccional dos dados e a reposição posterior dos ficheiros escolares?')) {
+          await saveRestoreCheckpoint(archiveId,{restoreId,remoteRestore:'ready_to_commit',remoteDiagnostic:diagnosticData});
+          return {status:'cancelled_after_diagnosis',restoreId,diagnostic:diagnosticData,pendingLocalCount};
+        }
+        const committed=await sb.rpc('sge_backup_restore_commit',{p_restore_id:restoreId});
+        commitResult=committed.data;
+        if(committed.error||!commitResult||commitResult.status!=='committed') {
+          const statusCheck=await sb.rpc('sge_backup_restore_status',{p_restore_id:restoreId});
+          if(statusCheck.error||!statusCheck.data||statusCheck.data.status!=='committed') {
+            throw new Error('A transacção remota não foi confirmada: '+
+              (committed.error&&committed.error.message||statusCheck.error&&statusCheck.error.message||'estado não confirmado'));
+          }
+          commitResult={...(statusCheck.data.result||{}),status:'committed',restore_id:restoreId};
+          diagnosticData=statusCheck.data.diagnostic||diagnosticData;
+        }
+        businessCommitCompleted=true;
       }
-      businessCommitCompleted = true;
-      // O trigger de limpeza dos blocos anexa ao diagnóstico os ajustes feitos
-      // para referências Auth inexistentes, sem criar nem modificar contas.
-      const finalStatus = await sb.rpc('sge_backup_restore_status',{p_restore_id:restoreId});
-      if (!finalStatus.error && finalStatus.data && finalStatus.data.status === 'committed') {
-        if (finalStatus.data.diagnostic) diagnosed.data = finalStatus.data.diagnostic;
-        const authAdjustments = finalStatus.data.diagnostic && finalStatus.data.diagnostic.auth_adjustments;
-        if (authAdjustments) commitResult = {...commitResult,auth_adjustments:authAdjustments};
+
+      const finalStatus=await sb.rpc('sge_backup_restore_status',{p_restore_id:restoreId});
+      if(!finalStatus.error&&finalStatus.data&&finalStatus.data.status==='committed') {
+        if(finalStatus.data.diagnostic) diagnosticData=finalStatus.data.diagnostic;
+        const authAdjustments=diagnosticData&&diagnosticData.auth_adjustments;
+        if(authAdjustments) commitResult={...commitResult,auth_adjustments:authAdjustments};
       }
-      const assetErrors = [];
-      for (const asset of assets) {
+      await saveRestoreCheckpoint(archiveId,{restoreId,remoteRestore:'committed',remoteRestoreError:null,
+        remoteDiagnostic:diagnosticData,remoteResult:commitResult});
+      const assetErrors=[];
+      for(const asset of assets) {
         try {
-          const restoredAsset = await sb.functions.invoke('sge-backup-integral', {
+          const restoredAsset=await sb.functions.invoke('sge-backup-integral',{
             body:{action:'restore_storage_asset',bucket:asset.bucket,path:asset.path,
               content_type:asset.content_type,base64:asset.base64}
           });
-          if (restoredAsset.error || !restoredAsset.data || restoredAsset.data.restored !== true) {
-            assetErrors.push({path:asset.path,error:restoredAsset.data && restoredAsset.data.error ||
-              restoredAsset.error && restoredAsset.error.message || 'resposta inválida'});
+          if(restoredAsset.error||!restoredAsset.data||restoredAsset.data.restored!==true) {
+            assetErrors.push({path:asset.path,error:restoredAsset.data&&restoredAsset.data.error||
+              restoredAsset.error&&restoredAsset.error.message||'resposta inválida'});
           }
-        } catch (assetError) {
-          assetErrors.push({path:asset.path,error:assetError && assetError.message || String(assetError)});
+        } catch(assetError) {
+          assetErrors.push({path:asset.path,error:assetError&&assetError.message||String(assetError)});
         }
       }
-      return {status:assetErrors.length?'committed_with_asset_errors':'committed',restoreId,
-        result:commitResult,diagnostic:diagnosed.data,assetErrors,pendingLocalCount};
-    } catch (error) {
-      await abort();
+      const result={status:assetErrors.length?'committed_with_asset_errors':'committed',restoreId,
+        result:commitResult,diagnostic:diagnosticData,assetErrors,pendingLocalCount};
+      await saveRestoreCheckpoint(archiveId,{remoteRestore:result.status,remoteRestoreDetails:result});
+      return result;
+    } catch(error) {
+      if(!businessCommitCompleted) {
+        await saveRestoreCheckpoint(archiveId,{restoreId,remoteRestore:'staging_preserved',
+          remoteRestoreError:error&&error.message||String(error)}).catch(()=>{});
+        throw new Error((error&&error.message||String(error))+
+          ' A preparação remota foi preservada para retoma. ID do restauro: '+restoreId+'.');
+      }
       throw error;
     }
   }
+  async function resumeRemoteRestore(archiveId, restoreIdOverride) {
+    const archive=await readRecoveryArchive(archiveId);
+    const restoreId=restoreIdOverride||archive.report&&archive.report.restoreId;
+    if(!restoreId) {
+      throw new Error('Este arquivo local ainda não tem o ID remoto associado. Indique o ID do processo staging para retomar.');
+    }
+    const result=await restoreRemote(archive.manifest,archive.files,{archiveId,restoreId,resume:true});
+    await saveRestoreCheckpoint(archiveId,{restoreId,remoteRestore:result.status,remoteRestoreDetails:result});
+    return result;
+  }
+
+
   async function importBackup(file) {
     if (!file || !/\.zip$/i.test(file.name||'')) throw new Error('Seleccione um ficheiro ZIP válido.');
     const JSZip = window.JSZip || (window.SGELazy && await window.SGELazy.loadFeature('backup-zip',['https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js']), window.JSZip);
@@ -763,8 +894,9 @@
       toast('ZIP validado e guardado integralmente na área local de recuperação. A reposição operacional local foi aplicada.'+(userEmailConflicts.length?' Foram ignorados '+userEmailConflicts.length+' registo(s) de utilizador com emails duplicados; as contas existentes foram preservadas. Consulte o relatório.':''),'success');
       if (manifest.schema_version === '3.0.0' && manifest.schema_snapshot) {
         try {
-          const remote = await restoreRemote(manifest,parsed);
+          const remote = await restoreRemote(manifest,parsed,{archiveId});
           report.remoteRestore = remote.status;
+          report.restoreId = remote.restoreId || report.restoreId || null;
           report.remoteRestoreDetails = remote;
           report.remoteRestoreReason = remote.status==='committed'||remote.status==='committed_with_asset_errors'
             ? 'A transacção de dados foi confirmada; os recursos Storage foram processados após o commit.'
@@ -772,8 +904,10 @@
               ? 'O diagnóstico bloqueou o restauro antes de qualquer alteração de dados.'
               : remote.status==='blocked_local_conflicts'
                 ? 'Existem conflitos locais pendentes; nenhum dado remoto foi aplicado até à sua resolução.'
-                : remote.status==='cancelled'||remote.status==='cancelled_after_diagnosis'
-                ? 'O restauro foi cancelado e os blocos temporários foram descartados.'
+                : remote.status==='cancelled'
+                ? 'O início do restauro foi cancelado; não foi criado nenhum processo remoto.'
+                : remote.status==='cancelled_after_diagnosis'
+                ? 'A confirmação foi adiada; os blocos preparados permanecem guardados para retoma.'
                 : 'Consulte os detalhes do processo de restauro.';
           await recoveryPut(recovery,'imports',{id:archiveId,...report});
           if (remote.status === 'committed') {
@@ -790,17 +924,22 @@
           else if (remote.status === 'committed_with_asset_errors') toast('Os dados foram restaurados, mas alguns ficheiros do Storage falharam. Consulte o relatório de recursos.'+(remote.pendingLocalCount?' As alterações locais pendentes continuam na fila de sincronização.':''),'warning');
           else if (remote.status === 'blocked') toast('Restauro remoto bloqueado pelo diagnóstico. Nenhum dado remoto foi aplicado. Consulte o relatório.','warning');
           else if (remote.status === 'blocked_local_conflicts') toast('Restauro remoto bloqueado: existem conflitos locais pendentes que precisam de resolução. Os dados permanecem preservados na recuperação local e na fila de sincronização.','warning');
-          else if (remote.status === 'cancelled' || remote.status === 'cancelled_after_diagnosis') toast('Restauro remoto cancelado. Nenhum dado de negócio foi aplicado e os blocos temporários foram descartados.','warning');
+          else if (remote.status === 'cancelled') toast('Início do restauro cancelado. Nenhum processo remoto foi criado.','warning');
+          else if (remote.status === 'cancelled_after_diagnosis') toast('Confirmação adiada. Os blocos preparados permanecem guardados para retoma; nenhum dado de negócio foi aplicado.','warning');
         } catch (remoteError) {
-          report.remoteRestore = 'failed_or_unavailable';
+          report.remoteRestore = 'failed_or_needs_status_check';
           report.remoteRestoreReason = remoteError && remoteError.message || String(remoteError);
-          await recoveryPut(recovery,'imports',{id:archiveId,...report});
-          toast('A recuperação local foi concluída; o restauro remoto não foi aplicado: ' + report.remoteRestoreReason,'warning');
+          // Não substituir o estado persistido: o commit pode já ter sido concluído
+          // antes de uma falha posterior ao confirmar o estado ou repor os recursos.
+          await saveRestoreCheckpoint(archiveId,{
+            remoteRestoreReason:report.remoteRestoreReason
+          }).catch(()=>{});
+          toast('A recuperação local foi concluída, mas ocorreu uma falha durante o restauro remoto. Consulte o estado do processo antes de repetir: ' + report.remoteRestoreReason,'warning');
         }
       }
       if(typeof window.loadDash==='function') window.loadDash();
       return report;
     } finally { recovery.close(); }
   }
-  window.SGEIntegralBackup={exportBackup,importBackup,restoreRemote,listRecoveryArchives,readRecoveryArchive};
+  window.SGEIntegralBackup={exportBackup,importBackup,restoreRemote,resumeRemoteRestore,listRecoveryArchives,readRecoveryArchive};
 })();
