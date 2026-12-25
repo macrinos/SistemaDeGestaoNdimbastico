@@ -93,6 +93,7 @@
   async function switchProject(project, root) {
     if (!confirm(
       'Alternar para "' + project.label + '"?\n\n' +
+      'IMPORTANTE: a validação RPC não confirma que o Administrador VIP existe ou consegue iniciar sessão nesta base. As credenciais da MCN não são partilhadas. Conclui primeiro o provisionamento Auth/VIP no destino.\n\n' +
       'A sessão Supabase de cada projecto é independente. A IndexedDB, as filas offline e as caches ficam separadas por projecto.\n\n' +
       'As alterações pendentes da origem permanecem guardadas na origem e não serão enviadas para o destino.\n\n' +
       'Fecha os outros separadores do SGE antes de continuar para evitar perder formulários ainda não guardados.'
@@ -789,7 +790,7 @@
     root.replaceChildren();
 
     const intro = el('div', 'alert a-in');
-    intro.textContent = 'Esta etapa permite registar e alternar entre projectos Supabase com a RPC base do SGE. Sem sessão, valida-se a RPC; com sessão VIP, também se confirma o perfil e a tabela cfg. Cada projecto mantém a sua própria sessão, IndexedDB e fila offline. Não introduzas aqui chaves service_role, secret keys, tokens de gestão ou passwords.';
+    intro.textContent = 'Esta etapa permite registar e alternar entre projectos Supabase. A validação apenas por RPC confirma a instalação base, não confirma a existência nem a palavra-passe do Administrador VIP. Antes de alternar, conclui e valida o provisionamento Auth/VIP no projecto de destino. Cada projecto mantém a sua própria sessão, IndexedDB e fila offline. Não introduzas aqui chaves service_role, secret keys, tokens de gestão ou passwords.';
     root.appendChild(intro);
 
     const activeBox = el('div', 'card');
