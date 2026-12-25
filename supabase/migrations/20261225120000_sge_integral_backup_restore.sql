@@ -46,7 +46,7 @@ $$;
 create or replace function private.sge_backup_schema_snapshot()
 returns jsonb
 language sql stable security definer
-set search_path=pg_catalog,public
+set search_path=pg_catalog
 as $$
 with allowed as (
   select unnest(private.sge_backup_restore_tables()) as table_name
@@ -183,7 +183,7 @@ revoke all on function private.sge_backup_preserve_secrets(jsonb,jsonb) from pub
 create or replace function public.sge_backup_schema_snapshot()
 returns jsonb
 language sql stable security definer
-set search_path=pg_catalog,public,private
+set search_path=pg_catalog,private
 as $$ select private.sge_backup_schema_snapshot(); $$;
 revoke all on function public.sge_backup_schema_snapshot() from public,anon,authenticated;
 grant execute on function public.sge_backup_schema_snapshot() to service_role;
@@ -191,7 +191,7 @@ grant execute on function public.sge_backup_schema_snapshot() to service_role;
 create or replace function public.sge_backup_restore_begin(p_manifest jsonb)
 returns jsonb
 language plpgsql security definer
-set search_path=public,private,auth,pg_temp
+set search_path=pg_catalog
 as $$
 declare v_id uuid;
 begin
@@ -231,7 +231,7 @@ create or replace function public.sge_backup_restore_stage(
 )
 returns jsonb
 language plpgsql security definer
-set search_path=public,private,pg_temp
+set search_path=pg_catalog
 as $$
 declare v_job public.sge_backup_restore_jobs%rowtype; v_count integer;
 begin
@@ -273,7 +273,7 @@ $$;
 create or replace function public.sge_backup_restore_diagnose(p_restore_id uuid)
 returns jsonb
 language plpgsql security definer
-set search_path=public,private,auth,pg_temp
+set search_path=pg_catalog
 as $$
 declare
   v_job public.sge_backup_restore_jobs%rowtype;
@@ -383,7 +383,7 @@ $$;
 create or replace function public.sge_backup_restore_abort(p_restore_id uuid)
 returns jsonb
 language plpgsql security definer
-set search_path=public,private,pg_temp
+set search_path=pg_catalog
 as $$
 begin
   if auth.uid() is null or not private.is_admin_vip() then
@@ -401,7 +401,7 @@ $$;
 create or replace function public.sge_backup_restore_commit(p_restore_id uuid)
 returns jsonb
 language plpgsql security definer
-set search_path=public,private,auth,pg_temp
+set search_path=pg_catalog
 as $$
 declare
   v_job public.sge_backup_restore_jobs%rowtype;
