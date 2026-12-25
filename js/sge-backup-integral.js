@@ -558,7 +558,13 @@
         throw new Error('Não foi possível iniciar a preparação remota: ' + (begun.error && begun.error.message || 'resposta inválida'));
       }
       restoreId=begun.data.restore_id;
-      await saveRestoreCheckpoint(archiveId,{restoreId,remoteRestore:'staging',remoteRestoreError:null});
+      try {
+        await saveRestoreCheckpoint(archiveId,{restoreId,remoteRestore:'staging',remoteRestoreError:null});
+      } catch(checkpointError) {
+        throw new Error('O processo remoto foi iniciado com o ID '+restoreId+
+          ', mas não foi possível guardar esse ID na recuperação local: '+
+          (checkpointError&&checkpointError.message||String(checkpointError)));
+      }
       const statusCheck=await sb.rpc('sge_backup_restore_status',{p_restore_id:restoreId});
       if (statusCheck.error || !statusCheck.data || !Array.isArray(statusCheck.data.staged_chunks)) {
         throw new Error('O processo foi iniciado (' + restoreId + '), mas não foi possível consultar os blocos preparados. O estado remoto foi preservado.');
@@ -898,8 +904,10 @@
               ? 'O diagnóstico bloqueou o restauro antes de qualquer alteração de dados.'
               : remote.status==='blocked_local_conflicts'
                 ? 'Existem conflitos locais pendentes; nenhum dado remoto foi aplicado até à sua resolução.'
-                : remote.status==='cancelled'||remote.status==='cancelled_after_diagnosis'
-                ? 'O restauro foi cancelado e os blocos temporários foram descartados.'
+                : remote.status==='cancelled'
+                ? 'O início do restauro foi cancelado; não foi criado nenhum processo remoto.'
+                : remote.status==='cancelled_after_diagnosis'
+                ? 'A confirmação foi adiada; os blocos preparados permanecem guardados para retoma.'
                 : 'Consulte os detalhes do processo de restauro.';
           await recoveryPut(recovery,'imports',{id:archiveId,...report});
           if (remote.status === 'committed') {
@@ -916,7 +924,8 @@
           else if (remote.status === 'committed_with_asset_errors') toast('Os dados foram restaurados, mas alguns ficheiros do Storage falharam. Consulte o relatório de recursos.'+(remote.pendingLocalCount?' As alterações locais pendentes continuam na fila de sincronização.':''),'warning');
           else if (remote.status === 'blocked') toast('Restauro remoto bloqueado pelo diagnóstico. Nenhum dado remoto foi aplicado. Consulte o relatório.','warning');
           else if (remote.status === 'blocked_local_conflicts') toast('Restauro remoto bloqueado: existem conflitos locais pendentes que precisam de resolução. Os dados permanecem preservados na recuperação local e na fila de sincronização.','warning');
-          else if (remote.status === 'cancelled' || remote.status === 'cancelled_after_diagnosis') toast('Restauro remoto cancelado. Nenhum dado de negócio foi aplicado e os blocos temporários foram descartados.','warning');
+          else if (remote.status === 'cancelled') toast('Início do restauro cancelado. Nenhum processo remoto foi criado.','warning');
+          else if (remote.status === 'cancelled_after_diagnosis') toast('Confirmação adiada. Os blocos preparados permanecem guardados para retoma; nenhum dado de negócio foi aplicado.','warning');
         } catch (remoteError) {
           report.remoteRestore = 'staging_preserved';
           report.remoteRestoreReason = remoteError && remoteError.message || String(remoteError);
