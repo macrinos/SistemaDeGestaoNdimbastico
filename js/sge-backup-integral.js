@@ -143,6 +143,12 @@
           ? NOTE_GRADE_FIELDS.filter(key=>Object.prototype.hasOwnProperty.call(source,key))
           : (Array.isArray(source._syncChangedFields)?source._syncChangedFields.filter(key=>NOTE_GRADE_FIELDS.includes(key)):[]);
         if(!fields.length) conflicts.push({table,id,reason:'nota_pendente_sem_campos_de_classificacao_identificados'});
+        else if(existing&&source._syncExpectedFields&&typeof source._syncExpectedFields==='object'&&
+          fields.some(field=>Object.prototype.hasOwnProperty.call(source._syncExpectedFields,field)&&
+            !Object.is(source._syncExpectedFields[field]===undefined?null:source._syncExpectedFields[field],
+              existing.data&&existing.data[field]===undefined?null:existing.data&&existing.data[field]))) {
+          conflicts.push({table,id,reason:'nota_alterada_no_servidor_depois_da_edicao_local'});
+        }
       } else if(table==='historico'&&existing) {
         const clean=cleanLocalPendingRecord(source),existingData=existing.data||{};
         if(Object.keys(clean).some(key=>JSON.stringify(existingData[key])!==JSON.stringify(clean[key]))) {
