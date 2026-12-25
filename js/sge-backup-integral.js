@@ -42,6 +42,19 @@
     return out;
   }
   function keyOf(row, keys) { return JSON.stringify(keys.map(k => row && row[k])); }
+  function preserveSecrets(existing, incoming) {
+    if (Array.isArray(existing)) {
+      if (!Array.isArray(incoming)) incoming = [];
+      return existing.map((value,index) => preserveSecrets(value,incoming[index]));
+    }
+    if (!existing || typeof existing !== 'object') return incoming;
+    const out = incoming && typeof incoming === 'object' && !Array.isArray(incoming) ? {...incoming} : {};
+    for (const [key,value] of Object.entries(existing)) {
+      if (SECRET_KEY.test(key)) out[key] = value;
+      else if (value && typeof value === 'object') out[key] = preserveSecrets(value,out[key]);
+    }
+    return out;
+  }
   function toast(message, type) { if (typeof window.toast === 'function') window.toast(message,type||'info',7000); }
   async function client() {
     const sb = window._SB && window._SB.db && window._SB.db._supabaseClient;
@@ -246,10 +259,7 @@
           // preservá-las exactamente como estão, sem as exportar nem alterar.
           if(store==='users'&&typeof window.dbGet==='function') {
             const existing=await window.dbGet('users',row.id);
-            if(existing&&typeof existing==='object') {
-              restored={...row};
-              for(const [key,value] of Object.entries(existing)) if(SECRET_KEY.test(key)) restored[key]=value;
-            }
+            if(existing&&typeof existing==='object') restored=preserveSecrets(existing,row);
           }
           await dbPut(store,restored);
         }
