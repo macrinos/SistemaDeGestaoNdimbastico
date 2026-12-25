@@ -61,6 +61,11 @@
       const id=String(item.recordId || item.data.id || String(item.id||'').split('/').pop());
       if (id) pending.set(id,{id,data:item.data,store:item.store||null});
     }
+    for (const item of (local.custom_config_pending || [])) {
+      if (item && item.table===table && item.id && item.data) {
+        pending.set(String(item.id),{id:String(item.id),data:item.data,store:'__custom_config__'});
+      }
+    }
     const store=Object.keys(LOCAL_PENDING_TABLES).find(name=>LOCAL_PENDING_TABLES[name]===table);
     if (store) {
       for (const row of (local[store] || [])) {
@@ -163,6 +168,10 @@
           });
         }
       }
+      try {
+        const pendingRaw=localStorage.getItem('sge_sync_pending_rqmkhnzuovpcgrsbbcdm_config_permissoes_professores');
+        if(pendingRaw) result.custom_config_pending=[{table:'config',id:'permissoes_professores',data:JSON.parse(pendingRaw)}];
+      } catch (_) {}
       return result;
     } finally { db.close(); }
   }
