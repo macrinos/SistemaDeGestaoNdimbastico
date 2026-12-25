@@ -13338,6 +13338,10 @@ async function ensureBackupZipLibrary(){
  return window.JSZip;
 }
 async function backup(auto){
+  if(window.SGEIntegralBackup&&typeof window.SGEIntegralBackup.exportBackup==='function') {
+    try { return await window.SGEIntegralBackup.exportBackup(auto); }
+    catch(error) { (window.toast||function(){})('Não foi possível criar um backup integral: '+(error&&error.message||error),'error',10000); return false; }
+  }
   const JSZipLib=await ensureBackupZipLibrary();
   const alunos = await dbAll('alunos'), notas = await dbAll('notas'), users = await dbAll('users');
   const data = { v:4, ts:new Date().toISOString(), ano:S.ano, settings:S, alunos, notas, users };
@@ -13362,6 +13366,10 @@ async function backup(auto){
 
 async function restaurar(file){
   if(!file) return;
+  if(window.SGEIntegralBackup&&typeof window.SGEIntegralBackup.importBackup==='function'){
+    try{return await window.SGEIntegralBackup.importBackup(file);}
+    catch(err){(window.toast||function(){})('Erro: '+err.message,'error',8000);return;}
+  }
   try{
     const JSZipLib=await ensureBackupZipLibrary();
     if(!/\.zip$/i.test(file.name||''))throw new Error('Seleccione um ficheiro ZIP de backup do SGE.');
