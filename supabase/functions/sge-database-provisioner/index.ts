@@ -559,17 +559,28 @@ async function listOrganizations(connection: Json) {
 }
 
 async function listExistingProjects(connection: Json) {
-  requireScopes(connection, ["projects:read"]);
-  const data = await managementRequest(connection, "/projects");
+  requireScopes(connection, ["projects:read", "organizations:read"]);
+  const [data, organizations] = await Promise.all([
+    managementRequest(connection, "/projects"),
+    listOrganizations(connection)
+  ]);
   const rows = Array.isArray(data) ? data : Array.isArray(data?.data) ? data.data : [];
-  return rows.map((project: Json) => ({
-    id: clean(project.id || project.ref, 100),
-    ref: clean(project.ref || project.id, 100),
-    name: clean(project.name || project.ref, 160),
-    organization_slug: clean(project.organization_slug || project.organization?.slug, 100),
-    region: clean(project.region, 80),
-    status: clean(project.status, 80)
-  })).filter((project: Json) => /^[a-z0-9]{20}$/i.test(project.ref));
+  const organizationById = new Map(organizations.map((org: Json) => [org.id, org]));
+  return rows.map((project: Json) => {
+    const organization = organizationById.get(clean(project.organization_id || project.organization?.id, 100));
+    const organizationSlug = clean(
+      project.organization_slug || project.organization?.slug || organization?.slug,
+      100
+    );
+    return {
+      id: clean(project.id || project.ref, 100),
+      ref: clean(project.ref || project.id, 100),
+      name: clean(project.name || project.ref || project.id, 160),
+      organization_slug: organizationSlug,
+      region: clean(project.region, 80),
+      status: clean(project.status, 80)
+    };
+  }).filter((project: Json) => /^[a-z0-9]{20}$/i.test(project.ref));
 }
 
 async function registerExistingProject(connection: Json, userId: string, projectRef: string) {
