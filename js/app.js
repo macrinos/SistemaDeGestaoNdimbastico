@@ -14577,7 +14577,7 @@ ${riscoHTML}
   (function _initBloqueioEdicaoMiniPautas() {
     if (window.__sgeBloqueioEdicaoMiniPautasBooted) return;
     window.__sgeBloqueioEdicaoMiniPautasBooted = true;
-    let listenerStarted = false, listenerStarting = false, listenerFailed = false, unsubscribe = null, authSubscription = null, saving = false, serverStateReceived = false;
+    let listenerStarted = false, listenerStarting = false, listenerFailed = false, unsubscribe = null, authSubscription = null, authRevision = 0, saving = false, serverStateReceived = false;
     const cfgId = 'minipautas_edicao_bloqueada';
     const btn = document.getElementById('btn-bloquear-edicao-mini-pautas');
 
@@ -14661,6 +14661,7 @@ ${riscoHTML}
       // A sessão é confirmada antes de qualquer pedido à tabela cfg.
       if (!authSubscription && typeof client.auth.onAuthStateChange === 'function') {
         const authState = client.auth.onAuthStateChange((event, session) => {
+          authRevision++;
           if (!session) {
             if (typeof unsubscribe === 'function') {
               try { unsubscribe(); } catch (_) {}
@@ -14670,12 +14671,16 @@ ${riscoHTML}
             listenerStarting = false;
             return;
           }
-          if (!listenerStarted && !listenerStarting && !listenerFailed) setTimeout(_iniciarListener, 0);
+          if (!listenerStarted && !listenerFailed) {
+            listenerStarting = false;
+            setTimeout(_iniciarListener, 0);
+          }
         });
         authSubscription = authState && authState.data && authState.data.subscription;
       }
       if (listenerStarted || listenerStarting) return;
       listenerStarting = true;
+      const attemptRevision = authRevision;
 
       let session = null;
       try {
@@ -14683,10 +14688,12 @@ ${riscoHTML}
         if (result.error) throw result.error;
         session = result.data && result.data.session;
       } catch (error) {
-        listenerStarting = false;
+        if (attemptRevision === authRevision) listenerStarting = false;
         console.warn('[Mini-Pautas] Não foi possível confirmar a sessão para o listener:', error.message || error);
         return;
       }
+      // Um logout/login ocorrido enquanto getSession aguardava invalida esta tentativa.
+      if (attemptRevision !== authRevision) return;
       if (!session) {
         listenerStarting = false;
         return;
