@@ -156,6 +156,8 @@
       credential_policy:'passwords_hashes_verifiers_tokens_and_auth_records_excluded',
       schema_snapshot:schemaSnapshot,
       remote_tables:tableList.map(([name,primary_key])=>({name,primary_key,records:counts[name]||0})),
+      storage_buckets_included:['school-assets'],
+      storage_buckets_excluded:['academic-year-archives'],
       storage_assets:assetResponse.data.assets.map(({bucket,path,content_type,size})=>({bucket,path,content_type,size})),
       local_stores:Object.fromEntries(Object.entries(local).map(([name,rows])=>[name,rows.length])),
       files:{}
@@ -170,7 +172,7 @@
     const zip = new JSZip();
     for (const [path,content] of Object.entries(files)) zip.file(path,content);
     zip.file('manifest.json',JSON.stringify(manifest,null,2));
-    zip.file('LEIA-ME.txt','Arquivo SGE com dados das tabelas públicas autorizadas, exportados no servidor após validação VIP, e dados locais pendentes. A tabela de controlo de reset, os registos técnicos de sincronização/restauro e a tabela antiga sem chave primária estável são excluídos. Os ficheiros do bucket school-assets são incluídos. Credenciais, segredos e registos de Supabase Auth nunca são exportados. A restauração remota exige diagnóstico e validação antes da confirmação.');
+    zip.file('LEIA-ME.txt','Arquivo SGE com dados das tabelas públicas autorizadas, exportados no servidor após validação VIP, e dados locais pendentes. A tabela de controlo de reset, os registos técnicos de sincronização/restauro e a tabela antiga sem chave primária estável são excluídos. Os ficheiros do bucket school-assets são incluídos; o bucket academic-year-archives não é incluído (o diagnóstico actual encontrou-o vazio). Nenhum objecto do Storage é apagado. Credenciais, segredos e registos de Supabase Auth nunca são exportados. A restauração remota exige diagnóstico e validação antes da confirmação.');
     const blob = await zip.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:6}});
     const url=URL.createObjectURL(blob), a=document.createElement('a');
     a.href=url; a.download='sge_backup_integral_'+new Date().toISOString().slice(0,10)+'.zip';
