@@ -612,7 +612,7 @@
           if (remote.status === 'committed') toast('Restauro remoto concluído: dados confirmados transaccionalmente e recursos escolares repostos.','success');
           else if (remote.status === 'committed_with_asset_errors') toast('Os dados foram restaurados, mas alguns ficheiros do Storage falharam. Consulte o relatório de recursos.','warning');
           else if (remote.status === 'blocked') toast('Restauro remoto bloqueado pelo diagnóstico. Nenhum dado remoto foi aplicado. Consulte o relatório.','warning');
-          else if (remote.status === 'staged_not_committed') toast('Dados preparados remotamente, mas a confirmação final foi cancelada. Nenhum dado de negócio foi aplicado.','warning');
+          else if (remote.status === 'cancelled' || remote.status === 'cancelled_after_diagnosis') toast('Restauro remoto cancelado. Nenhum dado de negócio foi aplicado e os blocos temporários foram descartados.','warning');
         } catch (remoteError) {
           report.remoteRestore = 'failed_or_unavailable';
           report.remoteRestoreReason = remoteError && remoteError.message || String(remoteError);
