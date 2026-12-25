@@ -1294,7 +1294,7 @@ async function projectRestRequest(projectRef: string, apiKey: string, path: stri
   return payload;
 }
 
-async function installAuthAndVip(connection: Json, userId: string, projectId: string, password: string) {
+async function installAuthAndVip(connection: Json, userId: string, projectId: string, password: string, requestedEmail: string) {
   requireScopes(connection, ["projects:read", "auth:write", "storage:read"]);
   if (password.length < 12 || password.length > 128) fail("A palavra-passe VIP tem de ter entre 12 e 128 caracteres.");
   const { data: record, error } = await admin.from("sge_managed_projects")
@@ -1336,12 +1336,12 @@ async function installAuthAndVip(connection: Json, userId: string, projectId: st
 
   let userList = await projectAuthRequest(record.project_ref, secretKey, "/admin/users?page=1&per_page=100");
   let users = Array.isArray(userList.users) ? userList.users : [];
-  let vipUser = users.find((item: Json) => clean(item.email, 254).toLowerCase() === VIP_EMAIL);
+  let vipUser = users.find((item: Json) => clean(item.email, 254).toLowerCase() === vipEmail);
 
   if (!vipUser) {
     try {
       vipUser = await projectAuthRequest(record.project_ref, secretKey, "/admin/users", "POST", {
-        email: VIP_EMAIL,
+        email: vipEmail,
         password,
         email_confirm: true,
         user_metadata: { sge_account_type: "administrator_vip" }
@@ -1351,7 +1351,7 @@ async function installAuthAndVip(connection: Json, userId: string, projectId: st
       if (status !== 409 && status !== 422) throw createError;
       userList = await projectAuthRequest(record.project_ref, secretKey, "/admin/users?page=1&per_page=100");
       users = Array.isArray(userList.users) ? userList.users : [];
-      vipUser = users.find((item: Json) => clean(item.email, 254).toLowerCase() === VIP_EMAIL);
+      vipUser = users.find((item: Json) => clean(item.email, 254).toLowerCase() === vipEmail);
       if (!vipUser) throw createError;
     }
   }
@@ -1370,14 +1370,14 @@ async function installAuthAndVip(connection: Json, userId: string, projectId: st
   );
   const profile = Array.isArray(profiles) ? profiles[0] : null;
   if (!profile || profile.role !== "admin" || profile.status !== "active" ||
-      clean(profile.email, 254).toLowerCase() !== VIP_EMAIL) {
+      clean(profile.email, 254).toLowerCase() !== vipEmail) {
     fail("A conta Auth existe, mas o trigger não criou um perfil Administrador VIP activo. Não vou elevar privilégios automaticamente.", 409);
   }
 
   const loginResponse = await fetch("https://" + record.project_ref + ".supabase.co/auth/v1/token?grant_type=password", {
     method: "POST",
     headers: { "apikey": publishableKey, "Content-Type": "application/json", "Accept": "application/json" },
-    body: JSON.stringify({ email: VIP_EMAIL, password })
+    body: JSON.stringify({ email: vipEmail, password })
   });
   const loginData = await loginResponse.json().catch(() => ({}));
   if (!loginResponse.ok || !loginData.access_token) {
@@ -1482,7 +1482,7 @@ async function installAuthAndVip(connection: Json, userId: string, projectId: st
   return {
     ready: true,
     project: record.project_ref,
-    vip_email: VIP_EMAIL,
+    vip_email: vipEmail,
     vip_profile: "admin/active",
     generation,
     cfg_read: "verified",
@@ -1619,7 +1619,7 @@ Deno.serve(async (req: Request) => {
       return json(req, 200, await installFunctions(connection, user.id, clean(body.project_id, 80)));
     }
     if (action === "install_auth_vip") {
-      return json(req, 200, await installAuthAndVip(connection, user.id, clean(body.project_id, 80), String(body.vip_password || "")));
+      return json(req, 200, await installAuthAndVip(connection, user.id, clean(body.project_id, 80), String(body.vip_password || ""), clean(body.vip_email, 254) || VIP_EMAIL));
     }
 
     return json(req, 400, { error: "Acção desconhecida." });
