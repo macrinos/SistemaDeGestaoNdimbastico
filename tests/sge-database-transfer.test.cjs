@@ -5,6 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, '..', 'js', 'sge-database-transfer.js'), 'utf8');
+const migrationSource = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'migrations', '20261224202955_sge_selective_database_transfer_rpc.sql'), 'utf8');
 
 function loadTransferApi() {
   const window = { addEventListener() {} };
@@ -25,6 +26,18 @@ test('manifesto só inclui tabelas explicitamente permitidas', () => {
   for (const forbidden of ['profiles','users','teachers','teacher_permissions','sge_system_reset_state','sge_sync_changes','academic_year_archives','academic_year_restore_staging']) {
     assert.equal(tables.includes(forbidden), false, forbidden + ' não pode ser transferida por este fluxo.');
   }
+});
+
+test('manifesto do cliente coincide exactamente com a whitelist da RPC e o limite dos lotes', () => {
+  const api = loadTransferApi();
+  const block = migrationSource.match(/v_allowed_tables text\[\] := array\[([\s\S]*?)\n  \];/);
+  assert.ok(block, 'A RPC deve declarar a whitelist de tabelas.');
+  const serverTables = Array.from(block[1].matchAll(/'([^']+)'/g), match => match[1]);
+  const clientTables = Array.from(api.manifest, item => item.table);
+  assert.deepEqual(clientTables, serverTables);
+  assert.match(source, /const CHUNK_SIZE = 250;/);
+  assert.match(migrationSource, /if v_submitted > 250 then/);
+  assert.match(migrationSource, /auth\.uid\(\) is null or not private\.is_admin_vip\(\)/);
 });
 
 test('ordem respeita dependências de Histórico Escolar e ano operacional', () => {
