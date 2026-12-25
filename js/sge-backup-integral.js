@@ -554,10 +554,15 @@
         const key='config_'+String(raw.id);
         cfgByKey.set(key,{...data,k:key,id:key});
       }
-      const pendingCfgIds=new Set();
+      const pendingCfgIds=new Set(),pendingCfgItems=new Map();
       for(const item of (local.sync_queue||[])) if(item&&(item.table==='cfg'||item.table==='config')) {
         const id=String(item.recordId||item.data&&item.data.id||String(item.id||'').split('/').pop());
-        if(id){pendingCfgIds.add(id);if(item.table==='config')pendingCfgIds.add('config_'+id);}
+        if(id){
+          const key=item.table==='config'?'config_'+id:id;
+          pendingCfgIds.add(key);
+          const previous=pendingCfgItems.get(key);
+          if(!previous||cfgTimestamp(item.data&&item.data._updatedAt)>=cfgTimestamp(previous.data&&previous.data._updatedAt)) pendingCfgItems.set(key,item);
+        }
       }
       const cfgTimestamp=value=>typeof value==='number'?value:(Date.parse(value||'')||Number(value)||0);
       for(const row of localCfg) if(row&&(row.k||row.id)) {
@@ -565,7 +570,14 @@
         const pending=!!row._syncPending||pendingCfgIds.has(key);
         const localTs=cfgTimestamp(row._updatedAt||row.updatedAt||row.updated_at||row._sb_updated_at);
         const remoteTs=cfgTimestamp(current&& (current._updatedAt||current.updatedAt||current.updated_at));
-        if(!current||pending||localTs>remoteTs) cfgByKey.set(key,row);
+        if(!current) cfgByKey.set(key,row);
+        else if(pending) {
+          const queued=pendingCfgItems.get(key);
+          const source=queued&&cfgTimestamp(queued.data&&queued.data._updatedAt)>localTs?queued.data:row;
+          const merged={...current};
+          for(const field of Object.keys(source)) if(field.startsWith('_sync')) merged[field]=source[field];
+          cfgByKey.set(key,merged);
+        } else if(localTs>remoteTs) cfgByKey.set(key,row);
       }
       for(const row of cfgByKey.values()) await dbPut('cfg',row);
       const mainSettings=cfgByKey.get('main');
