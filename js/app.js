@@ -13338,6 +13338,16 @@ async function ensureBackupZipLibrary(){
  return window.JSZip;
 }
 async function backup(auto){
+  // O backup manual usa o ZIP integral; o backup automático do encerramento
+  // anual mantém o fluxo legado e não altera o processo de encerramento.
+  if(!auto) {
+    if(!window.SGEIntegralBackup||typeof window.SGEIntegralBackup.exportBackup!=='function') {
+      toast('O módulo de backup integral não está carregado. Backup cancelado para evitar criar um ZIP incompleto.','error',10000);
+      return false;
+    }
+    try { return await window.SGEIntegralBackup.exportBackup(false); }
+    catch(error) { (window.toast||function(){})('Não foi possível criar um backup integral: '+(error&&error.message||error),'error',10000); return false; }
+  }
   const JSZipLib=await ensureBackupZipLibrary();
   const alunos = await dbAll('alunos'), notas = await dbAll('notas'), users = await dbAll('users');
   const data = { v:4, ts:new Date().toISOString(), ano:S.ano, settings:S, alunos, notas, users };
@@ -13361,6 +13371,11 @@ async function backup(auto){
 }
 
 async function restaurar(file){
+  if(!file) return;
+  if(window.SGEIntegralBackup&&typeof window.SGEIntegralBackup.importBackup==='function'){
+    try{return await window.SGEIntegralBackup.importBackup(file);}
+    catch(err){(window.toast||function(){})('Erro: '+(err&&err.message||err),'error',8000);return;}
+  }
   if(!file) return;
   try{
     const JSZipLib=await ensureBackupZipLibrary();
