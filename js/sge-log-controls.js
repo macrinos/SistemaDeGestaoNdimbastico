@@ -47,7 +47,16 @@
     if (!root) return;
     const rules = Array.isArray(data.rules) ? data.rules : [];
     const audit = Array.isArray(data.audit) ? data.audit : [];
-    root.innerHTML = PROFILES.map(profile => {
+    const automaticEnabled = data.automaticEnabled !== false;
+    root.innerHTML =
+      '<section class="card mt" style="border:1px solid rgba(34,197,94,.4)">' +
+      '<div class="card-title mb">⚙️ Operações automáticas do Supabase</div>' +
+      '<div style="font-size:12px;color:var(--tx3);margin-bottom:10px">Controla globalmente a sincronização automática e a recepção Realtime de notas. A sincronização manual continua disponível. A autenticação, geração de segurança e permissões nunca são suspensas.</div>' +
+      '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">' +
+      '<div><strong>' + (automaticEnabled ? 'Automação activa' : 'Automação suspensa') + '</strong><div style="font-size:11px;color:var(--tx3)">Estado global guardado no servidor.</div></div>' +
+      '<button type="button" class="btn btn-sm ' + (automaticEnabled ? 'btn-s' : 'btn-p') + '" data-log-automation="' + (automaticEnabled ? 'false' : 'true') + '">' +
+      (automaticEnabled ? '⏸️ Suspender automação' : '▶️ Retomar automação') + '</button></div></section>' +
+      PROFILES.map(profile => {
       const profileOperations = profile.key === 'teacher'
         ? OPERATIONS.filter(op => !['teacher_roster_read','teacher_roster_write','teacher_sync','academic_history_write'].includes(op.key))
         : OPERATIONS;
@@ -78,9 +87,15 @@
     loading = true;
     root.textContent = 'A carregar configurações…';
     try {
-      const { data, error } = await sb.rpc('sge_get_log_controls');
-      if (error) throw error;
-      render(data || {});
+      const [controlsResult, automationResult] = await Promise.all([
+        sb.rpc('sge_get_log_controls'),
+        sb.rpc('sge_get_automatic_log_control')
+      ]);
+      if (controlsResult.error) throw controlsResult.error;
+      if (automationResult.error) throw automationResult.error;
+      const automaticEnabled = automationResult.data !== false;
+      window.__SGE_AUTO_LOGS_ENABLED = automaticEnabled;
+      render({ ...(controlsResult.data || {}), automaticEnabled });
     } catch (error) {
       root.textContent = 'Não foi possível carregar o controlo: ' + (error.message || String(error));
     } finally { loading = false; }
@@ -109,7 +124,27 @@
       window.alert('Não foi possível guardar a regra: ' + (error.message || String(error)));
     }
   }
+  async function saveAutomation(enabled) {
+    const sb = client();
+    if (!isVip() || !sb) return;
+    const reason = window.prompt('Motivo da alteração da automação (opcional):', '') || '';
+    try {
+      const { error } = await sb.rpc('sge_set_automatic_log_control', { p_enabled: enabled, p_reason: reason });
+      if (error) throw error;
+      window.__SGE_AUTO_LOGS_ENABLED = enabled;
+      window.dispatchEvent(new CustomEvent('sge-automatic-logs-changed', { detail: { enabled } }));
+      await load();
+    } catch (error) {
+      window.alert('Não foi possível alterar a automação: ' + (error.message || String(error)));
+    }
+  }
+
   document.addEventListener('click', event => {
+    const automationButton = event.target.closest('[data-log-automation]');
+    if (automationButton) {
+      saveAutomation(automationButton.dataset.logAutomation === 'true');
+      return;
+    }
     const button = event.target.closest('[data-log-profile][data-log-op]');
     if (!button) return;
     save(button.dataset.logProfile, button.dataset.logOp, button.dataset.logEnabled === 'true');
