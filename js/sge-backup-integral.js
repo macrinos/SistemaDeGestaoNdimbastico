@@ -42,6 +42,82 @@
     return out;
   }
   function keyOf(row, keys) { return JSON.stringify(keys.map(k => row && row[k])); }
+  const LOCAL_PENDING_TABLES = {alunos:'alunos',notas:'notas',users:'users',cfg:'cfg',historico:'historico'};
+  const NOTE_GRADE_FIELDS = ['mac1','npt1','mt1','mac2','npt2','mt2','mac3','npt3','mt3','ne','rec'];
+  function cleanLocalPendingRecord(value) {
+    const out = value && typeof value === 'object' ? {...value} : {};
+    delete out.id;
+    delete out._sb_created_at;
+    delete out._sb_updated_at;
+    delete out._sgeImportedNote;
+    for (const key of Object.keys(out)) if (key.startsWith('_sync')) delete out[key];
+    return scrub(out);
+  }
+  function mergeLocalPendingRows(table, remoteRows, local, conflicts, counts) {
+    const byId = new Map((remoteRows || []).filter(row=>row&&row.id).map(row=>[String(row.id),row]));
+    const pending = new Map();
+    for (const item of (local.sync_queue || [])) {
+      if (!item || item.table !== table || !item.data) continue;
+      const id=String(item.recordId || item.data.id || String(item.id||'').split('/').pop());
+      if (id) pending.set(id,{id,data:item.data,store:item.store||null});
+    }
+    const store=Object.keys(LOCAL_PENDING_TABLES).find(name=>LOCAL_PENDING_TABLES[name]===table);
+    if (store) {
+      for (const row of (local[store] || [])) {
+        if (!row || !row.id || !row._syncPending) continue;
+        const id=String(row.id);
+        if (!pending.has(id)) pending.set(id,{id,data:row,store});
+      }
+    }
+    counts[table]=pending.size;
+    for (const item of pending.values()) {
+      const id=String(item.id), source=item.data||{}, existing=byId.get(id);
+      if (table==='notas') {
+        if (source._syncLegacyNeedsReconcile || source._syncLegacyUnresolved ||
+            (source._syncRemoteConflicts && Object.keys(source._syncRemoteConflicts).length)) {
+          conflicts.push({table,id,reason:'nota_com_conflito_local_remoto_nao_resolvido'});
+          continue;
+        }
+        if (existing && source._syncCreatePending) {
+          conflicts.push({table,id,reason:'nota_marcada_para_criacao_ja_existe_no_backup_remoto'});
+          continue;
+        }
+        if (!existing && !source._syncCreatePending) {
+          conflicts.push({table,id,reason:'nota_pendente_sem_registo_remoto_e_sem_criacao_confirmada'});
+          continue;
+        }
+        const fields = source._syncCreatePending
+          ? NOTE_GRADE_FIELDS.filter(key=>Object.prototype.hasOwnProperty.call(source,key))
+          : (Array.isArray(source._syncChangedFields) ? source._syncChangedFields.filter(key=>NOTE_GRADE_FIELDS.includes(key)) : []);
+        if (!fields.length) {
+          conflicts.push({table,id,reason:'nota_pendente_sem_campos_de_classificacao_identificados'});
+          continue;
+        }
+        const clean=cleanLocalPendingRecord(source);
+        const data=existing && existing.data && typeof existing.data==='object' ? {...existing.data} : {};
+        for (const key of fields) data[key]=clean[key]===undefined?null:clean[key];
+        if (!data.alunoId) data.alunoId=source.alunoId;
+        if (!data.disciplina) data.disciplina=source.disciplina;
+        if (!data.anoLectivo) data.anoLectivo=source.anoLectivo;
+        byId.set(id,{...(existing||{}),id,data,
+          created_at:(existing&&existing.created_at)||source._sb_created_at||now(),
+          updated_at:source._sb_updated_at||(existing&&existing.updated_at)||now()});
+        continue;
+      }
+      const clean=cleanLocalPendingRecord(source);
+      if (table==='historico' && existing) {
+        if (JSON.stringify(existing.data||{})!==JSON.stringify({...existing.data,...clean})) {
+          conflicts.push({table,id,reason:'historico_append_only_id_ja_existe_com_conteudo_diferente'});
+        }
+        continue;
+      }
+      const existingData=existing&&existing.data&&typeof existing.data==='object'?existing.data:{};
+      byId.set(id,{...(existing||{}),id,data:{...existingData,...clean},
+        created_at:(existing&&existing.created_at)||source._sb_created_at||now(),
+        updated_at:source._sb_updated_at||(existing&&existing.updated_at)||now()});
+    }
+    return {rows:[...byId.values()],pendingCount:pending.size};
+  }
   function preserveSecrets(existing, incoming) {
     if (Array.isArray(existing)) {
       const out = Array.isArray(incoming) ? incoming.slice() : [];
@@ -103,7 +179,7 @@
       throw new Error('Não foi possível exportar os recursos escolares do Storage: ' +
         (assetResponse.data && assetResponse.data.error || assetResponse.error && assetResponse.error.message || 'resposta inválida'));
     }
-    const files = {}, counts = {}, errors = [];
+    const files = {}, counts = {}, errors = [], localPendingCounts = {}, localPendingConflicts = [];
     const tableList = TABLES.filter(([name]) => !OMIT_TABLES.has(name));
     files['dados/storage-assets.json'] = JSON.stringify(assetResponse.data.assets);
     counts.storage_assets = assetResponse.data.assets.length;
@@ -138,6 +214,8 @@
         if (offset > 5000000) { errors.push(table + ': limite de segurança de paginação excedido.'); break; }
       }
       if (errors.some(e => e.startsWith(table+':'))) continue;
+      const merged = mergeLocalPendingRows(table,rows,local,localPendingConflicts,localPendingCounts);
+      rows = merged.rows;
       const path = 'dados/'+table+'.json';
       files[path] = JSON.stringify(rows);
       counts[table] = rows.length;
@@ -159,6 +237,9 @@
       storage_buckets_included:['school-assets'],
       storage_buckets_excluded:['academic-year-archives'],
       storage_assets:assetResponse.data.assets.map(({bucket,path,content_type,size})=>({bucket,path,content_type,size})),
+      local_pending_counts:localPendingCounts,
+      local_pending_conflicts:localPendingConflicts,
+      local_remote_merge_policy:'Only persistent pending writes are merged; note grades use changed-field markers; history remains append-only; delete tombstones are retained locally and never applied by restore.',
       local_stores:Object.fromEntries(Object.entries(local).map(([name,rows])=>[name,rows.length])),
       files:{}
     };
