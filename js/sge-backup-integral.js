@@ -22,14 +22,14 @@
     ['operational_year_roster_reconcile_pending_reviews',['review_id']],
     ['profiles',['id']],['school_settings',['id']],['sge_system_reset_state',['id']],
     ['teacher_permissions',['id']],['teachers',['id']],['typing_indicators',['id']],
-    ['users',['id']],['sge_sync_changes',['seq']],
-    ['academic_year_restore_runs',['id']],
-    ['academic_year_restore_staging',['restore_id','file_path','chunk_index']],
+    ['users',['id']],
+    
+    
     /* snapshot técnico legado sem chave primária estável: excluído */
   ];
   const SECRET_KEY = /(password|passwd|pwd|senha|hash|verifier|credential|secret|access.?token|refresh.?token|service.?role.?key|anon.?key|api.?key|private.?key|jwt|session|token)/i;
   const OMIT_TABLES = new Set(['sge_system_reset_state']);
-  const EXCLUDED_TABLES = ['sge_system_reset_state','sge_backup_notas_mac4_20261223'];
+  const EXCLUDED_TABLES = ['sge_system_reset_state','sge_backup_notas_mac4_20261223','sge_sync_changes','academic_year_restore_runs','academic_year_restore_staging'];
   const CHUNK = 500;
   const now = () => new Date().toISOString();
   const hex = bytes => Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2,'0')).join('');
@@ -92,8 +92,19 @@
     if (!JSZip) throw new Error('A biblioteca ZIP não está disponível.');
     const sb = await client();
     const local = await localStores();
+    const schemaResponse = await sb.functions.invoke('sge-backup-integral', {body:{action:'schema_snapshot'}});
+    if (schemaResponse.error || !schemaResponse.data || !schemaResponse.data.schema_snapshot) {
+      throw new Error('Não foi possível obter a assinatura real do esquema Supabase: '+
+        (schemaResponse.data && schemaResponse.data.error || schemaResponse.error && schemaResponse.error.message || 'resposta inválida'));
+    }
+    const schemaSnapshot = schemaResponse.data.schema_snapshot;
     const files = {}, counts = {}, errors = [];
     const tableList = TABLES.filter(([name]) => !OMIT_TABLES.has(name));
+    const schemaNames = (schemaSnapshot.tables || []).map(item => item.name).sort();
+    const exportNames = tableList.map(([name]) => name).sort();
+    if (JSON.stringify(schemaNames) !== JSON.stringify(exportNames)) {
+      throw new Error('A lista de tabelas da assinatura do esquema não corresponde à lista de exportação. Backup cancelado.');
+    }
     for (const [table, pk] of tableList) {
       let rows = [], offset = 0, expectedCount = null;
       while (true) {
@@ -128,7 +139,7 @@
     files['dados/indexeddb-local.json'] = JSON.stringify(scrub(local));
     counts.indexeddb_local = Object.values(local).reduce((n,rows)=>n+rows.length,0);
     const manifest = {
-      format:'SGE_BACKUP_INTEGRAL', schema_version:'2.0.0', created_at:now(),
+      format:'SGE_BACKUP_INTEGRAL', schema_version:'3.0.0', created_at:now(),
       project_ref: window._SB && window._SB._schoolId || null,
       school_year: (window.S && window.S.ano) || null,
       completeness:'all-business-tables-exported-with-explicit-system-exclusions',
@@ -136,6 +147,7 @@
       business_data_verified:true,
       full_database_verified:false,
       credential_policy:'passwords_hashes_verifiers_tokens_and_auth_records_excluded',
+      schema_snapshot:schemaSnapshot,
       remote_tables:tableList.map(([name,primary_key])=>({name,primary_key,records:counts[name]||0})),
       local_stores:Object.fromEntries(Object.entries(local).map(([name,rows])=>[name,rows.length])),
       files:{}
@@ -187,6 +199,46 @@
       req.onerror=()=>reject(req.error);
     });
   }
+  async function restoreRemote(manifest, parsed) {
+    if (!manifest || manifest.schema_version !== '3.0.0' || !manifest.schema_snapshot) {
+      throw new Error('Este ZIP não contém a assinatura de esquema necessária para o restauro remoto.');
+    }
+    const sb = await client();
+    if (!confirm('Iniciar o restauro remoto? Os registos correspondentes serão actualizados por chave primária. Os registos que não constam do ZIP NÃO serão apagados. Credenciais e Supabase Auth ficam protegidos.')) return {status:'cancelled'};
+    const begun = await sb.rpc('sge_backup_restore_begin', {p_manifest:manifest});
+    if (begun.error || !begun.data || !begun.data.restore_id) {
+      throw new Error('Não foi possível iniciar a preparação remota: ' + (begun.error && begun.error.message || 'resposta inválida'));
+    }
+    const restoreId = begun.data.restore_id;
+    for (const item of manifest.remote_tables || []) {
+      const table = String(item.name || '');
+      const rows = parsed['dados/' + table + '.json'];
+      if (!Array.isArray(rows)) throw new Error('O ZIP não contém uma lista válida para a tabela ' + table + '.');
+      const batches = rows.length ? Math.ceil(rows.length / 500) : 1;
+      for (let index=0; index<batches; index++) {
+        const block = rows.slice(index*500,(index+1)*500);
+        const staged = await sb.rpc('sge_backup_restore_stage', {
+          p_restore_id:restoreId,p_table:table,p_chunk_index:index,p_rows:block
+        });
+        if (staged.error) throw new Error('Falha ao preparar ' + table + ' bloco ' + index + ': ' + staged.error.message);
+      }
+    }
+    const diagnosed = await sb.rpc('sge_backup_restore_diagnose', {p_restore_id:restoreId});
+    if (diagnosed.error || !diagnosed.data) {
+      throw new Error('Não foi possível concluir o diagnóstico remoto: ' + (diagnosed.error && diagnosed.error.message || 'resposta inválida'));
+    }
+    if (diagnosed.data.compatible !== true) {
+      return {status:'blocked',restoreId,diagnostic:diagnosed.data};
+    }
+    if (!confirm('Diagnóstico aprovado. Foram verificadas as tabelas, colunas, tipos, chaves, contagens, blocos e referências Auth. Confirmar agora a aplicação transaccional dos dados?')) {
+      return {status:'staged_not_committed',restoreId,diagnostic:diagnosed.data};
+    }
+    const committed = await sb.rpc('sge_backup_restore_commit', {p_restore_id:restoreId});
+    if (committed.error || !committed.data || committed.data.status !== 'committed') {
+      throw new Error('A transacção remota não foi confirmada: ' + (committed.error && committed.error.message || 'resposta inválida'));
+    }
+    return {status:'committed',restoreId,result:committed.data,diagnostic:diagnosed.data};
+  }
   async function importBackup(file) {
     if (!file || !/\.zip$/i.test(file.name||'')) throw new Error('Seleccione um ficheiro ZIP válido.');
     const JSZip = window.JSZip || (window.SGELazy && await window.SGELazy.loadFeature('backup-zip',['https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js']), window.JSZip);
@@ -195,7 +247,7 @@
     const mf=zip.file('manifest.json');
     if(!mf) throw new Error('Manifesto em falta.');
     const manifest=JSON.parse(await mf.async('string'));
-    if(manifest.format!=='SGE_BACKUP_INTEGRAL'||manifest.schema_version!=='2.0.0'||!manifest.files||typeof manifest.files!=='object'||!Object.keys(manifest.files).length) throw new Error('Formato de backup integral incompatível.');
+    if(manifest.format!=='SGE_BACKUP_INTEGRAL'||!['2.0.0','3.0.0'].includes(manifest.schema_version)||!manifest.files||typeof manifest.files!=='object'||!Object.keys(manifest.files).length) throw new Error('Formato de backup integral incompatível.');
     if(!manifest.files['dados/indexeddb-local.json']) throw new Error('O ZIP não contém a cópia dos dados locais do SGE.');
     const parsed={};
     for(const [path,meta] of Object.entries(manifest.files)) {
@@ -292,10 +344,27 @@
         try { report.operationalStoresRestored[store]=(await window.dbAllStrict(store)).length; } catch(_) { report.operationalStoresRestored[store]=null; }
       }
       await recoveryPut(recovery,'imports',{id:archiveId,...report});
-      toast('ZIP validado e guardado integralmente na área local de recuperação. A reposição operacional local foi aplicada; o restauro remoto ficou pendente do diagnóstico.','warning');
+      toast('ZIP validado e guardado integralmente na área local de recuperação. A reposição operacional local foi aplicada.','success');
+      if (manifest.schema_version === '3.0.0' && manifest.schema_snapshot &&
+          confirm('A recuperação local terminou. Pretende também preparar e, após diagnóstico, confirmar o restauro remoto?')) {
+        try {
+          const remote = await restoreRemote(manifest,parsed);
+          report.remoteRestore = remote.status;
+          report.remoteRestoreDetails = remote;
+          await recoveryPut(recovery,'imports',{id:archiveId,...report});
+          if (remote.status === 'committed') toast('Restauro remoto concluído e confirmado transaccionalmente.','success');
+          else if (remote.status === 'blocked') toast('Restauro remoto bloqueado pelo diagnóstico. Nenhum dado remoto foi aplicado. Consulte o relatório.','warning');
+          else if (remote.status === 'staged_not_committed') toast('Dados preparados remotamente, mas a confirmação final foi cancelada. Nenhum dado de negócio foi aplicado.','warning');
+        } catch (remoteError) {
+          report.remoteRestore = 'failed_or_unavailable';
+          report.remoteRestoreReason = remoteError && remoteError.message || String(remoteError);
+          await recoveryPut(recovery,'imports',{id:archiveId,...report});
+          toast('A recuperação local foi concluída; o restauro remoto não foi aplicado: ' + report.remoteRestoreReason,'warning');
+        }
+      }
       if(typeof window.loadDash==='function') window.loadDash();
       return report;
     } finally { recovery.close(); }
   }
-  window.SGEIntegralBackup={exportBackup,importBackup};
+  window.SGEIntegralBackup={exportBackup,importBackup,restoreRemote};
 })();
