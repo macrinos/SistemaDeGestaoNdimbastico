@@ -67,14 +67,19 @@
   function _isSyncPaused() { return !!(window._isSupabaseManualPaused && window._isSupabaseManualPaused()); }
   function _automaticLogsEnabled() { return window.__SGE_AUTO_LOGS_ENABLED !== false; }
   async function _loadAutomaticLogsControl() {
-    window.__SGE_AUTO_LOGS_ENABLED = true;
+    const previous = window.__SGE_AUTO_LOGS_ENABLED;
+    if (previous === undefined) window.__SGE_AUTO_LOGS_ENABLED = true;
     const fb = _SB();
     const client = fb && fb.db && fb.db._supabaseClient;
     if (!client || typeof client.rpc !== 'function' || !_currentUser()) return true;
     const { data, error } = await client.rpc('sge_get_automatic_log_control');
     if (error) throw error;
-    window.__SGE_AUTO_LOGS_ENABLED = data !== false;
-    return window.__SGE_AUTO_LOGS_ENABLED;
+    const enabled = data !== false;
+    window.__SGE_AUTO_LOGS_ENABLED = enabled;
+    if (previous !== undefined && previous !== enabled) {
+      window.dispatchEvent(new CustomEvent('sge-automatic-logs-changed', { detail: { enabled } }));
+    }
+    return enabled;
   }
   function _isQuotaBlocked() { return !!(window._isQuotaExcedida && window._isQuotaExcedida()); }
   function _invalidarCache(c) { if (typeof window._invalidarCache === 'function') window._invalidarCache(c); }
@@ -991,6 +996,11 @@
   function _iniciarVisibilityHandler() {
     document.addEventListener('visibilitychange', async () => {
       if (document.hidden) return;
+      if (_currentUser() && _isOnline()) {
+        _loadAutomaticLogsControl().catch(error =>
+          console.warn('[SGE-SYNC] Não foi possível actualizar o estado global da automação ao regressar à aplicação:', error && (error.message || error))
+        );
+      }
       if (typeof window.applySettings === 'function') {
         try { window.applySettings(); } catch(e) {}
       }
