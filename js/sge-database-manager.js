@@ -199,6 +199,10 @@
       if (!managedProject) {
         throw new Error('Este projecto não está associado ao Control Plane do gestor. Regista-o e conclui o provisionamento antes de alternar.');
       }
+      const connection = (controlPlane.connections || []).find(item =>
+        item.id === managedProject.connection_id && !item.revoked_at
+      );
+      if (!connection) throw new Error('A ligação OAuth que gere este projecto não está disponível. Volta a ligar a conta Supabase.');
       if (managedProject.status !== 'active' ||
           managedProject.health?.schema_status !== 'installed' ||
           managedProject.health?.functions_status !== 'installed') {
