@@ -521,7 +521,7 @@
               }
             });
             card.appendChild(install);
-            const manualNote = el('p', 'text-muted mt', 'Alternativa manual: descarrega o SQL oficial, executa-o no SQL Editor desta base nova e regressa aqui para validar. Não combines a instalação manual com a automática. Depois será necessário criar os dois buckets Storage indicados no ficheiro.');
+            const manualNote = el('p', 'text-muted mt', 'Alternativa manual: descarrega o SQL oficial, executa-o no SQL Editor desta base nova e regressa aqui para validar. Não combines a instalação manual com a automática. O SQL também prepara os dois buckets Storage e as respectivas políticas.');
             card.appendChild(manualNote);
             const exportSql = el('button', 'btn btn-s btn-sm mt', '⬇ Descarregar SQL de preparação manual');
             exportSql.type = 'button';
