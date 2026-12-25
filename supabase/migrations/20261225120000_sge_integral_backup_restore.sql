@@ -437,7 +437,7 @@ create or replace function public.sge_backup_restore_status(p_restore_id uuid)
 returns jsonb
 language plpgsql security definer
 set search_path=pg_catalog
-as $
+as $$
 declare v_job public.sge_backup_restore_jobs%rowtype;
 begin
   if auth.uid() is null or not private.is_admin_vip() then
@@ -449,7 +449,7 @@ begin
   return jsonb_build_object('restore_id',v_job.id,'status',v_job.status,
     'result',v_job.result,'diagnostic',v_job.diagnostic,'completed_at',v_job.completed_at);
 end;
-$;
+$$;
 
 create or replace function public.sge_backup_restore_abort(p_restore_id uuid)
 returns jsonb
