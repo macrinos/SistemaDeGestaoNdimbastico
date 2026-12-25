@@ -991,6 +991,16 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'A tabela notas não está na publicação supabase_realtime.';
   END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM storage.buckets WHERE id = 'school-assets' AND public = true
+  ) THEN
+    RAISE EXCEPTION 'O bucket público school-assets não foi configurado correctamente.';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM storage.buckets WHERE id = 'academic-year-archives' AND public = false
+  ) THEN
+    RAISE EXCEPTION 'O bucket privado academic-year-archives não foi configurado correctamente.';
+  END IF;
 END;
 $sge_manual_verify$;
 
