@@ -385,10 +385,14 @@
     }
     const sb = await client();
     const pendingConflicts = Array.isArray(manifest.local_pending_conflicts) ? manifest.local_pending_conflicts : [];
-    const conflictNotice = pendingConflicts.length
-      ? ' Existem ' + pendingConflicts.length + ' alterações locais pendentes com conflito que NÃO serão aplicadas remotamente; permanecem preservadas no arquivo local e na fila recuperada.'
+    const pendingLocalCount = Object.values(manifest.local_pending_counts||{}).reduce((total,value)=>total+(Number(value)||0),0);
+    const pendingNotice = pendingLocalCount
+      ? ' Existem ' + pendingLocalCount + ' alterações locais pendentes que serão preservadas na fila local e NÃO serão aplicadas nesta transacção remota; poderão ser sincronizadas manualmente depois.'
       : '';
-    if (!confirm('Iniciar o restauro remoto? Os registos correspondentes serão actualizados por chave primária. Os registos que não constam do ZIP NÃO serão apagados. Credenciais e Supabase Auth ficam protegidos.' + conflictNotice)) return {status:'cancelled',pendingConflicts};
+    const conflictNotice = pendingConflicts.length
+      ? ' Foram identificados ' + pendingConflicts.length + ' conflitos locais que exigem revisão.'
+      : '';
+    if (!confirm('Iniciar o restauro remoto? Os registos correspondentes serão actualizados por chave primária. Os registos que não constam do ZIP NÃO serão apagados. Credenciais e Supabase Auth ficam protegidos.' + pendingNotice + conflictNotice)) return {status:'cancelled',pendingConflicts,pendingLocalCount};
     const begun = await sb.rpc('sge_backup_restore_begin', {p_manifest:manifest});
     if (begun.error || !begun.data || !begun.data.restore_id) {
       throw new Error('Não foi possível iniciar a preparação remota: ' + (begun.error && begun.error.message || 'resposta inválida'));
@@ -447,7 +451,7 @@
         }
       }
       return {status:assetErrors.length?'committed_with_asset_errors':'committed',restoreId,
-        result:committed.data,diagnostic:diagnosed.data,assetErrors};
+        result:committed.data,diagnostic:diagnosed.data,assetErrors,pendingLocalCount};
     } catch (error) {
       await abort();
       throw error;
@@ -593,8 +597,8 @@
           report.remoteRestore = remote.status;
           report.remoteRestoreDetails = remote;
           await recoveryPut(recovery,'imports',{id:archiveId,...report});
-          if (remote.status === 'committed') toast('Restauro remoto concluído: dados confirmados transaccionalmente e recursos escolares repostos.','success');
-          else if (remote.status === 'committed_with_asset_errors') toast('Os dados foram restaurados, mas alguns ficheiros do Storage falharam. Consulte o relatório de recursos.','warning');
+          if (remote.status === 'committed') toast('Restauro remoto concluído: dados confirmados transaccionalmente e recursos escolares repostos.'+(remote.pendingLocalCount?' '+remote.pendingLocalCount+' alteração(ões) local(is) continuam na fila para sincronização manual.':''),'success');
+          else if (remote.status === 'committed_with_asset_errors') toast('Os dados foram restaurados, mas alguns ficheiros do Storage falharam. Consulte o relatório de recursos.'+(remote.pendingLocalCount?' As alterações locais pendentes continuam na fila de sincronização.':''),'warning');
           else if (remote.status === 'blocked') toast('Restauro remoto bloqueado pelo diagnóstico. Nenhum dado remoto foi aplicado. Consulte o relatório.','warning');
           else if (remote.status === 'cancelled' || remote.status === 'cancelled_after_diagnosis') toast('Restauro remoto cancelado. Nenhum dado de negócio foi aplicado e os blocos temporários foram descartados.','warning');
         } catch (remoteError) {
