@@ -946,11 +946,38 @@ DO $sge_manual_verify$
 DECLARE
   v_table text;
   v_required text[] := ARRAY[
-    'alunos', 'notas', 'cfg', 'users', 'profiles', 'teacher_permissions',
-    'sge_system_reset_state', 'school_settings', 'teachers', 'historico',
+    'cfg', 'config', 'school_settings', 'alunos',
+    'academic_history_students', 'academic_history_curricula',
+    'academic_history_imports', 'academic_history_curriculum_disciplines',
+    'academic_history_import_rows', 'academic_history_import_row_archive',
+    'academic_history_student_links', 'academic_history_enrollments',
+    'academic_history_grades', 'notas', 'historico',
+    'certificado_medias_ciclo', 'estatisticas_escolares',
+    'operational_academic_years', 'operational_year_import_batches',
+    'operational_year_import_pending_reviews',
+    'operational_year_roster_reconcile_batches',
+    'operational_year_roster_reconcile_items',
+    'operational_year_roster_reconcile_pending_reviews',
+    'users', 'profiles', 'teachers', 'teacher_permissions',
+    'sge_system_reset_state', 'sge_sync_changes',
     'sge_database_manager_config', 'sge_database_oauth_states',
     'sge_database_connections', 'sge_managed_projects',
-    'sge_database_transfer_jobs', 'sge_database_audit_log'
+    'sge_database_transfer_jobs', 'sge_database_audit_log',
+    'sge_data_transfer_audit'
+  ];
+  v_transfer_tables text[] := ARRAY[
+    'cfg', 'config', 'school_settings', 'alunos',
+    'academic_history_students', 'academic_history_curricula',
+    'academic_history_imports', 'academic_history_curriculum_disciplines',
+    'academic_history_import_rows', 'academic_history_import_row_archive',
+    'academic_history_student_links', 'academic_history_enrollments',
+    'academic_history_grades', 'notas', 'historico',
+    'certificado_medias_ciclo', 'estatisticas_escolares',
+    'operational_academic_years', 'operational_year_import_batches',
+    'operational_year_import_pending_reviews',
+    'operational_year_roster_reconcile_batches',
+    'operational_year_roster_reconcile_items',
+    'operational_year_roster_reconcile_pending_reviews'
   ];
 BEGIN
   FOREACH v_table IN ARRAY v_required LOOP
@@ -964,6 +991,14 @@ BEGIN
     ) THEN
       RAISE EXCEPTION 'A tabela public.% não tem RLS activo.', v_table;
     END IF;
+    IF v_table = ANY (v_transfer_tables) AND NOT EXISTS (
+      SELECT 1
+      FROM pg_catalog.pg_index i
+      WHERE i.indrelid = to_regclass(format('public.%I', v_table))
+        AND i.indisprimary
+    ) THEN
+      RAISE EXCEPTION 'A tabela de transferência public.% não tem chave primária.', v_table;
+    END IF;
   END LOOP;
 
   IF to_regprocedure('private.is_admin_vip()') IS NULL THEN
@@ -972,12 +1007,8 @@ BEGIN
   IF to_regprocedure('public.sge_get_reset_generation()') IS NULL THEN
     RAISE EXCEPTION 'A RPC sge_get_reset_generation() não foi instalada.';
   END IF;
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_catalog.pg_proc p
-    JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
-    WHERE n.nspname = 'public' AND p.proname = 'sge_transfer_rows'
-  ) THEN
-    RAISE EXCEPTION 'A RPC sge_transfer_rows não foi instalada.';
+  IF to_regprocedure('public.sge_transfer_rows(text,jsonb,text)') IS NULL THEN
+    RAISE EXCEPTION 'A RPC sge_transfer_rows(text,jsonb,text) não foi instalada.';
   END IF;
   IF NOT EXISTS (
     SELECT 1 FROM pg_catalog.pg_publication_tables
