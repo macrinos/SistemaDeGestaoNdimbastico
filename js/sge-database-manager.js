@@ -89,7 +89,20 @@
     if (project.projectId !== activeId && project.status === 'ready') {
       const activate = el('button', 'btn btn-p btn-sm', '↔️ Alternar para este projecto');
       activate.type = 'button';
-      activate.addEventListener('click', () => beginSwitch(project, root));
+      activate.addEventListener('click', async () => {
+        if (activate.disabled) return;
+        activate.disabled = true;
+        activate.textContent = 'A preparar alternância…';
+        status(root, 'A verificar a instalação e a ligação segura de ' + project.label + '…', 'info');
+        try {
+          await beginSwitch(project, root);
+        } finally {
+          if (activate.isConnected) {
+            activate.disabled = false;
+            activate.textContent = '↔️ Alternar para este projecto';
+          }
+        }
+      });
       actions.appendChild(activate);
     }
 
