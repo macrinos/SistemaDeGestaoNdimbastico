@@ -23,6 +23,12 @@
 (function () {
   'use strict';
 
+  // Falhar fechado desde a execução do módulo: app.js pode agendar rotinas
+  // automáticas antes de a RPC de controlo global terminar no primeiro login.
+  if (window.__SGE_AUTO_LOGS_ENABLED === undefined) {
+    window.__SGE_AUTO_LOGS_ENABLED = false;
+  }
+
   // ── Colecções ────────────────────────────────────────────────────
   const COLECCOES = ['alunos','notas','users','cfg','config','historico'];
 
