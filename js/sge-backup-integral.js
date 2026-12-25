@@ -594,9 +594,10 @@
 
         let cursor=0;
         let completed=0;
+        let workerFailure=null;
         let checkpointChain=Promise.resolve();
         async function stageWorker() {
-          while(cursor<tasks.length) {
+          while(cursor<tasks.length&&!workerFailure) {
             const task=tasks[cursor++];
             let lastError=null;
             for(let attempt=0;attempt<=3;attempt++) {
@@ -614,8 +615,9 @@
               }
             }
             if(lastError) {
-              throw new Error('Falha ao preparar '+task.table+' bloco '+task.index+': '+
+              workerFailure=new Error('Falha ao preparar '+task.table+' bloco '+task.index+': '+
                 (lastError.message||String(lastError)));
+              break;
             }
             completed++;
             if(completed%5===0||completed===tasks.length) {
@@ -628,6 +630,7 @@
         }
         await Promise.all(Array.from({length:Math.min(3,Math.max(1,tasks.length))},()=>stageWorker()));
         await checkpointChain;
+        if(workerFailure) throw workerFailure;
 
         const diagnosed=await sb.rpc('sge_backup_restore_diagnose',{p_restore_id:restoreId});
         if(diagnosed.error||!diagnosed.data) {
@@ -990,6 +993,7 @@
         try {
           const remote = await restoreRemote(manifest,parsed,{archiveId});
           report.remoteRestore = remote.status;
+          report.restoreId = remote.restoreId || report.restoreId || null;
           report.remoteRestoreDetails = remote;
           report.remoteRestoreReason = remote.status==='committed'||remote.status==='committed_with_asset_errors'
             ? 'A transacção de dados foi confirmada; os recursos Storage foram processados após o commit.'
@@ -1017,9 +1021,12 @@
           else if (remote.status === 'blocked_local_conflicts') toast('Restauro remoto bloqueado: existem conflitos locais pendentes que precisam de resolução. Os dados permanecem preservados na recuperação local e na fila de sincronização.','warning');
           else if (remote.status === 'cancelled' || remote.status === 'cancelled_after_diagnosis') toast('Restauro remoto cancelado. Nenhum dado de negócio foi aplicado e os blocos temporários foram descartados.','warning');
         } catch (remoteError) {
-          report.remoteRestore = 'failed_or_unavailable';
+          report.remoteRestore = 'staging_preserved';
           report.remoteRestoreReason = remoteError && remoteError.message || String(remoteError);
-          await recoveryPut(recovery,'imports',{id:archiveId,...report});
+          await saveRestoreCheckpoint(archiveId,{
+            remoteRestore:'staging_preserved',
+            remoteRestoreReason:report.remoteRestoreReason
+          }).catch(()=>{});
           toast('A recuperação local foi concluída; o restauro remoto não foi aplicado: ' + report.remoteRestoreReason,'warning');
         }
       }
