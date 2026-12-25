@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { strToU8, zipSync } from "https://esm.sh/fflate@0.8.2";
+
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
 const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") || "";
@@ -1155,22 +1155,20 @@ VALUES (true, '${MIGRATION_SOURCE_COMMIT}', ${MIGRATION_PATHS.length});
 }
 
 async function deployPinnedFunction(connection: Json, projectRef: string, slug: string, name: string, files: string[], hasImportMap: boolean) {
-  const zipFiles: Record<string, Uint8Array> = {};
+  const form = new FormData();
   for (const file of files) {
     const source = await fetchPinnedFunctionFile(file);
+    if (!source.trim()) throw new Error("O ficheiro " + file + " está vazio.");
     const localName = file.split("/").pop() || file;
-    zipFiles[localName] = strToU8(source);
+    form.append("file", new Blob([source], { type: "application/typescript" }), localName);
   }
 
-  const archive = zipSync(zipFiles, { level: 6 });
-  const form = new FormData();
-  form.append("file", new Blob([archive], { type: "application/zip" }), slug + ".zip");
-  form.append("metadata", JSON.stringify({
+  form.append("metadata", new Blob([JSON.stringify({
     name,
     entrypoint_path: "index.ts",
     ...(hasImportMap ? { import_map_path: "deno.json" } : {}),
     verify_jwt: true
-  }));
+  })], { type: "application/json" }));
 
   return await managementRequest(connection,
     "/projects/" + encodeURIComponent(projectRef) + "/functions/deploy?slug=" + encodeURIComponent(slug),
