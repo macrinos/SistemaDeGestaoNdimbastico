@@ -223,9 +223,11 @@ async function getConfig() {
 }
 
 async function storeSecret(value: string, name: string) {
+  // Vault enforces unique secret names; every stored value needs its own identifier.
+  const uniqueName = clean(name, 180) + "-" + crypto.randomUUID();
   const { data, error } = await admin.rpc("sge_db_manager_store_secret", {
     p_secret: value,
-    p_name: name
+    p_name: uniqueName
   });
   if (error || !data) throw error || new Error("Não foi possível guardar um segredo no Vault.");
   return String(data);
