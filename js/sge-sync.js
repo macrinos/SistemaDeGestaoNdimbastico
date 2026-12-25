@@ -1835,14 +1835,45 @@
         if (raw && JSON.stringify(JSON.parse(raw)) === JSON.stringify(item.data)) localStorage.removeItem(key);
       } catch(e) {}
       await _dbDel('sync_queue', item.table + '/' + item.id).catch(() => {});
-      return;
+      return true;
     }
-    if (!item || !item.data || !item.data._syncPending) return;
+    if (!item || !item.data || !item.data._syncPending) return false;
+
+    const queueKey = item.table + '/' + item.id;
     const current = await _dbGet(item.store, item.id).catch(() => null);
-    if (!current || current._updatedAt !== item.data._updatedAt) return;
+    if (!current) {
+      console.warn('[SGE-SYNC] Confirmação local adiada: registo não encontrado em ' + item.store + '/' + item.id + '. A fila foi preservada.');
+      _localWriteQueue.set(queueKey, item);
+      return false;
+    }
+
+    if (current._updatedAt !== item.data._updatedAt) {
+      if (current._syncPending) {
+        const latest = { ...item, data: current };
+        _localWriteQueue.set(queueKey, latest);
+        await _persistQueueItem(latest);
+      } else {
+        _localWriteQueue.delete(queueKey);
+        await _dbDel('sync_queue', queueKey);
+      }
+      console.warn('[SGE-SYNC] Confirmação local não aplicada: a versão local mudou durante o envio de ' + queueKey + '.');
+      return false;
+    }
+
     const clean = _syncCleanRecord(current);
-    await _dbPut(item.store, clean).catch(() => {});
-    await _dbDel('sync_queue', item.table + '/' + item.id).catch(() => {});
+    await _dbPut(item.store, clean);
+    const confirmed = await _dbGet(item.store, item.id);
+    if (!confirmed || confirmed._syncPending) {
+      throw new Error('O Supabase confirmou ' + queueKey + ', mas não foi possível limpar a pendência local.');
+    }
+
+    await _dbDel('sync_queue', queueKey);
+    const remaining = await _dbGet('sync_queue', queueKey);
+    if (remaining) {
+      throw new Error('O Supabase confirmou ' + queueKey + ', mas a entrada persistente da fila não foi removida.');
+    }
+    _localWriteQueue.delete(queueKey);
+    return true;
   }
 
   async function sincronizarNotasIncremental(options = {}) {
