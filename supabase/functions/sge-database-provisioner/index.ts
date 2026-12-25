@@ -558,6 +558,91 @@ async function listOrganizations(connection: Json) {
   })).filter((org: Json) => org.slug);
 }
 
+async function listExistingProjects(connection: Json) {
+  requireScopes(connection, ["projects:read", "organizations:read"]);
+  const [data, organizations] = await Promise.all([
+    managementRequest(connection, "/projects"),
+    listOrganizations(connection)
+  ]);
+  const rows = Array.isArray(data) ? data : Array.isArray(data?.data) ? data.data : [];
+  const organizationById = new Map(organizations.map((org: Json) => [org.id, org]));
+  return rows.map((project: Json) => {
+    const organization = organizationById.get(clean(project.organization_id || project.organization?.id, 100));
+    const organizationSlug = clean(
+      project.organization_slug || project.organization?.slug || organization?.slug,
+      100
+    );
+    return {
+      id: clean(project.id || project.ref, 100),
+      ref: clean(project.ref || project.id, 100),
+      name: clean(project.name || project.ref || project.id, 160),
+      organization_slug: organizationSlug,
+      region: clean(project.region, 80),
+      status: clean(project.status, 80)
+    };
+  }).filter((project: Json) => /^[a-z0-9]{20}$/i.test(project.ref));
+}
+
+async function registerExistingProject(connection: Json, userId: string, projectRef: string) {
+  requireScopes(connection, ["projects:read", "organizations:read", "secrets:read"]);
+  if (!/^[a-z0-9]{20}$/i.test(projectRef)) fail("Referência do projecto Supabase inválida.");
+  const available = await listExistingProjects(connection);
+  const projectInfo = available.find((item: Json) => item.ref === projectRef);
+  if (!projectInfo) fail("O projecto não aparece entre os projectos autorizados nesta ligação. Confirma o acesso OAuth e volta a autorizar se necessário.", 403);
+  if (!projectInfo.organization_slug) fail("A Supabase não devolveu a organização do projecto; não é seguro registá-lo automaticamente.", 502);
+
+  const { data: existing, error: existingError } = await admin.from("sge_managed_projects")
+    .select("id,owner_user_id,connection_id,project_ref")
+    .eq("project_ref", projectRef).maybeSingle();
+  if (existingError) throw existingError;
+  if (existing) {
+    if (existing.owner_user_id !== userId || existing.connection_id !== connection.id) {
+      fail("Este projecto já está associado a outra ligação do gestor. Não vou substituir essa associação automaticamente.", 409);
+    }
+    return await refreshProject(connection, userId, existing.id);
+  }
+
+  const organization = await getOrganizationDetails(connection, projectInfo.organization_slug);
+  const status = projectInfo.status === "ACTIVE_HEALTHY" ? "active" :
+    ["INIT_FAILED", "RESTORE_FAILED"].includes(projectInfo.status) ? "failed" : "provisioning";
+  const { data: record, error } = await admin.from("sge_managed_projects").insert({
+    owner_user_id: userId,
+    connection_id: connection.id,
+    project_ref: projectRef,
+    organization_slug: projectInfo.organization_slug,
+    organization_name: clean(organization.name || projectInfo.organization_slug, 160),
+    organization_plan: clean(organization.plan || organization.subscription_plan || "", 80) || null,
+    project_name: projectInfo.name,
+    region: projectInfo.region || "unknown",
+    status,
+    health: {
+      platform_status: projectInfo.status || "UNKNOWN",
+      schema_status: "not_installed",
+      provisioning_status: "pending",
+      imported_existing_project: true
+    }
+  }).select("id").single();
+  if (error || !record) {
+    if (error?.code === "23505") fail("O projecto já foi registado entretanto. Actualiza a lista de projectos geridos.", 409);
+    throw error || new Error("Não foi possível registar o projecto existente no gestor.");
+  }
+
+  await admin.from("sge_database_audit_log").insert({
+    owner_user_id: userId,
+    action: "existing_project_registered",
+    resource_type: "project",
+    resource_id: projectRef,
+    metadata: { organization_slug: projectInfo.organization_slug, source: "supabase_management_api" }
+  });
+
+  if (status === "active") return await refreshProject(connection, userId, record.id);
+  const { data: saved, error: savedError } = await admin.from("sge_managed_projects")
+    .select("id,project_ref,project_name,organization_slug,organization_name,organization_plan,region,status,health")
+    .eq("id", record.id).single();
+  if (savedError) throw savedError;
+  return { project: { ...saved, supabase_url: "https://" + projectRef + ".supabase.co", publishable_key: null } };
+}
+
 async function getOrganizationDetails(connection: Json, organizationSlug: string) {
   requireScopes(connection, ["organizations:read"]);
   if (!/^[a-z0-9_-]{3,100}$/i.test(organizationSlug)) fail("Organização inválida.");
@@ -1506,6 +1591,12 @@ Deno.serve(async (req: Request) => {
     }
     if (action === "verify_manual_schema") {
       return json(req, 200, await verifyManualSchema(connection, user.id, clean(body.project_id, 80)));
+    }
+    if (action === "list_existing_projects") {
+      return json(req, 200, { projects: await listExistingProjects(connection) });
+    }
+    if (action === "register_existing_project") {
+      return json(req, 200, await registerExistingProject(connection, user.id, clean(body.project_ref, 100)));
     }
     if (action === "organizations") {
       return json(req, 200, { organizations: await listOrganizations(connection) });

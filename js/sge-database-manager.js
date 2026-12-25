@@ -184,7 +184,7 @@
     callbackBox.appendChild(callbackValue);
     panel.appendChild(callbackBox);
 
-    const setupNote = el('p', 'text-muted', 'Na organização Supabase, publica uma OAuth App e activa Scoped access. Para o SGE criar projectos e depois instalar neles o esquema e as Edge Functions, na opção de acesso a projectos escolhe “All current and future projects”; a opção “Specific projects” não inclui automaticamente projectos criados depois da autorização e pode bloquear a instalação com HTTP 403. Âmbitos OAuth: organizations:read, projects:read, projects:write, secrets:read, database:write, auth:write, edge_functions:write e storage:read. Permissões finas necessárias: organizations_read, organization_admin_read, organization_projects_create, project_admin_read, project_admin_write, api_gateway_keys_read, api_gateway_keys_secret_read, database_migrations_write, edge_functions_write, auth_config_write e storage_read. Não uses o âmbito global `all`. Scoped access está em Public Alpha; se as opções não aparecerem na OAuth App, pede activação à Supabase Support. A publicação da OAuth App é uma etapa manual.');
+    const setupNote = el('p', 'text-muted', 'Na organização Supabase, publica uma OAuth App e activa Scoped access. Para importar um projecto existente, a autorização “Specific projects” tem de incluir expressamente esse projecto; para o SGE também poder criar projectos futuros, escolhe “All current and future projects”. Projectos fora da lista autorizada são rejeitados pela Management API com HTTP 403. Âmbitos OAuth: organizations:read, projects:read, projects:write, secrets:read, database:write, auth:write, edge_functions:write e storage:read. Permissões finas necessárias: organizations_read, organization_admin_read, organization_projects_create, project_admin_read, project_admin_write, api_gateway_keys_read, api_gateway_keys_secret_read, database_migrations_write, edge_functions_write, auth_config_write e storage_read. Não uses o âmbito global `all`. Scoped access está em Public Alpha; se as opções não aparecerem na OAuth App, pede activação à Supabase Support. A publicação da OAuth App é uma etapa manual.');
     panel.appendChild(setupNote);
 
     const message = el('div', 'alert a-in');
@@ -264,6 +264,8 @@
 
     let statusData = null;
     let organizations = [];
+    let existingProjects = [];
+    let existingProjectsLoaded = false;
     let selectedConnection = '';
     let selectedOrganization = '';
     let selectedOrganizationDetails = null;
@@ -287,6 +289,14 @@
       } else {
         show('Configuração OAuth encontrada no Control Plane.', 'success');
       }
+      renderWorkspace();
+    }
+
+    async function loadExistingProjects() {
+      if (!selectedConnection) return;
+      const result = await provisionerCall('list_existing_projects', { connection_id: selectedConnection });
+      existingProjects = result.projects || [];
+      existingProjectsLoaded = true;
       renderWorkspace();
     }
 
@@ -346,6 +356,8 @@
           selectedOrganization = '';
           selectedRegion = '';
           organizations = [];
+          existingProjects = [];
+          existingProjectsLoaded = false;
           try { await loadOrganizations(); } catch (error) { show(error.message || String(error), 'error'); }
         });
         workspace.appendChild(field('Conta autorizada', 'sge-oauth-connection', connectionSelect));
@@ -359,6 +371,57 @@
           });
           workspace.appendChild(loadOrg);
         }
+      }
+
+      if (selectedConnection) {
+        const existingBox = el('div', 'card');
+        existingBox.style.cssText = 'padding:12px;margin-top:12px';
+        existingBox.appendChild(el('strong', '', 'Importar projecto Supabase já existente'));
+        existingBox.appendChild(el('p', 'text-muted mt', 'Lista apenas os projectos a que esta autorização OAuth tem acesso. Importar não cria nem altera o projecto remoto; apenas o regista no Control Plane para poderes preparar o esquema SGE.'));
+        const listExisting = el('button', 'btn btn-s mt', existingProjectsLoaded ? '↻ Actualizar lista de projectos' : 'Carregar projectos existentes');
+        listExisting.type = 'button';
+        listExisting.addEventListener('click', async () => {
+          listExisting.disabled = true;
+          try { await loadExistingProjects(); }
+          catch (error) { show(error.message || String(error), 'error'); }
+          finally { listExisting.disabled = false; }
+        });
+        existingBox.appendChild(listExisting);
+        if (existingProjectsLoaded) {
+          const managedRefs = new Set((statusData.projects || []).map(project => project.project_ref));
+          const availableProjects = existingProjects.filter(project => !managedRefs.has(project.ref));
+          if (!availableProjects.length) {
+            existingBox.appendChild(el('p', 'text-muted mt', 'Não há projectos por importar nesta autorização.'));
+          }
+          availableProjects.forEach(project => {
+            const item = el('div', 'card');
+            item.style.cssText = 'padding:10px;margin-top:8px';
+            item.appendChild(el('strong', '', project.name));
+            item.appendChild(el('div', 'text-muted mt', project.ref + ' · ' + project.organization_slug + ' · ' + project.region));
+            item.appendChild(el('div', 'text-muted', 'Estado Supabase: ' + (project.status || 'não indicado')));
+            const importButton = el('button', 'btn btn-p btn-sm mt', '＋ Registar este projecto no SGE');
+            importButton.type = 'button';
+            importButton.addEventListener('click', async () => {
+              if (!confirm('Registar o projecto existente "' + project.name + '" (' + project.ref + ') no gestor SGE?\n\nEsta operação não cria, apaga nem altera dados no projecto Supabase. A instalação do esquema será uma etapa separada e exigirá confirmação própria.')) return;
+              importButton.disabled = true;
+              try {
+                const result = await provisionerCall('register_existing_project', {
+                  connection_id: selectedConnection,
+                  project_ref: project.ref
+                });
+                show('Projecto existente registado: ' + project.ref + '. Estado: ' + result.project.status + '. A instalação do esquema continua separada.', 'success');
+                await loadStatus();
+              } catch (error) {
+                show(error.message || String(error), 'error');
+              } finally {
+                importButton.disabled = false;
+              }
+            });
+            item.appendChild(importButton);
+            existingBox.appendChild(item);
+          });
+        }
+        workspace.appendChild(existingBox);
       }
 
       if (organizations.length) {
@@ -448,7 +511,7 @@
 
       const projects = statusData.projects || [];
       if (projects.length) {
-        workspace.appendChild(el('h5', 'mt', 'Projectos criados pelo SGE'));
+        workspace.appendChild(el('h5', 'mt', 'Projectos geridos pelo SGE'));
         projects.forEach(project => {
           const card = el('div', 'card');
           card.style.cssText = 'padding:12px;margin:8px 0';
@@ -782,7 +845,7 @@
     window.dispatchEvent(new CustomEvent('sge-db-manager-rendered'));
 
     const roadmap = el('div','alert a-wa');
-    roadmap.textContent = 'A alternância e a transferência selectiva estão disponíveis. O provisionador automático permite ligar a conta Supabase, listar organizações/regiões, criar projectos, aplicar as 85 migrações oficiais, instalar as Edge Functions e configurar Auth. A conclusão exige ainda validar o Administrador VIP, Storage e Realtime; só depois o projecto pode ser registado como base SGE activa.';
+    roadmap.textContent = 'A alternância e a transferência selectiva estão disponíveis. O provisionador automático permite ligar a conta Supabase, listar organizações/regiões e projectos existentes, importar projectos ou criar novos, aplicar as 86 migrações oficiais, instalar as Edge Functions e configurar Auth. A conclusão exige ainda validar o Administrador VIP, Storage e Realtime; só depois o projecto pode ser registado como base SGE activa.';
     root.appendChild(roadmap);
 
     const message = el('div','alert a-in');
