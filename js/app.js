@@ -5456,6 +5456,10 @@ function showTab(name){
   const isTeacher = currentUser.role === 'teacher';
 
   // Admins não VIP não podem abrir directamente as separadores administrativas.
+  if (name === 'log-consumption' && (!isAdmin || !isVip)) {
+    toast('Acesso reservado ao Administrador VIP.','warning');
+    return;
+  }
   if (isAdmin && !isVip && ['definicoes','users','controlo','historico','log-consumption'].includes(name)) {
     toast('Acesso reservado ao Administrador VIP.','warning');
     return;
@@ -5503,6 +5507,7 @@ function onLoad(n) {
     window.SGELogControls.load();
   }
   const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
+  if (n === 'log-consumption' && (!isAdmin || !isVip)) return;
   if (isAdmin && !isVip && ['definicoes','users','controlo','historico','log-consumption'].includes(n)) return;
   if (n === 'certificados' && !isAdmin) return;
   if (n === 'professores' && !isAdmin) return;
@@ -5617,6 +5622,7 @@ window.addEventListener('storage',event=>{
 });
 function _carregarTab(n) {
   const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
+  if (n === 'log-consumption' && (!isAdmin || !isVip)) return;
   if (isAdmin && !isVip && ['definicoes','users','controlo','historico','log-consumption'].includes(n)) return;
   const isTeacher = currentUser.role === 'teacher';
   
