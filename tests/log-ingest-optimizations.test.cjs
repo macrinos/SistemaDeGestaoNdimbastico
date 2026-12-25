@@ -44,8 +44,8 @@ test('painel de professores reutiliza a cache de 10 segundos do bloqueio de nota
   assert.ok(start >= 0 && end > start, 'função de apresentação dos controlos encontrada');
   const block = source.slice(start, end);
   assert.match(source, /const VALIDADE = 10000/);
-  assert.match(block, /await ler\\(false\\)/);
-  assert.doesNotMatch(block, /await ler\\(true\\)/);
+  assert.match(block, /await ler\(false\)/);
+  assert.doesNotMatch(block, /await ler\(true\)/);
 });
 
 test('bloqueio de notas não consulta cfg sem sessão autenticada', () => {
