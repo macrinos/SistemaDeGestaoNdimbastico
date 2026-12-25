@@ -1111,29 +1111,8 @@ window.cleanSupabaseData = cleanSupabaseData;
   // Avisar imediatamente: o app.js já pode usar o cliente autenticado.
   window.dispatchEvent(new Event('supabase-ready'));
 
-  // 5. Verificar a BD em segundo plano. Não bloquear a inicialização do cliente.
-  (async function _testarLigacaoSupabase() {
-    try {
-      const { data: authState, error: authError } = await _supabaseClient.auth.getSession();
-      if (authError || !authState || !authState.session) {
-        console.info('[SGE-v6] Teste remoto de ligação adiado até existir uma sessão autenticada.');
-        return;
-      }
-      const { error } = await _supabaseClient.from('cfg').select('id').limit(1);
-      if (error) {
-        if (error.code === '42P01') {
-          console.info('[SGE-v6] Tabela "cfg" não existe ainda (projecto novo) — OK');
-        } else {
-          console.warn('[SGE-v6] Erro ao testar ligação:', error.message,
-                       '| Código:', error.code);
-        }
-      } else {
-        console.log('[SGE-v6] ✅ Ligação à BD da escola confirmada');
-      }
-    } catch(eTest) {
-      console.warn('[SGE-v6] Aviso: não foi possível testar ligação:', eTest.message);
-    }
-  })();
+  // A RPC sge_get_reset_generation acima já confirmou a ligação ao servidor.
+  // Evitar uma segunda leitura de cfg apenas para produzir uma mensagem de diagnóstico.
 
 })().catch(err => {
   console.error('[SGE-v6] Erro crítico na inicialização:', err);
