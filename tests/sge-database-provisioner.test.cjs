@@ -152,6 +152,17 @@ test('project creation uses the current region_selection field and not deprecate
   assert.match(managerSource, /database_migrations_write/);
 });
 
+test('project registration is shown only when the health provisioning state is ready', () => {
+  assert.match(managerSource, /project\.health && project\.health\.provisioning_status === 'ready' && project\.publishable_key/);
+  assert.doesNotMatch(managerSource, /project\.health && project\.provisioning_status === 'ready'/);
+});
+
+test('the roadmap describes the implemented automated provisioning stages accurately', () => {
+  assert.match(managerSource, /aplicar as 84 migrações oficiais, instalar as Edge Functions e configurar Auth/);
+  assert.match(managerSource, /validar o Administrador VIP, Storage e Realtime/);
+  assert.doesNotMatch(managerSource, /A instalação automática das migrações, Edge Functions, Auth, Storage e Realtime continua pendente/);
+});
+
 test('the reset generation row is seeded by the final migration', () => {
   assert.match(functionSource, /20261224214028_sge_seed_reset_generation_state\.sql/);
   assert.match(seedMigrationSource, /sge_system_reset_state \(id, generation\)/);
