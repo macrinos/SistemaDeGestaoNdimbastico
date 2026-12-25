@@ -24,8 +24,9 @@ const admin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
   auth: { persistSession: false, autoRefreshToken: false }
 });
 
-const MIGRATION_SOURCE_COMMIT = "8c105d169859ecd0f244a5088533379c15159bb2";
-const LEGACY_MIGRATION_SOURCE_COMMIT = "e68a307125fe4cb182e4f771e50687c61fad2a72";
+const MIGRATION_SOURCE_COMMIT = "e68a307125fe4cb182e4f771e50687c61fad2a72";
+const MIGRATION_PATCH_COMMIT = "8c105d169859ecd0f244a5088533379c15159bb2";
+const RESET_GENERATION_MIGRATION_PATH = "supabase/migrations/20261225090000_sge_reset_generation_rpc.sql";
 const MIGRATION_PATHS = [
   "supabase/migrations/20261220000841_mcn_rebuild_01_academic_history_tables.sql",
   "supabase/migrations/20261220000848_mcn_rebuild_02_academic_year_and_core_tables.sql",
@@ -792,12 +793,7 @@ async function installSchema(connection: Json, userId: string, projectId: string
     fail("O estado indica esquema instalado, mas não contém o manifesto aplicado. É necessária revisão antes de continuar.", 409);
   }
   if (previous.commit && previous.commit !== MIGRATION_SOURCE_COMMIT && Array.isArray(previous.applied) && previous.applied.length) {
-    const compatibleLegacyInstall = previous.commit === LEGACY_MIGRATION_SOURCE_COMMIT &&
-      applied.length === MIGRATION_PATHS.length - 1 &&
-      MIGRATION_PATHS.slice(0, applied.length).every((path, index) => applied[index] === path);
-    if (!compatibleLegacyInstall) {
-      fail("A versão do manifesto mudou depois do início da instalação. É necessária revisão antes de continuar.", 409);
-    }
+    fail("A versão do manifesto mudou depois do início da instalação. É necessária revisão antes de continuar.", 409);
   }
   if (applied.some(path => !MIGRATION_PATHS.includes(path))) fail("O progresso de migração contém referências inválidas.", 409);
   if (applied.length > 0 && MIGRATION_PATHS.slice(0, applied.length).some((path, index) => applied[index] !== path)) {
@@ -836,8 +832,11 @@ async function installSchema(connection: Json, userId: string, projectId: string
     const filename = migrationPath.split("/").pop() || migrationPath;
     let migrationRequestStarted = false;
     try {
+      const migrationSourceCommit = migrationPath === RESET_GENERATION_MIGRATION_PATH
+        ? MIGRATION_PATCH_COMMIT
+        : MIGRATION_SOURCE_COMMIT;
       const rawUrl = "https://raw.githubusercontent.com/macrinos/SistemaDeGestaoNdimbastico/" +
-        MIGRATION_SOURCE_COMMIT + "/" + migrationPath;
+        migrationSourceCommit + "/" + migrationPath;
       const response = await fetch(rawUrl, { headers: { "Accept": "text/plain" } });
       if (!response.ok) throw new Error("Não foi possível obter " + filename + " do repositório fixado (HTTP " + response.status + ").");
       const originalSql = await response.text();
@@ -896,8 +895,9 @@ async function installSchema(connection: Json, userId: string, projectId: string
 }
 
 async function fetchPinnedFunctionFile(path: string) {
+  const sourceCommit = path === RESET_GENERATION_MIGRATION_PATH ? MIGRATION_PATCH_COMMIT : MIGRATION_SOURCE_COMMIT;
   const url = "https://raw.githubusercontent.com/macrinos/SistemaDeGestaoNdimbastico/" +
-    MIGRATION_SOURCE_COMMIT + "/" + path;
+    sourceCommit + "/" + path;
   const response = await fetch(url, { headers: { "Accept": "text/plain" } });
   if (!response.ok) throw new Error("Não foi possível obter o ficheiro " + path + " (HTTP " + response.status + ").");
   return await response.text();
@@ -925,7 +925,8 @@ async function buildManualSqlExport() {
   await Promise.all(workers);
 
   const preflight = `-- PREPARAÇÃO MANUAL DA BASE DE DADOS SGE
--- Fonte oficial: ${MIGRATION_SOURCE_COMMIT}
+-- Fonte oficial das migrações base: ${MIGRATION_SOURCE_COMMIT}
+-- Migração complementar ${RESET_GENERATION_MIGRATION_PATH}: commit ${MIGRATION_PATCH_COMMIT}
 -- Migrações: ${MIGRATION_PATHS.length}
 -- ATENÇÃO: executar APENAS num projecto Supabase NOVO e vazio.
 -- Não executar na MCN, na base activa, nem numa base com dados.
