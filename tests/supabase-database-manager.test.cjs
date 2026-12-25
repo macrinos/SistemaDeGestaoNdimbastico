@@ -165,8 +165,11 @@ test('mantém o Control Plane central na MCN mesmo quando a base activa muda', a
 test('preserva a ligação OAuth recém-autorizada e limpa a região ao mudar de conta', () => {
   const managerSource = fs.readFileSync(path.join(__dirname, '..', 'js', 'sge-database-manager.js'), 'utf8');
   const indexSource = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const swSource = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
   assert.match(indexSource, /js\/sge-database-manager\.js\?v=supabase-db-manager-v15/,
     'A alteração do gestor deve invalidar a versão anterior em cache.');
+  assert.match(swSource, /-v20';/,
+    'A shell HTML em cache-first exige uma nova versão do Service Worker.');
   const callbackCapture = managerSource.indexOf("const callbackConnection = callbackParams.get('sge_supabase_connection')");
   const callbackCleanup = managerSource.indexOf("cleanUrl.searchParams.delete('sge_supabase_connection')");
   assert.ok(callbackCapture >= 0 && callbackCleanup > callbackCapture,
