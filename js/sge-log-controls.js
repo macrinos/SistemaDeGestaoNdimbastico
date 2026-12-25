@@ -53,7 +53,7 @@
       '<div class="card-title mb">⚙️ Operações automáticas do Supabase</div>' +
       '<div style="font-size:12px;color:var(--tx3);margin-bottom:10px">Controla globalmente a sincronização automática e a recepção Realtime de notas. A sincronização manual continua disponível. A autenticação, geração de segurança e permissões nunca são suspensas.</div>' +
       '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">' +
-      '<div><strong>' + (automaticEnabled ? 'Automação activa' : 'Automação suspensa') + '</strong><div style="font-size:11px;color:var(--tx3)">Estado global guardado no servidor.</div></div>' +
+      '<div><strong>' + (automaticEnabled ? 'Automação activa' : 'Automação suspensa') + '</strong><div style="font-size:11px;color:var(--tx3)">Estado global guardado no servidor; os outros dispositivos actualizam ao regressarem ao primeiro plano. Operações já iniciadas podem terminar.</div></div>' +
       '<button type="button" class="btn btn-sm ' + (automaticEnabled ? 'btn-s' : 'btn-p') + '" data-log-automation="' + (automaticEnabled ? 'false' : 'true') + '">' +
       (automaticEnabled ? '⏸️ Suspender automação' : '▶️ Retomar automação') + '</button></div></section>' +
       PROFILES.map(profile => {
