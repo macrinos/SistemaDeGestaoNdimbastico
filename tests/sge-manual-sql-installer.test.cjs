@@ -19,28 +19,30 @@ test('manual SQL export uses the exact pinned 84-migration manifest', () => {
   assert.equal(entries.length, 84);
 });
 
-test('manual SQL export is compatible with SQL Editor and guards against existing SGE databases', () => {
+test('manual SQL export is atomic, SQL Editor compatible and guarded against an existing SGE database', () => {
   assert.match(provisioner, /psql incompatíveis com o SQL Editor/);
   assert.match(provisioner, /sge_manual_preflight/);
-  assert.match(provisioner, /histórico interno de migrações Supabase/);
   assert.match(provisioner, /Instalação manual cancelada para evitar sobrescrever uma base existente/);
   assert.match(provisioner, /migrations\.join\("\\n"\)/);
-  assert.match(provisioner, /sql: "BEGIN;\\\\n" \\+ preflight/);
-  assert.match(provisioner, /verification \\+ "\\\\nCOMMIT;\\\\n"/);
+  assert.match(provisioner, /sql: "BEGIN;\\n" \+ preflight/);
+  assert.match(provisioner, /verification \+ "\\nCOMMIT;\\n"/);
+  assert.match(provisioner, /histórico interno de migrações Supabase/);
   assert.match(provisioner, /CREATE TABLE public\.sge_manual_installation_marker/);
   assert.match(provisioner, /GRANT SELECT ON TABLE public\.sge_manual_installation_marker TO service_role/);
 });
 
-test('manual SQL export validates critical tables, RLS, VIP helpers, transfer RPC and Realtime before writing marker', () => {
+test('manual SQL validates core tables, RLS, VIP helpers, transfer RPC, Realtime and Storage', () => {
   assert.match(provisioner, /sge_manual_verify/);
   assert.match(provisioner, /c\.relrowsecurity/);
   assert.match(provisioner, /private\.is_admin_vip\(\)/);
   assert.match(provisioner, /public\.sge_get_reset_generation\(\)/);
   assert.match(provisioner, /p\.proname = 'sge_transfer_rows'/);
-  assert.match(provisioner, /tablename = 'notas'/);\n  assert.match(provisioner, /id = 'school-assets' AND public = true/);\n  assert.match(provisioner, /id = 'academic-year-archives' AND public = false/);
+  assert.match(provisioner, /tablename = 'notas'/);
+  assert.match(provisioner, /id = 'school-assets' AND public = true/);
+  assert.match(provisioner, /id = 'academic-year-archives' AND public = false/);
 });
 
-test('manual verification only marks the matching immutable manifest as installed', () => {
+test('manual verification only accepts the matching immutable manifest marker', () => {
   assert.match(provisioner, /async function verifyManualSchema\(/);
   assert.match(provisioner, /sge_manual_installation_marker\?select=source_commit,migration_count/);
   assert.match(provisioner, /marker\.source_commit !== MIGRATION_SOURCE_COMMIT/);
@@ -51,13 +53,12 @@ test('manual verification only marks the matching immutable manifest as installe
   assert.match(provisioner, /action === "export_manual_sql"/);
 });
 
-test('manager exposes download and verification actions and explains Storage bucket prerequisite', () => {
+test('manager exposes SQL download, manual verification and the correct Storage instructions', () => {
   assert.match(manager, /Descarregar SQL de preparação manual/);
   assert.match(manager, /provisionerCall\('export_manual_sql'/);
   assert.match(manager, /Já executei o SQL — verificar instalação/);
   assert.match(manager, /provisionerCall\('verify_manual_schema'/);
-  assert.match(manager, /academic-year-archives/);
-  assert.match(manager, /school-assets/);
+  assert.match(manager, /O SQL também prepara os dois buckets Storage/);
   assert.match(manager, /URL\.createObjectURL/);
 });
 
