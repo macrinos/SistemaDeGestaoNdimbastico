@@ -34,7 +34,7 @@ test('scripts alterados e Service Worker recebem versões novas de cache', () =>
   const sw = read('sw.js');
   assert.match(index, /supabase-init\.js\?v=log-ingest-auth-gate-20261224/);
   assert.match(index, /app\.js\?v=[^"]*log-ingest-optimizations-20261224/);
-  assert.match(sw, /SW_VERSION\s*=\s*'[^']*log-ingest-20261224'/);
+  assert.match(sw, /SW_VERSION\s*=\s*'[^']*log-ingest-20261224[^']*'/);
 });
 
 test('painel de professores reutiliza a cache de 10 segundos do bloqueio de notas', () => {

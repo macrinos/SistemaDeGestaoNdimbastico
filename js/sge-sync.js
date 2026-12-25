@@ -467,7 +467,7 @@
         return Math.max(max, parsed);
       }, 0);
       if (cursorNotas) {
-        try { localStorage.setItem('sge_sync_cursor_notas_rqmkhnzuovpcgrsbbcdm', String(cursorNotas)); } catch(_) {}
+        try { localStorage.setItem(window._sgeProjectStorageKey('sge_sync_cursor_notas'), String(cursorNotas)); } catch(_) {}
       }
 
       // ── Aplicar configurações (cfg) ──────────────────────────────
@@ -565,9 +565,9 @@
   function _aplicarPermissoesLocalmente(data) {
     if (!data) return;
     try {
-      if (data.tabsAcesso) localStorage.setItem('sge_adm_permissoes_tabs_acesso_rqmkhnzuovpcgrsbbcdm', JSON.stringify(data.tabsAcesso));
-      if (data.tabsEdicao) localStorage.setItem('sge_adm_permissoes_tabs_edicao_rqmkhnzuovpcgrsbbcdm', JSON.stringify(data.tabsEdicao));
-      if (data.btns)       localStorage.setItem('sge_adm_permissoes_btns_rqmkhnzuovpcgrsbbcdm',         JSON.stringify(data.btns));
+      if (data.tabsAcesso) localStorage.setItem(window._sgeProjectStorageKey('sge_adm_permissoes_tabs_acesso'), JSON.stringify(data.tabsAcesso));
+      if (data.tabsEdicao) localStorage.setItem(window._sgeProjectStorageKey('sge_adm_permissoes_tabs_edicao'), JSON.stringify(data.tabsEdicao));
+      if (data.btns)       localStorage.setItem(window._sgeProjectStorageKey('sge_adm_permissoes_btns'),         JSON.stringify(data.btns));
     } catch(e) {}
   }
 
@@ -939,9 +939,9 @@
   }
 
   function _bloquearUtilizadorAtual(msg) {
-    try { localStorage.removeItem('sge_current_user'); } catch(e) {}
-    try { localStorage.removeItem('sge_user_session'); } catch(e) {}
-    try { sessionStorage.removeItem('sge_current_user'); } catch(e) {}
+    try { localStorage.removeItem(window._sgeProjectStorageKey('sge_current_user')); } catch(e) {}
+    try { localStorage.removeItem(window._sgeProjectStorageKey('sge_user_session')); } catch(e) {}
+    try { sessionStorage.removeItem(window._sgeProjectStorageKey('sge_current_user')); } catch(e) {}
     _pararTodosListeners();
     if (typeof window.autoSyncTimer    !== 'undefined') clearTimeout(window.autoSyncTimer);
     if (typeof window.autoSyncInterval !== 'undefined' && window.autoSyncInterval) {
@@ -1193,7 +1193,7 @@
   let _priorityNotesRetryTimer = null;
   let _priorityNotesRetryDelay = 5000;
   let _miniPautaFlush = null;
-  const _RESET_GENERATION_KEY = 'sge_reset_generation_rqmkhnzuovpcgrsbbcdm';
+  const _RESET_GENERATION_KEY = window._sgeProjectStorageKey('sge_sync_reset_generation');
   const _RESET_GENERATION_RECHECK_MS = 15000;
   let _resetGenerationPromise = null;
   let _resetGenerationCheckedAt = 0;
@@ -1446,8 +1446,8 @@
     } catch (_) { return false; }
   }
 
-  const _SYNC_CURSOR_PREFIX = 'sge_sync_change_cursor_rqmkhnzuovpcgrsbbcdm_';
-  const _SYNC_QUEUE_BACKFILL_KEY = 'sge_sync_queue_backfill_v1_rqmkhnzuovpcgrsbbcdm';
+  const _SYNC_CURSOR_PREFIX = window._sgeProjectStorageKey('sge_sync_change_cursor') + '_';
+  const _SYNC_QUEUE_BACKFILL_KEY = window._sgeProjectStorageKey('sge_sync_queue_backfill_v1');
 
   function _syncChangeCursorKey() {
     const user = _currentUser();
@@ -1814,7 +1814,7 @@
     });
   }
 
-  const _customConfigStorageKey = (table, id) => 'sge_sync_pending_rqmkhnzuovpcgrsbbcdm_' + table + '_' + id;
+  const _customConfigStorageKey = (table, id) => window._sgeProjectStorageKey('sge_sync_pending') + '_' + table + '_' + id;
 
   function registarConfigPendente(table, id, data) {
     if (!_isAdmin() || !table || !id || !data) return false;
