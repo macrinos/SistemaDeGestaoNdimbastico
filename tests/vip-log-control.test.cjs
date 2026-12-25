@@ -142,6 +142,10 @@ test('o controlo global de automação é exclusivo do VIP e auditado no servido
   assert.match(panel, /sge_get_automatic_log_control/);
   assert.match(panel, /sge_set_automatic_log_control/);
   assert.match(panel, /data-log-automation/);
+  assert.match(panel, /const automaticEnabled = automationResult\.data === true/,
+    'o painel não interpreta resposta nula como automação activa');
+  assert.match(panel, /if \(previousAutomaticEnabled !== automaticEnabled\)/,
+    'o painel propaga também a primeira leitura do estado global');
 });
 
 test('automação suspensa preserva Sync manual e pára Realtime, retries e verificações periódicas', () => {
