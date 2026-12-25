@@ -488,13 +488,39 @@ async function accessToken(connection: Json) {
   await admin.from("sge_database_connections").update({
     token_expires_at: new Date(Date.now() + Math.max(60, Number(data.expires_in) || 3600) * 1000).toISOString(),
     granted_scopes: data.scope ? String(data.scope).split(/\s+/).filter(Boolean) : connection.granted_scopes,
-    project_refs: data.project_refs ?? connection.project_refs,
+    project_refs: Object.prototype.hasOwnProperty.call(data, "project_refs")
+      ? data.project_refs
+      : connection.project_refs,
     updated_at: new Date().toISOString()
   }).eq("id", connection.id);
   return String(data.access_token);
 }
 
+function assertProjectGrant(connection: Json, path: string, method = "GET") {
+  const grantedRefs = connection.project_refs;
+  if (grantedRefs === null || grantedRefs === undefined) return;
+  if (!Array.isArray(grantedRefs) || grantedRefs.some((ref: unknown) => typeof ref !== "string")) {
+    fail("A autorização Supabase tem uma lista de projectos inválida. Volta a ligar a conta.", 403);
+  }
+
+  const normalizedPath = path.split("?")[0];
+  if (normalizedPath === "/projects" && method.toUpperCase() === "POST") {
+    fail("Esta autorização está limitada a projectos específicos e não permite criar projectos novos. Volta a autorizar e escolhe \"All current and future projects\".", 403);
+  }
+
+  const match = normalizedPath.match(/^\/projects\/([^/]+)(?:\/|$)/);
+  if (!match) return;
+  let projectRef = "";
+  try { projectRef = decodeURIComponent(match[1]); } catch (_) {
+    fail("A referência do projecto no pedido é inválida.", 400);
+  }
+  if (!grantedRefs.includes(projectRef)) {
+    fail("A autorização Supabase não inclui o projecto " + projectRef + ". Volta a autorizar e inclui este projecto.", 403);
+  }
+}
+
 async function managementRequest(connection: Json, path: string, init: RequestInit = {}) {
+  assertProjectGrant(connection, path, init.method || "GET");
   const token = await accessToken(connection);
   const response = await fetch(API_BASE + path, {
     ...init,
