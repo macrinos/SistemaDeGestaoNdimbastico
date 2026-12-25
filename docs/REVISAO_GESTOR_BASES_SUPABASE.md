@@ -37,6 +37,7 @@ A criação destes documentos acrescenta commits à branch de integração; não
 - O cliente de transferência valida sessão, perfil VIP e geração de segurança tanto na origem como no destino.
 - A transferência não transporta Auth, perfis, utilizadores, professores, permissões ou filas internas de sincronização.
 - As chaves de sessão Supabase e os dados offline de autenticação/perfil consultados são derivados do projectId.
+- A comparação directa dos diffs de `js/sge-auth.js` e `js/sge-sync.js` contra a base confirmou que as alterações se limitam à derivação por projecto das chaves de credenciais/perfis offline, cursor de notas, permissões em cache, sessão local, geração de reset, cursor incremental e fila/backfill. Não foram identificadas alterações às restantes funções nesses dois ficheiros.
 
 ### Riscos e limites que permanecem
 
