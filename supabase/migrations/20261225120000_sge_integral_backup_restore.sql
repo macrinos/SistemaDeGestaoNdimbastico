@@ -366,6 +366,37 @@ begin
   if to_regprocedure('public.sge_sync_note_fields(jsonb)') is null then
     v_issue:=v_issue||jsonb_build_array(jsonb_build_object('code','note_sync_rpc_missing'));
   end if;
+  select count(*) into v_missing
+  from public.sge_backup_restore_chunks c
+  cross join lateral jsonb_array_elements(c.rows_data) as items(row_value)
+  where c.restore_id=p_restore_id and c.table_name='notas'
+    and (
+      jsonb_typeof(items.row_value->'data') is distinct from 'object'
+      or nullif(btrim(items.row_value->'data'->>'alunoId'),'') is null
+      or nullif(btrim(items.row_value->'data'->>'disciplina'),'') is null
+      or nullif(btrim(items.row_value->'data'->>'anoLectivo'),'') is null
+      or not exists(select 1 from unnest(array['mac1','npt1','mt1','mac2','npt2','mt2','mac3','npt3','mt3','ne','rec']) k(key)
+        where items.row_value->'data' ? k.key)
+      or exists(select 1 from unnest(array['mac1','npt1','mt1','mac2','npt2','mt2','mac3','npt3','mt3','ne','rec']) k(key)
+        where items.row_value->'data' ? k.key
+          and jsonb_typeof(items.row_value->'data'->k.key) not in ('number','null'))
+    );
+  if v_missing>0 then
+    v_issue:=v_issue||jsonb_build_array(jsonb_build_object('code','invalid_note_restore_payload','count',v_missing));
+  end if;
+  select count(*) into v_missing
+  from public.sge_backup_restore_chunks c
+  cross join lateral jsonb_array_elements(c.rows_data) as items(row_value)
+  join public.notas existing on existing.id=items.row_value->>'id'
+  where c.restore_id=p_restore_id and c.table_name='notas'
+    and (
+      existing.data->>'alunoId' is distinct from items.row_value->'data'->>'alunoId'
+      or existing.data->>'disciplina' is distinct from items.row_value->'data'->>'disciplina'
+      or existing.data->>'anoLectivo' is distinct from items.row_value->'data'->>'anoLectivo'
+    );
+  if v_missing>0 then
+    v_issue:=v_issue||jsonb_build_array(jsonb_build_object('code','note_identity_mismatch','count',v_missing));
+  end if;
   -- Nenhuma referência a auth.users pode ser criada ou alterada. Validar todas
   -- as FKs Auth existentes nas tabelas incluídas, não apenas profiles.
   for v_fk in
