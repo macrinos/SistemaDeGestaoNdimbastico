@@ -217,3 +217,9 @@ test('painel de consumo de logs rejeita perfis que não sejam Admin VIP', () => 
   assert.match(app, /\['definicoes','users','controlo','historico','log-consumption'\]\.includes\(name\)/);
   assert.match(panel, /user\.role \|\| ''\)\.toLowerCase\(\) === 'admin' && user\.isVip === true/);
 });
+
+test('tab de consumo de logs exige explicitamente Admin VIP', () => {
+  const app = read('js/app.js');
+  assert.match(app, /name === 'log-consumption' && \(!isAdmin \|\| !isVip\)/);
+  assert.match(app, /n === 'log-consumption' && \(!isAdmin \|\| !isVip\)/);
+});
