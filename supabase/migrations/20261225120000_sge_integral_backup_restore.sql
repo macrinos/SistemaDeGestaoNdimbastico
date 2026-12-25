@@ -89,8 +89,9 @@ with allowed as (
     coalesce((select rel.relrowsecurity from pg_class rel
       where rel.oid=to_regclass('public.'||a.table_name)),false) as rls_enabled,
     coalesce((select jsonb_agg(jsonb_build_object('name',pol.polname,'command',pol.polcmd,
-      'roles',(select jsonb_agg(role.rolname order by role.rolname) from unnest(pol.polroles) pr(oid)
-        join pg_roles role on role.oid=pr.oid),
+      'roles',(select jsonb_agg(case when pr.oid=0 then 'public' else role.rolname end
+        order by case when pr.oid=0 then 'public' else role.rolname end) from unnest(pol.polroles) pr(oid)
+        left join pg_roles role on role.oid=pr.oid),
       'using',pg_get_expr(pol.polqual,pol.polrelid),
       'with_check',pg_get_expr(pol.polwithcheck,pol.polrelid)) order by pol.polname)
       from pg_policy pol where pol.polrelid=to_regclass('public.'||a.table_name)),'[]'::jsonb) as policies
@@ -99,7 +100,7 @@ with allowed as (
 )
 select jsonb_build_object('version',1,'schema','public',
   'tables',coalesce(jsonb_agg(jsonb_build_object('name',table_name,'columns',columns,
-    'primary_key',primary_key,'foreign_keys',foreign_keys,'other_constraints',other_constraints,'rls_enabled',rls_enabled,'policies',policies) order by table_name),'[]'::jsonb))
+    'primary_key',primary_key,'foreign_keys',foreign_keys,'other_constraints',other_constraints,'rls_enabled',rls_enabled,'rls_forced',rls_forced,'policies',policies) order by table_name),'[]'::jsonb))
 from tables;
 $$;
 
@@ -157,6 +158,11 @@ begin
 end;
 $$;
 
+revoke all on function private.sge_backup_restore_tables() from public,anon,authenticated;
+revoke all on function private.sge_backup_schema_snapshot() from public,anon,authenticated;
+revoke all on function private.sge_backup_contains_secret_keys(jsonb) from public,anon,authenticated;
+revoke all on function private.sge_backup_preserve_secrets(jsonb,jsonb) from public,anon,authenticated;
+
 create or replace function public.sge_backup_schema_snapshot()
 returns jsonb
 language sql stable security definer
@@ -173,10 +179,12 @@ as $$
 declare v_id uuid;
 begin
   if auth.uid() is null or not private.is_admin_vip() then raise exception 'Apenas o Administrador VIP pode restaurar o backup integral.'; end if;
-  if p_manifest->>'format'<>'SGE_BACKUP_INTEGRAL'
-     or p_manifest->>'schema_version'<>'3.0.0'
-     or jsonb_typeof(p_manifest->'schema_snapshot')<>'object'
-     or jsonb_typeof(p_manifest->'remote_tables')<>'array'
+  if p_manifest is null
+     or p_manifest->>'format' is distinct from 'SGE_BACKUP_INTEGRAL'
+     or p_manifest->>'schema_version' is distinct from '3.0.0'
+     or jsonb_typeof(p_manifest->'schema_snapshot') is distinct from 'object'
+     or jsonb_typeof(p_manifest->'schema_snapshot'->'tables') is distinct from 'array'
+     or jsonb_typeof(p_manifest->'remote_tables') is distinct from 'array'
      or jsonb_array_length(p_manifest->'remote_tables')=0 then
     raise exception 'Manifesto integral sem assinatura de esquema ou incompatível.';
   end if;
@@ -257,11 +265,15 @@ begin
       if v_dst_col is null then
         v_issue:=v_issue||jsonb_build_array(jsonb_build_object('code','missing_column','table',v_name,'column',v_src_col->>'name'));
       elsif v_dst_col->>'udt_name' is distinct from v_src_col->>'udt_name'
-        or v_dst_col->>'is_nullable' is distinct from v_src_col->>'is_nullable' then
+        or v_dst_col->>'is_nullable' is distinct from v_src_col->>'is_nullable'
+        or v_dst_col->>'is_identity' is distinct from v_src_col->>'is_identity'
+        or v_dst_col->>'is_generated' is distinct from v_src_col->>'is_generated' then
         v_issue:=v_issue||jsonb_build_array(jsonb_build_object('code','column_type_mismatch','table',v_name,'column',v_src_col->>'name','source',v_src_col->>'udt_name','target',v_dst_col->>'udt_name'));
       end if;
     end loop;
-    if v_dst_table->'primary_key' is distinct from v_src_table->'primary_key' then
+    if v_dst_table->'primary_key' is distinct from v_src_table->'primary_key'
+       or not exists(select 1 from jsonb_array_elements(v_job.manifest->'remote_tables') as items(item)
+         where item->>'name'=v_name and item->'primary_key' is not distinct from v_src_table->'primary_key') then
       v_issue:=v_issue||jsonb_build_array(jsonb_build_object('code','primary_key_mismatch','table',v_name));
     end if;
     if v_dst_table->'foreign_keys' is distinct from v_src_table->'foreign_keys' then
@@ -271,6 +283,7 @@ begin
       v_issue:=v_issue||jsonb_build_array(jsonb_build_object('code','unique_or_check_constraint_mismatch','table',v_name));
     end if;
     if v_dst_table->'rls_enabled' is distinct from v_src_table->'rls_enabled'
+       or v_dst_table->'rls_forced' is distinct from v_src_table->'rls_forced'
        or v_dst_table->'policies' is distinct from v_src_table->'policies' then
       v_issue:=v_issue||jsonb_build_array(jsonb_build_object('code','rls_policy_mismatch','table',v_name));
     end if;
