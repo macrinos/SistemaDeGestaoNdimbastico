@@ -20,7 +20,7 @@
     ['operational_year_roster_reconcile_batches',['batch_id']],
     ['operational_year_roster_reconcile_items',['id']],
     ['operational_year_roster_reconcile_pending_reviews',['review_id']],
-    ['profiles',['id']],['school_settings',['id']],['sge_system_reset_state',['id']],
+    ['profiles',['id']],['school_settings',['id']],['sge_log_automation_control',['singleton']],['sge_log_control_audit',['id']],['sge_log_control_rules',['profile_key','operation_key']],['sge_system_reset_state',['id']],
     ['teacher_permissions',['id']],['teachers',['id']],['typing_indicators',['id']],
     ['users',['id']],
     
