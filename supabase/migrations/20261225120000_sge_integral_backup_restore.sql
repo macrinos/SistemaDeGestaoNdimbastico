@@ -545,7 +545,7 @@ begin
       for v_note_batch in
         select jsonb_agg(payload order by note_id)
         from (
-          select note_id,payload,floor((row_number() over(order by note_id)-1)/200)::integer as batch_no
+          select note_id,payload,((row_number() over(order by note_id)-1)/200)::integer as batch_no
           from (
             select row_value->>'id' as note_id,
               jsonb_build_object(
