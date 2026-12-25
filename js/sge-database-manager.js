@@ -18,7 +18,7 @@
     // A MCN é a base principal preexistente; o Control Plane não consegue
     // inferir o seu provisionamento pelo marcador usado nas bases novas.
     return project.projectId === 'rqmkhnzuovpcgrsbbcdm' ||
-      managedProject.health?.provisioning_status === 'ready';
+      managedProject?.health?.provisioning_status === 'ready';
   }
 
   function isSgeInstallationComplete(managedProject) {
@@ -229,6 +229,13 @@
 
   async function beginSwitch(project, root) {
     try {
+      // A MCN é o próprio Control Plane e não precisa de existir na lista
+      // de projectos provisionados para poder ser destino da alternância.
+      if (project.projectId === 'rqmkhnzuovpcgrsbbcdm') {
+        await switchProject(project, root);
+        return;
+      }
+
       const controlPlane = await provisionerCall('status');
       const managedProject = (controlPlane.projects || []).find(item => item.project_ref === project.projectId);
       if (!managedProject) {
@@ -262,17 +269,21 @@
       'Continuar sem enviar a fila?'
     )) throw new Error('Alternância cancelada. As alterações pendentes permanecem na base de origem.');
 
-    const controlPlane = await provisionerCall('status');
-    const managedProject = (controlPlane.projects || []).find(item => item.project_ref === project.projectId);
-    if (!managedProject) {
-      throw new Error('Este projecto não está associado ao Control Plane do gestor. Regista-o e conclui o provisionamento antes de alternar.');
-    }
-    const connection = (controlPlane.connections || []).find(item =>
-      item.id === managedProject.connection_id && !item.revoked_at
-    );
-    if (!connection) throw new Error('A ligação OAuth que gere este projecto não está disponível. Volta a ligar a conta Supabase.');
-    if (!isSgeInstallationComplete(managedProject)) {
-      throw new Error('Antes de alternar, instala o esquema SGE e as Edge Functions manage-users/reset-system neste projecto.');
+    let managedProject = null;
+    let connection = null;
+    if (project.projectId !== 'rqmkhnzuovpcgrsbbcdm') {
+      const controlPlane = await provisionerCall('status');
+      managedProject = (controlPlane.projects || []).find(item => item.project_ref === project.projectId);
+      if (!managedProject) {
+        throw new Error('Este projecto não está associado ao Control Plane do gestor. Regista-o e conclui o provisionamento antes de alternar.');
+      }
+      connection = (controlPlane.connections || []).find(item =>
+        item.id === managedProject.connection_id && !item.revoked_at
+      );
+      if (!connection) throw new Error('A ligação OAuth que gere este projecto não está disponível. Volta a ligar a conta Supabase.');
+      if (!isSgeInstallationComplete(managedProject)) {
+        throw new Error('Antes de alternar, instala o esquema SGE e as Edge Functions manage-users/reset-system neste projecto.');
+      }
     }
 
     if (!isVipSetupComplete(project, managedProject)) {
