@@ -437,8 +437,14 @@
         return {status:'cancelled_after_diagnosis',restoreId,diagnostic:diagnosed.data};
       }
       const committed = await sb.rpc('sge_backup_restore_commit', {p_restore_id:restoreId});
-      if (committed.error || !committed.data || committed.data.status !== 'committed') {
-        throw new Error('A transacção remota não foi confirmada: ' + (committed.error && committed.error.message || 'resposta inválida'));
+      let commitResult=committed.data;
+      if (committed.error || !commitResult || commitResult.status !== 'committed') {
+        const statusCheck=await sb.rpc('sge_backup_restore_status',{p_restore_id:restoreId});
+        if(statusCheck.error||!statusCheck.data||statusCheck.data.status!=='committed') {
+          throw new Error('A transacção remota não foi confirmada: ' +
+            (committed.error && committed.error.message || statusCheck.error && statusCheck.error.message || 'estado não confirmado'));
+        }
+        commitResult={...statusCheck.data.result,status:'committed',restore_id:restoreId};
       }
       businessCommitCompleted = true;
       const assetErrors = [];
@@ -457,7 +463,7 @@
         }
       }
       return {status:assetErrors.length?'committed_with_asset_errors':'committed',restoreId,
-        result:committed.data,diagnostic:diagnosed.data,assetErrors,pendingLocalCount};
+        result:commitResult,diagnostic:diagnosed.data,assetErrors,pendingLocalCount};
     } catch (error) {
       await abort();
       throw error;
