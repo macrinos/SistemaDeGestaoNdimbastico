@@ -656,7 +656,7 @@
             }
             const progress = project.health && project.health.schema_install;
             if (progress && Array.isArray(progress.applied)) {
-              card.appendChild(el('p', 'text-muted mt', 'Progresso: ' + progress.applied.length + '/' + (progress.total || 86) + ' migrações.'));
+              card.appendChild(el('p', 'text-muted mt', 'Progresso: ' + progress.applied.length + '/' + (progress.total || schemaMigrationTotal) + ' migrações.'));
             }
           } else if (project.status === 'active' && project.health && project.health.schema_install &&
                      project.health.schema_install.status === 'ambiguous') {
