@@ -196,6 +196,8 @@ begin
      or p_manifest->>'format' is distinct from 'SGE_BACKUP_INTEGRAL'
      or p_manifest->>'schema_version' is distinct from '3.0.0'
      or jsonb_typeof(p_manifest->'schema_snapshot') is distinct from 'object'
+     or p_manifest->'schema_snapshot'->>'version' is distinct from '1'
+     or p_manifest->'schema_snapshot'->>'schema' is distinct from 'public'
      or jsonb_typeof(p_manifest->'schema_snapshot'->'tables') is distinct from 'array'
      or jsonb_typeof(p_manifest->'remote_tables') is distinct from 'array'
      or jsonb_array_length(p_manifest->'remote_tables')=0 then
@@ -235,6 +237,18 @@ begin
   if exists(select 1 from jsonb_array_elements(p_rows) as items(row_value) where jsonb_typeof(row_value)<>'object'
       or private.sge_backup_contains_secret_keys(row_value)) then
     raise exception 'O bloco contém registos inválidos ou campos de credenciais/segredos.';
+  end if;
+  if exists(
+    select 1 from jsonb_array_elements(p_rows) as items(row_value)
+    where exists(
+      select 1 from pg_index idx
+      cross join lateral unnest(idx.indkey) with ordinality keycols(attnum,ord)
+      join pg_attribute att on att.attrelid=idx.indrelid and att.attnum=keycols.attnum
+      where idx.indrelid=to_regclass('public.'||p_table) and idx.indisprimary
+        and nullif(items.row_value->>att.attname::text,'') is null
+    )
+  ) then
+    raise exception 'O bloco contém um registo sem todas as colunas da chave primária.';
   end if;
   select * into v_job from public.sge_backup_restore_jobs
   where id=p_restore_id and requested_by=auth.uid() and status='staging' for update;
