@@ -280,7 +280,7 @@ declare
   v_source jsonb; v_target jsonb; v_src_table jsonb; v_dst_table jsonb;
   v_src_col jsonb; v_dst_col jsonb; v_issue jsonb:='[]'::jsonb;
   v_name text; v_count bigint; v_expected bigint; v_missing bigint:=0;
-  v_fk record; v_fk_sql text;
+  v_fk record; v_fk_sql text; v_pk_expr text;
 begin
   if auth.uid() is null or not private.is_admin_vip() then raise exception 'Apenas o Administrador VIP pode diagnosticar o restauro.'; end if;
   select * into v_job from public.sge_backup_restore_jobs
@@ -351,6 +351,16 @@ begin
       or (select max(chunk_index)+1 from public.sge_backup_restore_chunks where restore_id=p_restore_id and table_name=v_name)
         <> (select count(*) from public.sge_backup_restore_chunks where restore_id=p_restore_id and table_name=v_name) then
       v_issue:=v_issue||jsonb_build_array(jsonb_build_object('code','staging_chunk_gap','table',v_name));
+    end if;
+    select string_agg(format('items.row_value->%L',key_name),',')
+      into v_pk_expr
+      from jsonb_array_elements_text(v_src_table->'primary_key') as keys(key_name);
+    v_fk_sql:=format(
+      'select count(*) from (select %1$s from public.sge_backup_restore_chunks c cross join lateral jsonb_array_elements(c.rows_data) as items(row_value) where c.restore_id=$1 and c.table_name=$2 group by %1$s having count(*)>1) duplicate_rows',
+      v_pk_expr);
+    execute v_fk_sql into v_missing using p_restore_id,v_name;
+    if v_missing>0 then
+      v_issue:=v_issue||jsonb_build_array(jsonb_build_object('code','duplicate_primary_keys','table',v_name,'duplicate_groups',v_missing));
     end if;
   end loop;
   if to_regprocedure('public.sge_sync_note_fields(jsonb)') is null then
