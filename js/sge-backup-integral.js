@@ -200,8 +200,11 @@
   }
   async function localStores() {
     if (typeof window.ensureDB === 'function') await window.ensureDB();
+    const dbName = typeof window._sgeIndexedDbName === 'function'
+      ? window._sgeIndexedDbName()
+      : 'SGEv4_MCN_rqmkhnzuovpcgrsbbcdm';
     const db = await new Promise((resolve,reject) => {
-      const req = indexedDB.open('SGEv4_MCN_rqmkhnzuovpcgrsbbcdm');
+      const req = indexedDB.open(dbName);
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
       req.onblocked = () => reject(new Error('A IndexedDB está bloqueada por outro separador.'));
