@@ -1006,7 +1006,9 @@ async function buildManualSqlExport() {
       }
       const query = stripOuterTransaction(originalSql);
       if (!query) fail("A migração " + filename + " não contém SQL executável.", 502);
-      migrations[index] = "-- ============================================================\n-- " + filename + "\n-- ============================================================\n" + query + "\n";
+      // Always terminate the final SQL statement in each migration before concatenating the next one.
+      const terminatedQuery = query.trimEnd().replace(/;+$/, "") + ";";
+      migrations[index] = "-- ============================================================\n-- " + filename + "\n-- ============================================================\n" + terminatedQuery + "\n";
     }
   });
   await Promise.all(workers);
