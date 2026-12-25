@@ -94,7 +94,11 @@
       if (controlsResult.error) throw controlsResult.error;
       if (automationResult.error) throw automationResult.error;
       const automaticEnabled = automationResult.data !== false;
+      const previousAutomaticEnabled = window.__SGE_AUTO_LOGS_ENABLED;
       window.__SGE_AUTO_LOGS_ENABLED = automaticEnabled;
+      if (previousAutomaticEnabled !== undefined && previousAutomaticEnabled !== automaticEnabled) {
+        window.dispatchEvent(new CustomEvent('sge-automatic-logs-changed', { detail: { enabled: automaticEnabled } }));
+      }
       render({ ...(controlsResult.data || {}), automaticEnabled });
     } catch (error) {
       root.textContent = 'Não foi possível carregar o controlo: ' + (error.message || String(error));
