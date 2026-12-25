@@ -76,10 +76,13 @@
     }
   }
   async function _loadAutomaticLogsControl() {
-    _setAutomaticLogsEnabled(false);
+    if (window.__SGE_AUTO_LOGS_ENABLED === undefined) _setAutomaticLogsEnabled(false);
     const fb = _SB();
     const client = fb && fb.db && fb.db._supabaseClient;
-    if (!client || typeof client.rpc !== 'function' || !_currentUser()) return false;
+    if (!client || typeof client.rpc !== 'function' || !_currentUser()) {
+      _setAutomaticLogsEnabled(false);
+      return false;
+    }
     const { data, error } = await client.rpc('sge_get_automatic_log_control');
     if (error) {
       _setAutomaticLogsEnabled(false);
