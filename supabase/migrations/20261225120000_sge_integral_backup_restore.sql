@@ -446,7 +446,7 @@ begin
         join pg_namespace dn on dn.oid=dst.relnamespace
         where fk.contype='f' and sn.nspname='public' and src.relname=v_table
           and dn.nspname='public' and dst.relname=any(v_pending) and dst.relname<>v_table
-      ) then v_candidate:=v_table; exit; end if;
+      ) and (v_table<>'notas' or 'alunos'=any(v_done)) then v_candidate:=v_table; exit; end if;
     end loop;
     if v_candidate is null then raise exception 'Dependências circulares entre tabelas impedem o restauro seguro: %',v_pending; end if;
     v_table:=v_candidate;
