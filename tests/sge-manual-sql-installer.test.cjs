@@ -22,6 +22,7 @@ test('manual SQL export uses the exact pinned 84-migration manifest', () => {
 test('manual SQL export is compatible with SQL Editor and guards against existing SGE databases', () => {
   assert.match(provisioner, /psql incompatíveis com o SQL Editor/);
   assert.match(provisioner, /sge_manual_preflight/);
+  assert.match(provisioner, /histórico interno de migrações Supabase/);
   assert.match(provisioner, /Instalação manual cancelada para evitar sobrescrever uma base existente/);
   assert.match(provisioner, /migrations\.join\("\\n"\)/);
   assert.match(provisioner, /sql: "BEGIN;\\\\n" \\+ preflight/);
