@@ -177,11 +177,11 @@ self.addEventListener('fetch', function(event) {
   // Assets estáticos (JS, CSS, fontes, imagens) → Cache-first
   const isStatic = /\.(js|css|woff2?|ttf|otf|eot|png|jpg|jpeg|webp|gif|svg|ico|docx)(\?.*)?$/.test(url);
   if (isStatic) {
+    // Respeitar query strings de versão para não servir JavaScript antigo.
+    const cacheLookup = new URL(url).search
+      ? caches.match(req)
+      : caches.match(req, { ignoreSearch: true });
     event.respondWith(
-      // Respeitar query strings de versão para não servir JavaScript antigo.
-      const cacheLookup = new URL(url).search
-        ? caches.match(req)
-        : caches.match(req, { ignoreSearch: true });
       cacheLookup.then(function(cached) {
         if (cached) return cached;
         return fetch(req).then(function(resp) {
