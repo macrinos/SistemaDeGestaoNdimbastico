@@ -312,7 +312,10 @@
       workspace.replaceChildren();
       if (!statusData) return;
 
-      const callbackResult = new URLSearchParams(window.location.search).get('sge_supabase_oauth');
+      const callbackParams = new URLSearchParams(window.location.search);
+      const callbackResult = callbackParams.get('sge_supabase_oauth');
+      const callbackConnection = callbackParams.get('sge_supabase_connection');
+      if (callbackConnection) selectedConnection = callbackConnection;
       if (callbackResult) {
         show(callbackResult === 'connected'
           ? 'Conta Supabase ligada com sucesso. Já podes escolher a organização.'
@@ -341,6 +344,7 @@
         connectionSelect.addEventListener('change', async () => {
           selectedConnection = connectionSelect.value;
           selectedOrganization = '';
+          selectedRegion = '';
           organizations = [];
           try { await loadOrganizations(); } catch (error) { show(error.message || String(error), 'error'); }
         });
