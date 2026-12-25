@@ -103,12 +103,16 @@ with allowed as (
       'with_check',pg_get_expr(pol.polwithcheck,pol.polrelid)) order by pol.polname)
       from pg_policy pol where pol.polrelid=to_regclass('public.'||a.table_name)),'[]'::jsonb) as policies,
     coalesce((select jsonb_agg(jsonb_build_object('name',tr.tgname,'enabled',tr.tgenabled,
-      'definition',pg_get_triggerdef(tr.oid,true)) order by tr.tgname)
+      'definition',pg_get_triggerdef(tr.oid,true),'function_hash',md5(pg_get_functiondef(tr.tgfoid))) order by tr.tgname)
       from pg_trigger tr where tr.tgrelid=to_regclass('public.'||a.table_name) and not tr.tgisinternal),'[]'::jsonb) as triggers
   from allowed a
   where to_regclass('public.'||a.table_name) is not null
 )
 select jsonb_build_object('version',1,'schema','public',
+  'critical_functions',jsonb_build_object(
+    'note_sync', (select md5(pg_get_functiondef(p.oid)) from pg_proc p where p.oid=to_regprocedure('public.sge_sync_note_fields(jsonb)')::oid),
+    'vip_guard', (select md5(pg_get_functiondef(p.oid)) from pg_proc p where p.oid=to_regprocedure('private.is_admin_vip()')::oid)
+  ),
   'tables',coalesce(jsonb_agg(jsonb_build_object('name',table_name,'columns',columns,
     'primary_key',primary_key,'foreign_keys',foreign_keys,'other_constraints',other_constraints,'unique_indexes',unique_indexes,'rls_enabled',rls_enabled,'rls_forced',rls_forced,'policies',policies,'triggers',triggers) order by table_name),'[]'::jsonb))
 from tables;
@@ -280,6 +284,9 @@ begin
   if not found then raise exception 'Processo de restauro inexistente ou encerrado.'; end if;
   v_source:=v_job.manifest->'schema_snapshot';
   v_target:=private.sge_backup_schema_snapshot();
+  if v_target->'critical_functions' is distinct from v_source->'critical_functions' then
+    v_issue:=v_issue||jsonb_build_array(jsonb_build_object('code','critical_function_mismatch'));
+  end if;
   for v_src_table in select item from jsonb_array_elements(v_source->'tables') as items(item) loop
     v_name:=v_src_table->>'name';
     select item into v_dst_table from jsonb_array_elements(v_target->'tables') as items(item) where item->>'name'=v_name;
