@@ -237,6 +237,7 @@
         <button class="nav-btn" data-tab="users"><span class="nav-icon">👤</span>Gestão de Utilizadores<span id="users-pending-badge" style="display:none;margin-left:auto;background:#ef4444;color:#fff;border-radius:10px;padding:1px 7px;font-size:11px;font-weight:700"></span></button>
         <button class="nav-btn" data-tab="controlo"><span class="nav-icon">🔐</span>Controlo de Acessos</button>
         <button class="nav-btn" data-tab="historico"><span class="nav-icon">🔍</span>Histórico de Auditoria</button>
+        <button class="nav-btn" data-tab="log-consumption"><span class="nav-icon">📉</span>Controlo de Consumo de Logs</button>
       </div>
     </div>
   </div>
@@ -898,14 +899,7 @@
 
     <!-- CONTROLO DE ACESSOS -->
 <div class="tab-pane" id="tab-controlo">
-<!-- CONTROLO VIP DE CONSUMO DE LOGS -->
-    <section class="card mt" id="sge-log-control-panel">
-      <div class="card-title mb">🛡️ Controlo VIP de Consumo de Logs</div>
-      <div class="alert a-in" style="margin-bottom:12px">As regras são aplicadas no servidor. Por omissão, todas as operações continuam permitidas. Os bloqueios não impedem o trabalho local nem eliminam dados pendentes.</div>
-      <div id="sge-log-control-content" aria-live="polite">Abra esta secção para carregar as regras.</div>
-    </section>
-
-  <div class="sh">
+<div class="sh">
     <div class="sh-title">🔐 Controlo de Acessos</div>
     <div class="sh-actions">
       <button class="btn btn-p btn-sm" id="btn-salvar-controlo">💾 Guardar Permissões</button>
@@ -941,6 +935,15 @@
     <div id="controlo-juris-empty" style="font-size:12px;color:var(--tx3);padding:8px 0;display:none">Nenhum professor aprovado encontrado.</div>
   </div>
 </div>
+
+    <!-- CONTROLO VIP DE CONSUMO DE LOGS -->
+    <div class="tab-pane" id="tab-log-consumption">
+      <section class="card mt" id="sge-log-control-panel">
+        <div class="card-title mb">🛡️ Controlo VIP de Consumo de Logs</div>
+        <div class="alert a-in" style="margin-bottom:12px">As regras são aplicadas no servidor. Por omissão, todas as operações continuam permitidas. Os bloqueios não impedem o trabalho local nem eliminam dados pendentes.</div>
+        <div id="sge-log-control-content" aria-live="polite">Abra esta secção para carregar as regras.</div>
+      </section>
+    </div>
 
     <!-- PROFESSORES (apenas administradores) -->
     <div class="tab-pane" id="tab-professores">
