@@ -532,9 +532,12 @@ begin
     v_done:=array_append(v_done,v_table);
     v_pending:=array_remove(v_pending,v_table);
   end loop;
+  -- Os blocos só são mantidos enquanto o processo está em staging; após
+  -- confirmação, libertar a cópia temporária na mesma transacção.
+  delete from public.sge_backup_restore_chunks where restore_id=p_restore_id;
   update public.sge_backup_restore_jobs set status='committed',completed_at=now(),
     result=jsonb_build_object('tables',v_done,'affected_rows',v_total,'mode','upsert_without_deleting_unlisted_rows',
-      'auth_users_created',0,'credentials_modified',false)
+      'auth_users_created',0,'credentials_modified',false,'staging_chunks_deleted',true)
     where id=p_restore_id;
   return (select result||jsonb_build_object('status','committed','restore_id',id)
     from public.sge_backup_restore_jobs where id=p_restore_id);
