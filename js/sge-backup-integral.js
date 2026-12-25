@@ -115,7 +115,9 @@
       format:'SGE_BACKUP_INTEGRAL', schema_version:'2.0.0', created_at:now(),
       project_ref: window._SB && window._SB._schoolId || null,
       school_year: (window.S && window.S.ano) || null,
-      completeness:'remote-readable-plus-local-pending',
+      completeness:'authenticated-visible-snapshot-not-full-database-verified',
+      visibility_scope:'Supabase RLS applies; rows hidden by policies cannot be detected by a browser export.',
+      full_database_verified:false,
       credential_policy:'passwords_hashes_verifiers_tokens_and_auth_records_excluded',
       remote_tables:tableList.map(([name,primary_key])=>({name,primary_key,records:counts[name]||0})),
       local_stores:Object.fromEntries(Object.entries(local).map(([name,rows])=>[name,rows.length])),
@@ -125,12 +127,12 @@
     const zip = new JSZip();
     for (const [path,content] of Object.entries(files)) zip.file(path,content);
     zip.file('manifest.json',JSON.stringify(manifest,null,2));
-    zip.file('LEIA-ME.txt','Backup integral SGE. A restauração remota não é executada automaticamente. Dados remotos visíveis pela sessão autenticada e dados locais pendentes. Credenciais e dados de autenticação excluídos.');
+    zip.file('LEIA-ME.txt','Arquivo SGE com dados remotos visíveis à sessão autenticada e dados locais pendentes. A cobertura total da base não é garantida porque as políticas RLS podem ocultar registos. A restauração remota não é executada automaticamente. Credenciais e dados de autenticação excluídos.');
     const blob = await zip.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:6}});
     const url=URL.createObjectURL(blob), a=document.createElement('a');
     a.href=url; a.download='sge_backup_integral_'+new Date().toISOString().slice(0,10)+'.zip';
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),60000);
-    if (!auto) { if(typeof window.logAction==='function') window.logAction('backup','sistema','Backup integral ZIP local realizado'); toast('Backup integral ZIP criado.','success'); }
+    if (!auto) { if(typeof window.logAction==='function') window.logAction('backup','sistema','Backup integral ZIP local realizado'); toast('ZIP criado. Consulte o manifesto: a cobertura total da BD não foi confirmada devido às políticas RLS.','warning',9000); }
     return true;
   }
   async function importBackup(file) {
