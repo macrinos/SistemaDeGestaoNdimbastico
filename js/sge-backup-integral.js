@@ -53,6 +53,47 @@
     for (const key of Object.keys(out)) if (key.startsWith('_sync')) delete out[key];
     return scrub(out);
   }
+  function buildLocalRestoreRows(table, remoteRows, local, store) {
+    const byId=new Map();
+    for(const raw of (remoteRows||[])) {
+      if(!raw||!raw.id) continue;
+      const data=raw.data&&typeof raw.data==='object'&&!Array.isArray(raw.data)?{...raw.data,id:raw.id}:raw;
+      byId.set(String(data.id),scrub(data));
+    }
+    const timestamp=value=>typeof value==='number'?value:(Date.parse(value||'')||Number(value)||0);
+    const localById=new Map((local[store]||[]).filter(row=>row&&row.id).map(row=>[String(row.id),row]));
+    const queueById=new Map();
+    for(const item of (local.sync_queue||[])) {
+      if(!item||item.table!==table||!item.data) continue;
+      const id=String(item.recordId||item.data.id||String(item.id||'').split('/').pop());
+      if(!id) continue;
+      const previous=queueById.get(id);
+      if(!previous||timestamp(item.data._updatedAt)>=timestamp(previous.data._updatedAt)) queueById.set(id,item);
+    }
+    const ids=new Set([...localById.keys(),...queueById.keys()]);
+    for(const id of ids) {
+      const localRow=localById.get(id),queueItem=queueById.get(id);
+      const localTs=timestamp(localRow&& (localRow._updatedAt||localRow.updatedAt||localRow.updated_at||localRow._sb_updated_at));
+      const queueTs=timestamp(queueItem&&queueItem.data&&queueItem.data._updatedAt);
+      const source=queueItem&&(!localRow||queueTs>localTs)?queueItem.data:localRow||queueItem.data;
+      if(!source) continue;
+      const current=byId.get(id);
+      const pending=!!(source._syncPending||(localRow&&localRow._syncPending)||queueItem);
+      if(!current) {
+        byId.set(id,scrub(source));
+      } else if(table==='historico') {
+        if(pending) byId.set(id,scrub(source));
+      } else if(pending) {
+        const merged={...scrub(source),...current};
+        for(const key of Object.keys(source)) if(key.startsWith('_sync')) merged[key]=source[key];
+        byId.set(id,merged);
+      } else {
+        const remoteTs=timestamp(current._updatedAt||current.updatedAt||current.updated_at||current._sb_updated_at);
+        if(localTs>remoteTs) byId.set(id,scrub(localRow));
+      }
+    }
+    return [...byId.values()];
+  }
   function mergeLocalPendingRows(table, remoteRows, local, conflicts, counts) {
     const byId = new Map((remoteRows || []).filter(row=>row&&row.id).map(row=>[String(row.id),row]));
     const pending = new Map();
@@ -488,25 +529,8 @@
       if(typeof dbPut!=='function') throw new Error('A escrita local do SGE não está disponível.');
       for(const [table,store] of Object.entries(remoteToStore)) {
         const remoteRows=parsed['dados/'+table+'.json']||[];
-        const byId=new Map();
-        for(const raw of remoteRows) {
-          if(!raw||!raw.id) continue;
-          const data=raw.data&&typeof raw.data==='object'&&!Array.isArray(raw.data)?{...raw.data,id:raw.id}:raw;
-          byId.set(String(data.id),scrub(data));
-        }
-        const pendingIds=new Set((local.sync_queue||[]).filter(item=>item&&item.table===table).map(item=>
-          String(item.recordId||item.data&&item.data.id||String(item.id||'').split('/').pop())));
-        const timestamp=value=>typeof value==='number'?value:(Date.parse(value||'')||Number(value)||0);
-        for(const raw of (local[store]||[])) {
-          if(!raw||!raw.id) continue;
-          const id=String(raw.id),current=byId.get(id);
-          const pending=!!raw._syncPending||pendingIds.has(id);
-          const localTs=timestamp(raw._updatedAt||raw.updatedAt||raw.updated_at||raw._sb_updated_at);
-          const remoteData=current&&current.data&&typeof current.data==='object'?current.data:current||{};
-          const remoteTs=timestamp(remoteData._updatedAt||remoteData.updatedAt||remoteData.updated_at||current&&current.updated_at);
-          if(!current||pending||(table!=='historico'&&localTs>remoteTs)) byId.set(id,scrub(raw));
-        }
-        for(const row of byId.values()) {
+        const restoredRows=buildLocalRestoreRows(table,remoteRows,local,store);
+        for(const row of restoredRows) {
           let restored=row;
           // Credenciais nunca vêm do ZIP. Se já existirem neste dispositivo,
           // preservá-las exactamente como estão, sem as exportar nem alterar.
