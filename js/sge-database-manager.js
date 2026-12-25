@@ -536,18 +536,20 @@
             }
           });
           card.appendChild(refresh);
+          const schemaMigrationTotal = Number(project.health && project.health.schema_install &&
+            project.health.schema_install.total) || 86;
           const schemaAppliedCount = project.health && project.health.schema_install &&
             Array.isArray(project.health.schema_install.applied) ? project.health.schema_install.applied.length : 0;
           const schemaNeedsInstall = project.status === 'active' &&
-            (!project.health || project.health.schema_status !== 'installed' || schemaAppliedCount < 86) &&
+            (!project.health || project.health.schema_status !== 'installed' || schemaAppliedCount < schemaMigrationTotal) &&
             !(project.health && project.health.schema_install && project.health.schema_install.status === 'ambiguous');
           if (schemaNeedsInstall) {
             const install = el('button', 'btn btn-p btn-sm mt', schemaAppliedCount > 0
               ? '▶ Continuar instalação do SGE'
-              : '⚙ Instalar esquema SGE (86 migrações)');
+              : '⚙ Instalar esquema SGE (' + schemaMigrationTotal + ' migrações)');
             install.type = 'button';
             install.addEventListener('click', async () => {
-              const pendingMigrations = Math.max(0, 86 - schemaAppliedCount);
+              const pendingMigrations = Math.max(0, schemaMigrationTotal - schemaAppliedCount);
               if (!confirm('Instalar/continuar a instalação do SGE: ' + pendingMigrations +
                 ' migrações pendentes. A operação altera o esquema da base de dados e não deve ser interrompida.')) return;
               install.disabled = true;
@@ -561,7 +563,7 @@
                     project_id: project.id
                   });
                   const progress = result.progress || {};
-                  show('Instalação do esquema SGE: ' + (progress.applied || 0) + '/' + (progress.total || 86) +
+                  show('Instalação do esquema SGE: ' + (progress.applied || 0) + '/' + (progress.total || schemaMigrationTotal) +
                     ' migrações. Estado: ' + (progress.status || 'a processar') + '.', 'info');
                   if (progress.status === 'ambiguous') {
                     show('A Supabase não confirmou o resultado da última migração. Não repitas automaticamente. Verifica o histórico de migrações deste projecto no Dashboard antes de retomar. Detalhe: ' +
@@ -577,7 +579,7 @@
                   if (!progress.applied && progress.applied !== 0) break;
                 }
                 if (complete) {
-                  show('As 86 migrações foram aplicadas. Falta instalar as Edge Functions e concluir a configuração e validação de Auth, Administrador VIP, Storage e Realtime.', 'success');
+                  show('As ' + schemaMigrationTotal + ' migrações foram aplicadas. Falta instalar as Edge Functions e concluir a configuração e validação de Auth, Administrador VIP, Storage e Realtime.', 'success');
                 } else if (attempts >= 32) {
                   show('O lote terminou sem concluir todas as migrações. Volta a carregar em Continuar instalação.', 'info');
                 }
@@ -602,7 +604,17 @@
                   connection_id: project.connection_id,
                   project_id: project.id
                 });
-                if (!bundle.sql || bundle.migration_count !== 86) throw new Error('O exportador não devolveu o manifesto SQL completo.');
+                const exportedCount = Number(bundle && bundle.migration_count);
+                const sqlText = typeof (bundle && bundle.sql) === 'string' ? bundle.sql : '';
+                const declaredCount = sqlText.match(/^-- Migrações: (\\d+)$/m);
+                const migrationHeaders = (sqlText.match(/^-- [^\\r\\n]+\\.sql$/gm) || []).length;
+                if (!Number.isSafeInteger(exportedCount) || exportedCount < 1 ||
+                    !sqlText.includes('BEGIN;') || !sqlText.includes('COMMIT;') ||
+                    !sqlText.includes('sge_manual_installation_marker') ||
+                    !declaredCount || Number(declaredCount[1]) !== exportedCount ||
+                    migrationHeaders !== exportedCount) {
+                  throw new Error('O SQL exportado está incompleto ou o manifesto não corresponde ao número de migrações declarado. Não executes este ficheiro.');
+                }
                 const blob = new Blob([bundle.sql], { type: 'application/sql;charset=utf-8' });
                 const url = URL.createObjectURL(blob);
                 const link = document.createElement('a');
@@ -612,7 +624,7 @@
                 link.click();
                 link.remove();
                 setTimeout(() => URL.revokeObjectURL(url), 1500);
-                show('SQL oficial gerado: ' + bundle.migration_count + ' migrações, versão ' + bundle.source_commit + '. Executa-o apenas na base nova e vazia.', 'success');
+                show('SQL oficial gerado: ' + exportedCount + ' migrações, versão ' + bundle.source_commit + '. Executa-o apenas na base nova e vazia.', 'success');
               } catch (error) {
                 show(error.message || String(error), 'error');
               } finally {
@@ -623,7 +635,7 @@
             const verifyManual = el('button', 'btn btn-s btn-sm mt', '✓ Já executei o SQL — verificar instalação');
             verifyManual.type = 'button';
             verifyManual.addEventListener('click', async () => {
-              if (!confirm('Confirmas que executaste o ficheiro SQL completo nesta base nova? O SGE vai verificar o marcador e registar as 86 migrações como instaladas.')) return;
+              if (!confirm('Confirmas que executaste o ficheiro SQL completo nesta base nova? O SGE vai verificar o marcador e registar as ' + schemaMigrationTotal + ' migrações como instaladas.')) return;
               verifyManual.disabled = true;
               try {
                 const result = await provisionerCall('verify_manual_schema', {
@@ -845,7 +857,7 @@
     window.dispatchEvent(new CustomEvent('sge-db-manager-rendered'));
 
     const roadmap = el('div','alert a-wa');
-    roadmap.textContent = 'A alternância e a transferência selectiva estão disponíveis. O provisionador automático permite ligar a conta Supabase, listar organizações/regiões e projectos existentes, importar projectos ou criar novos, aplicar as 86 migrações oficiais, instalar as Edge Functions e configurar Auth. A conclusão exige ainda validar o Administrador VIP, Storage e Realtime; só depois o projecto pode ser registado como base SGE activa.';
+    roadmap.textContent = 'A alternância e a transferência selectiva estão disponíveis. O provisionador automático permite ligar a conta Supabase, listar organizações/regiões e projectos existentes, importar projectos ou criar novos, aplicar o manifesto oficial de migrações, instalar as Edge Functions e configurar Auth. A conclusão exige ainda validar o Administrador VIP, Storage e Realtime; só depois o projecto pode ser registado como base SGE activa.';
     root.appendChild(roadmap);
 
     const message = el('div','alert a-in');
