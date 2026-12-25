@@ -270,7 +270,7 @@
     const zip = new JSZip();
     for (const [path,content] of Object.entries(files)) zip.file(path,content);
     zip.file('manifest.json',JSON.stringify(manifest,null,2));
-    zip.file('LEIA-ME.txt','Arquivo SGE com dados das tabelas públicas autorizadas, exportados no servidor após validação VIP, e dados locais pendentes. A tabela de controlo de reset, os registos técnicos de sincronização/restauro e a tabela antiga sem chave primária estável são excluídos. Os ficheiros do bucket school-assets são incluídos; o bucket academic-year-archives não é incluído (o diagnóstico actual encontrou-o vazio). Nenhum objecto do Storage é apagado. Credenciais, segredos e registos de Supabase Auth nunca são exportados. A restauração remota exige diagnóstico e validação antes da confirmação.');
+    zip.file('LEIA-ME.txt','Arquivo SGE com as 40 tabelas de negócio autorizadas, assinatura do esquema (colunas, chaves, restrições, RLS e triggers), ficheiros do bucket school-assets e dados locais. Credenciais, segredos e registos Supabase Auth nunca são exportados. As tabelas técnicas de reset/sincronização/restauro e o snapshot legado sem chave estável são excluídos. O bucket academic-year-archives não é incluído (estava vazio na última verificação). A restauração remota exige diagnóstico, preparação por blocos e confirmação transaccional. Não elimina registos remotos ausentes no ZIP; as notas passam pela RPC auditada de campos; ficheiros Storage são repostos depois da transacção de dados.');
     const blob = await zip.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:6}});
     const url=URL.createObjectURL(blob), a=document.createElement('a');
     a.href=url; a.download='sge_backup_integral_'+new Date().toISOString().slice(0,10)+'.zip';
