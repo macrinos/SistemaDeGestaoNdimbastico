@@ -554,6 +554,14 @@
         commitResult={...statusCheck.data.result,status:'committed',restore_id:restoreId};
       }
       businessCommitCompleted = true;
+      // O trigger de limpeza dos blocos anexa ao diagnóstico os ajustes feitos
+      // para referências Auth inexistentes, sem criar nem modificar contas.
+      const finalStatus = await sb.rpc('sge_backup_restore_status',{p_restore_id:restoreId});
+      if (!finalStatus.error && finalStatus.data && finalStatus.data.status === 'committed') {
+        if (finalStatus.data.diagnostic) diagnosed.data = finalStatus.data.diagnostic;
+        const authAdjustments = finalStatus.data.diagnostic && finalStatus.data.diagnostic.auth_adjustments;
+        if (authAdjustments) commitResult = {...commitResult,auth_adjustments:authAdjustments};
+      }
       const assetErrors = [];
       for (const asset of assets) {
         try {
@@ -768,7 +776,17 @@
                 ? 'O restauro foi cancelado e os blocos temporários foram descartados.'
                 : 'Consulte os detalhes do processo de restauro.';
           await recoveryPut(recovery,'imports',{id:archiveId,...report});
-          if (remote.status === 'committed') toast('Restauro remoto concluído: dados confirmados transaccionalmente e recursos escolares repostos.'+(remote.pendingLocalCount?' '+remote.pendingLocalCount+' alteração(ões) local(is) continuam na fila para sincronização manual.':''),'success');
+          if (remote.status === 'committed') {
+            const adjustments=remote.result&&remote.result.auth_adjustments||{};
+            const totals=Object.values(adjustments).reduce((sum,item)=>({
+              skipped:sum.skipped+(Number(item&&item.skipped_rows)||0),
+              detached:sum.detached+(Number(item&&item.detached_references)||0)
+            }),{skipped:0,detached:0});
+            const authNotice=(totals.skipped||totals.detached)
+              ? ' Foram ignorados '+totals.skipped+' registo(s) dependentes de contas Auth inexistentes e desligadas '+totals.detached+' referência(s) de autoria; nenhuma conta Auth foi criada ou alterada.'
+              : '';
+            toast('Restauro remoto concluído: dados confirmados transaccionalmente e recursos escolares repostos.'+authNotice+(remote.pendingLocalCount?' '+remote.pendingLocalCount+' alteração(ões) local(is) continuam na fila para sincronização manual.':''),totals.skipped||totals.detached?'warning':'success');
+          }
           else if (remote.status === 'committed_with_asset_errors') toast('Os dados foram restaurados, mas alguns ficheiros do Storage falharam. Consulte o relatório de recursos.'+(remote.pendingLocalCount?' As alterações locais pendentes continuam na fila de sincronização.':''),'warning');
           else if (remote.status === 'blocked') toast('Restauro remoto bloqueado pelo diagnóstico. Nenhum dado remoto foi aplicado. Consulte o relatório.','warning');
           else if (remote.status === 'blocked_local_conflicts') toast('Restauro remoto bloqueado: existem conflitos locais pendentes que precisam de resolução. Os dados permanecem preservados na recuperação local e na fila de sincronização.','warning');
