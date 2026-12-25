@@ -24,7 +24,7 @@ const admin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
   auth: { persistSession: false, autoRefreshToken: false }
 });
 
-const MIGRATION_SOURCE_COMMIT = "55ac4d14259e987fdad3ffd2c156be580ca826ce";
+const MIGRATION_SOURCE_COMMIT = "c3c2e93db0b2ff0ffad78b34f61eced5b2194bd7";
 const MIGRATION_PATHS = [
   "supabase/migrations/20261220000841_mcn_rebuild_01_academic_history_tables.sql",
   "supabase/migrations/20261220000848_mcn_rebuild_02_academic_year_and_core_tables.sql",
