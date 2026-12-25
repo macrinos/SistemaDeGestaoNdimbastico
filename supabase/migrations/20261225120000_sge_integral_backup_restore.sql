@@ -432,30 +432,33 @@ begin
       for v_note_batch in
         select jsonb_agg(payload order by note_id)
         from (
-          select row_value->>'id' as note_id,
-            jsonb_build_object(
-              'id',row_value->>'id',
-              'alunoId',row_value->'data'->>'alunoId',
-              'disciplina',row_value->'data'->>'disciplina',
-              'anoLectivo',row_value->'data'->>'anoLectivo',
-              'fields',field_data.fields,
-              'expected',(
-                select jsonb_object_agg(k.key,coalesce(existing.data->k.key,'null'::jsonb))
-                from jsonb_object_keys(field_data.fields) as field_keys(key)
-                join lateral (select field_keys.key) k(key) on true
-              ),
-              'updatedByName','Restauro integral SGE'
-            ) as payload
-          from jsonb_array_elements(v_rows) as staged(row_value)
-          left join public.notas existing on existing.id=row_value->>'id'
-          cross join lateral (
-            select coalesce(jsonb_object_agg(k.key,row_value->'data'->k.key),'{}'::jsonb) as fields
-            from unnest(array['mac1','npt1','mt1','mac2','npt2','mt2','mac3','npt3','mt3','ne','rec']) k(key)
-            where row_value->'data' ? k.key
-          ) field_data
-          where field_data.fields<>'{}'::jsonb
-        ) prepared
-        group by floor((row_number() over(order by note_id)-1)/200)
+          select note_id,payload,floor((row_number() over(order by note_id)-1)/200)::integer as batch_no
+          from (
+            select row_value->>'id' as note_id,
+              jsonb_build_object(
+                'id',row_value->>'id',
+                'alunoId',row_value->'data'->>'alunoId',
+                'disciplina',row_value->'data'->>'disciplina',
+                'anoLectivo',row_value->'data'->>'anoLectivo',
+                'fields',field_data.fields,
+                'expected',(
+                  select jsonb_object_agg(keys.key,coalesce(existing.data->keys.key,'null'::jsonb))
+                  from jsonb_object_keys(field_data.fields) as keys(key)
+                ),
+                'updatedByName','Restauro integral SGE'
+              ) as payload
+            from jsonb_array_elements(v_rows) as staged(row_value)
+            left join public.notas existing on existing.id=row_value->>'id'
+            cross join lateral (
+              select coalesce(jsonb_object_agg(k.key,row_value->'data'->k.key),'{}'::jsonb) as fields
+              from unnest(array['mac1','npt1','mt1','mac2','npt2','mt2','mac3','npt3','mt3','ne','rec']) k(key)
+              where row_value->'data' ? k.key
+            ) field_data
+            where field_data.fields<>'{}'::jsonb
+          ) note_rows
+        ) numbered
+        group by batch_no
+        order by batch_no
       loop
         v_note_result:=public.sge_sync_note_fields(v_note_batch);
         if jsonb_array_length(v_note_result)<>jsonb_array_length(v_note_batch)
