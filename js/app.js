@@ -2599,6 +2599,7 @@ let _manualSyncInProgress = false;
 
 async function _executarVerificacaoAutoSync(forcar) {
   const interval = _getAutoSyncInterval();
+  if (window.__SGE_AUTO_LOGS_ENABLED === false) return;
   if (!interval || !SB || !currentUser || !isOnline || _isQuotaExcedida() || _sbManualPaused) return;
   if (_manualSyncInProgress) return;
   if (_autoSyncRunPromise) return _autoSyncRunPromise;
@@ -2641,6 +2642,11 @@ function iniciarAutoSyncPeriodico() {
   autoSyncTimer = null;
 
   const interval = _getAutoSyncInterval();
+  if (window.__SGE_AUTO_LOGS_ENABLED === false) {
+    console.log('⏸️ Automação Supabase suspensa pelo Admin VIP; Sync manual continua disponível.');
+    _atualizarStatusAutoSync();
+    return;
+  }
   if (interval === 0) {
     console.log('🚫 Sincronização automática desligada; a sincronização manual continua disponível.');
     _atualizarStatusAutoSync();
@@ -2669,6 +2675,12 @@ function _atualizarStatusAutoSync() {
   if (!el) return;
   const v = _getAutoSyncInterval();
   const qHoje = (typeof _quotaOpsToday === 'function') ? _quotaOpsToday() : 0;
+  if (window.__SGE_AUTO_LOGS_ENABLED === false) {
+    el.innerHTML = '⏸️ <strong>Suspensa pelo Admin VIP</strong> — as operações automáticas de rede estão paradas. A sincronização manual continua disponível.';
+    const sel = document.getElementById('d-autosync-interval');
+    if (sel) sel.value = String(v);
+    return;
+  }
   if (v === 0) {
     el.innerHTML = '🚫 <strong>Desligada</strong> — sem verificações periódicas nem envios automáticos. '
       + 'Os dados remotos são actualizados apenas através de ☁️ Sync.';
@@ -2681,6 +2693,11 @@ function _atualizarStatusAutoSync() {
   const sel = document.getElementById('d-autosync-interval');
   if (sel) sel.value = String(v);
 }
+
+window.addEventListener('sge-automatic-logs-changed', () => {
+  iniciarAutoSyncPeriodico();
+  _atualizarStatusAutoSync();
+});
 
 // Função auxiliar para marcar docs pendentes
 async function _marcarDocsPendentes() {
