@@ -22,7 +22,8 @@ test('manual SQL export uses the exact pinned 84-migration manifest', () => {
 test('manual SQL export is atomic, SQL Editor compatible and guarded against an existing SGE database', () => {
   assert.match(provisioner, /psql incompatíveis com o SQL Editor/);
   assert.match(provisioner, /sge_manual_preflight/);
-  assert.match(provisioner, /Instalação manual cancelada para evitar sobrescrever uma base existente/);
+  assert.match(provisioner, /n\\.nspname = 'public'/);
+  assert.match(provisioner, /O schema public não está vazio/);
   assert.match(provisioner, /migrations\.join\("\\n"\)/);
   assert.match(provisioner, /sql: "BEGIN;\\n" \+ preflight/);
   assert.match(provisioner, /verification \+ "\\nCOMMIT;\\n"/);
