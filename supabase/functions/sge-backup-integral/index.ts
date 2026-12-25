@@ -59,6 +59,7 @@ Deno.serve(async(req:Request)=>{
      for(const item of entries){
       const path=prefix?prefix+"/"+item.name:item.name;
       if(!item.id){await walk(path);continue;}
+      if(!/^school\/[a-zA-Z0-9._/-]+$/.test(path)||path.includes(".."))throw new Error("Caminho de recurso escolar não autorizado: "+path);
       const size=Number(item.metadata?.size||0);
       if(!Number.isSafeInteger(size)||size<0||size>10*1024*1024)throw new Error("Recurso escolar excede o limite de 10 MB: "+path);
       const {data:file,error:downloadError}=await admin.storage.from(bucket).download(path);
