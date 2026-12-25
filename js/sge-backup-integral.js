@@ -83,7 +83,8 @@
       let rows = [], offset = 0;
       while (true) {
         let q = sb.from(table).select('*', { count: offset === 0 ? 'exact' : undefined });
-        q = q.order(pk[0], { ascending: true }).range(offset, offset + CHUNK - 1);
+        for (const key of pk) q = q.order(key, { ascending: true });
+        q = q.range(offset, offset + CHUNK - 1);
         const {data,error,count} = await q;
         if (error) { errors.push(table + ': ' + error.message); break; }
         const page = data || [];
@@ -95,15 +96,6 @@
         offset += page.length;
       }
       if (errors.some(e => e.startsWith(table+':'))) continue;
-      const localName = ({alunos:'alunos',notas:'notas',users:'users',historico:'historico'})[table];
-      if (localName && Array.isArray(local[localName])) {
-        const byKey = new Map(rows.map(row => [keyOf(row,pk),row]));
-        for (const raw of local[localName]) {
-          const row = scrub(raw && raw.data && !raw.id ? raw.data : raw);
-          if (row && pk.every(k => row[k] !== undefined)) byKey.set(keyOf(row,pk),row);
-        }
-        rows = Array.from(byKey.values());
-      }
       const path = 'dados/'+table+'.json';
       files[path] = JSON.stringify(rows);
       counts[table] = rows.length;
@@ -158,7 +150,12 @@
     const dbPut=window.dbPutRemote||window.dbPut;
     for(const [table,store] of Object.entries(direct)) {
       const rows=parsed['dados/'+table+'.json'];
-      if(Array.isArray(rows)) for(const row of rows) if(row && row.id) await dbPut(store,row);
+      if(Array.isArray(rows)) for(const raw of rows) {
+        if(!raw || !raw.id) continue;
+        const row=raw.data&&typeof raw.data==='object'&&!Array.isArray(raw.data)?{...raw.data,id:raw.id}:raw;
+        await dbPut(store,scrub(row));
+      }
+      if(Array.isArray(local[store])) for(const row of local[store]) if(row&&row.id) await dbPut(store,scrub(row));
     }
     if(Array.isArray(local.cfg)) for(const row of local.cfg) if(row && row.k) await dbPut('cfg',row);
     const archiveId='restore_'+Date.now();
