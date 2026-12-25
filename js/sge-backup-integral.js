@@ -29,7 +29,7 @@
   ];
   const SECRET_KEY = /(password|passwd|pwd|senha|hash|verifier|credential|secret|access.?token|refresh.?token|service.?role.?key|anon.?key|api.?key|private.?key|jwt|session|token)/i;
   const OMIT_TABLES = new Set(['sge_system_reset_state']);
-  const EXCLUDED_TABLES = ['sge_system_reset_state','sge_backup_notas_mac4_20261223','sge_sync_changes','academic_year_restore_runs','academic_year_restore_staging'];
+  const EXCLUDED_TABLES = ['sge_system_reset_state','sge_backup_notas_mac4_20261223','sge_sync_changes','academic_year_restore_runs','academic_year_restore_staging','sge_backup_restore_jobs','sge_backup_restore_chunks'];
   const CHUNK = 500;
   const now = () => new Date().toISOString();
   const hex = bytes => Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2,'0')).join('');
@@ -321,6 +321,8 @@
       sge_sync_changes:'Diário técnico incremental regenerado pelos triggers das tabelas.',
       academic_year_restore_runs:'Execuções técnicas de restauro anual, não são dados escolares.',
       academic_year_restore_staging:'Blocos temporários de restauro anual.',
+      sge_backup_restore_jobs:'Controlo técnico dos processos de restauro integral; não é conteúdo escolar.',
+      sge_backup_restore_chunks:'Staging temporário do restauro integral; os blocos são eliminados após commit ou cancelamento.',
       sge_backup_notas_mac4_20261223:'Tabela técnica legada sem chave primária estável.'
     };
     manifest.excluded_storage_bucket_reasons = {
