@@ -490,7 +490,18 @@
           const data=raw.data&&typeof raw.data==='object'&&!Array.isArray(raw.data)?{...raw.data,id:raw.id}:raw;
           byId.set(String(data.id),scrub(data));
         }
-        for(const raw of (local[store]||[])) if(raw&&raw.id) byId.set(String(raw.id),scrub(raw));
+        const pendingIds=new Set((local.sync_queue||[]).filter(item=>item&&item.table===table).map(item=>
+          String(item.recordId||item.data&&item.data.id||String(item.id||'').split('/').pop())));
+        const timestamp=value=>typeof value==='number'?value:(Date.parse(value||'')||Number(value)||0);
+        for(const raw of (local[store]||[])) {
+          if(!raw||!raw.id) continue;
+          const id=String(raw.id),current=byId.get(id);
+          const pending=!!raw._syncPending||pendingIds.has(id);
+          const localTs=timestamp(raw._updatedAt||raw.updatedAt||raw.updated_at||raw._sb_updated_at);
+          const remoteData=current&&current.data&&typeof current.data==='object'?current.data:current||{};
+          const remoteTs=timestamp(remoteData._updatedAt||remoteData.updatedAt||remoteData.updated_at||current&&current.updated_at);
+          if(!current||pending||(table!=='historico'&&localTs>remoteTs)) byId.set(id,scrub(raw));
+        }
         for(const row of byId.values()) {
           let restored=row;
           // Credenciais nunca vêm do ZIP. Se já existirem neste dispositivo,
