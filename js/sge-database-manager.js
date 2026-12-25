@@ -483,10 +483,10 @@
             return;
           }
           const selectedSize = size.value;
-          const confirmation = 'Criar o projecto "' + name.value.trim() + '"?\\n\\nOrganização: ' + org.name +
-            '\\nPlano da organização: ' + org.plan + '\\nRegião: ' + selectedRegion +
-            '\\nComputação: ' + selectedSize +
-            '\\n\\nA operação cria um projecto remoto e pode gerar custos. Não será criada nenhuma base de dados sem esta confirmação.';
+          const confirmation = 'Criar o projecto "' + name.value.trim() + '"?\n\nOrganização: ' + org.name +
+            '\nPlano da organização: ' + org.plan + '\nRegião: ' + selectedRegion +
+            '\nComputação: ' + selectedSize +
+            '\n\nA operação cria um projecto remoto e pode gerar custos. Não será criada nenhuma base de dados sem esta confirmação.';
           if (!confirm(confirmation)) return;
           create.disabled = true;
           try {
@@ -606,8 +606,8 @@
                 });
                 const exportedCount = Number(bundle && bundle.migration_count);
                 const sqlText = typeof (bundle && bundle.sql) === 'string' ? bundle.sql : '';
-                const declaredCount = sqlText.match(/^-- Migrações: (\\d+)$/m);
-                const migrationHeaders = (sqlText.match(/^-- [^\\r\\n]+\\.sql$/gm) || []).length;
+                const declaredCount = sqlText.match(/^-- Migrações: (\d+)$/m);
+                const migrationHeaders = (sqlText.match(/^-- [^\r\n]+\.sql$/gm) || []).length;
                 if (!Number.isSafeInteger(exportedCount) || exportedCount < 1 ||
                     !sqlText.includes('BEGIN;') || !sqlText.includes('COMMIT;') ||
                     !sqlText.includes('sge_manual_installation_marker') ||
