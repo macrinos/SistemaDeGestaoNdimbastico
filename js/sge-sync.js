@@ -2667,7 +2667,7 @@
     if (_fullSyncPromise || _syncEmCurso) {
       clearTimeout(_localWriteTimer);
       _localWriteTimer = setTimeout(() => {
-        if (_getAutoSyncIntervalMs() > 0) _flushLocalWriteQueue(true);
+        if (_automaticLogsEnabled() && _getAutoSyncIntervalMs() > 0) _flushLocalWriteQueue(true);
       }, 1800);
       return { enviados: 0, falhas: [] };
     }
@@ -2686,10 +2686,10 @@
           /fetch|network|timeout|offline|unavailable|temporar|502|503|504|429|resource/i.test((item.error && item.error.message) || '')
         );
         console.warn('[SGE-SYNC] Algumas alterações continuam pendentes.' + (transitiva ? ' Nova tentativa em 20 segundos.' : ' Verificar permissões/dados antes de tentar novamente.'));
-        if (transitiva && _getAutoSyncIntervalMs() > 0) {
+        if (transitiva && _automaticLogsEnabled() && _getAutoSyncIntervalMs() > 0) {
           clearTimeout(_localWriteTimer);
           _localWriteTimer = setTimeout(() => {
-            if (_getAutoSyncIntervalMs() > 0) _flushLocalWriteQueue(true);
+            if (_automaticLogsEnabled() && _getAutoSyncIntervalMs() > 0) _flushLocalWriteQueue(true);
           }, _getAutoSyncIntervalMs());
         }
       }
@@ -2996,7 +2996,7 @@
     }
     if (conflitos) console.warn('[SGE-SYNC] Eliminações canceladas para preservar versões remotas mais recentes:', conflitos);
     if (enviados) console.log('[SGE-SYNC] Eliminações offline reconciliadas:', enviados);
-    if (falhas && !blockedTables.size && _isOnline()) {
+    if (falhas && !blockedTables.size && _isOnline() && _automaticLogsEnabled()) {
       clearTimeout(_deleteFlushTimer);
       _deleteFlushTimer = setTimeout(() => _flushPendingDeletes(), 20000);
     }
@@ -3020,7 +3020,7 @@
     };
     _dbPut('sync_deletions', item).then(() => {
       clearTimeout(_deleteFlushTimer);
-      _deleteFlushTimer = setTimeout(() => _flushPendingDeletes(), 1200);
+      if (_automaticLogsEnabled()) _deleteFlushTimer = setTimeout(() => _flushPendingDeletes(), 1200);
     }).catch(error => console.error('[SGE-SYNC] Não foi possível guardar eliminação offline:', error));
     return true;
   }
@@ -3201,6 +3201,8 @@
     if (_currentUser() && _SB()) {
       _iniciarListenerNotasImportadas();
       _agendarNovaTentativaNotasImportadas(1000);
+      _flushLocalWriteQueue(true).catch(error => console.warn('[SGE-SYNC] Retoma da fila local após reactivar automação falhou:', error));
+      _flushPendingDeletes().catch(error => console.warn('[SGE-SYNC] Retoma das eliminações locais após reactivar automação falhou:', error));
     }
   });
 
