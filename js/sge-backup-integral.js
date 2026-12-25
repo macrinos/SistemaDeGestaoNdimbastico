@@ -917,7 +917,7 @@
               detached:sum.detached+(Number(item&&item.detached_references)||0)
             }),{skipped:0,detached:0});
             const authNotice=(totals.skipped||totals.detached)
-              ? ' Foram ignorados '+totals.skipped+' registo(s) dependentes de contas Auth inexistentes e desligadas '+totals.detached+' referência(s) de autoria; nenhuma conta Auth foi criada ou alterada.'
+              ? ' Foram ignorados '+totals.skipped+' registo(s) dependentes de perfis/contas de origem inexistentes e desligadas '+totals.detached+' referência(s) de autoria; nenhuma conta Auth foi criada ou alterada.'
               : '';
             toast('Restauro remoto concluído: dados confirmados transaccionalmente e recursos escolares repostos.'+authNotice+(remote.pendingLocalCount?' '+remote.pendingLocalCount+' alteração(ões) local(is) continuam na fila para sincronização manual.':''),totals.skipped||totals.detached?'warning':'success');
           }
