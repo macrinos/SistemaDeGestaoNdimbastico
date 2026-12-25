@@ -21,19 +21,28 @@
       managedProject?.health?.provisioning_status === 'ready';
   }
 
-  function isSgeInstallationComplete(managedProject) {
+  function isSgeSchemaInstalled(managedProject) {
     const health = managedProject && managedProject.health ? managedProject.health : {};
     const schemaApplied = health.schema_install && Array.isArray(health.schema_install.applied)
       ? health.schema_install.applied : [];
     const schemaTotal = Number(health.schema_install && health.schema_install.total) || 0;
-    const schemaInstalled = health.schema_status === 'installed' ||
+    return health.schema_status === 'installed' ||
       (health.schema_install?.status === 'completed' && schemaTotal > 0 && schemaApplied.length === schemaTotal);
+  }
+
+  function areSgeFunctionsInstalled(managedProject) {
+    const health = managedProject && managedProject.health ? managedProject.health : {};
     const deployed = health.functions_install && Array.isArray(health.functions_install.deployed)
       ? health.functions_install.deployed : [];
-    const functionsInstalled = health.functions_status === 'installed' ||
+    return health.functions_status === 'installed' ||
       (health.functions_install?.status === 'completed' &&
        ['manage-users', 'reset-system'].every(name => deployed.includes(name)));
-    return managedProject.status === 'active' && schemaInstalled && functionsInstalled;
+  }
+
+  function isSgeInstallationComplete(managedProject) {
+    return managedProject.status === 'active' &&
+      isSgeSchemaInstalled(managedProject) &&
+      areSgeFunctionsInstalled(managedProject);
   }
 
   function el(tag, className, text) {
@@ -125,7 +134,7 @@
     return row;
   }
 
-  function openSwitchPanel(project, root) {
+  function openSwitchPanel(project, root, functionsInstalled) {
     const overlay = el('div');
     overlay.style.cssText = 'position:fixed;inset:0;z-index:100000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(2,6,23,.78);overflow:auto';
     const panel = el('section', 'card');
@@ -139,6 +148,9 @@
     panel.appendChild(el('p', 'text-muted', 'Antes de mudar para "' + project.label + '", confirma as credenciais do Administrador VIP que será validado nesta base de dados.'));
     panel.appendChild(el('p', 'text-muted', 'Cada projecto mantém a sua própria sessão, IndexedDB, fila offline e cache. Fecha os outros separadores do SGE antes de continuar para evitar perder formulários ainda não guardados.'));
     panel.appendChild(el('div', 'alert a-in', 'O SGE reconhece actualmente como VIP apenas o endereço ' + VIP_EMAIL + '. A senha é enviada directamente ao provisionador para criar ou validar a conta; não é guardada pelo SGE. Se a conta já existir, introduz a senha actual.'));
+    if (!functionsInstalled) {
+      panel.appendChild(el('div', 'alert a-wa', 'A configuração VIP ainda não pode ser submetida: as Edge Functions manage-users e reset-system não estão instaladas. Fecha esta janela, instala as Edge Functions no painel de provisionamento e volta a iniciar a alternância. A abertura desta janela não instala nem publica funções.'));
+    }
 
     const form = el('form');
     const emailGroup = el('div', 'fg mt');
@@ -189,6 +201,8 @@
     cancel.addEventListener('click', () => overlay.remove());
     const submit = el('button', 'btn btn-p', 'Validar VIP e alternar');
     submit.type = 'submit';
+    submit.disabled = !functionsInstalled;
+    if (!functionsInstalled) submit.title = 'Instala primeiro as Edge Functions SGE.';
     actions.append(cancel, submit);
     form.append(message, actions);
     form.addEventListener('submit', async event => {
@@ -245,15 +259,19 @@
         item.id === managedProject.connection_id && !item.revoked_at
       );
       if (!connection) throw new Error('A ligação OAuth que gere este projecto não está disponível. Volta a ligar a conta Supabase.');
-      if (!isSgeInstallationComplete(managedProject)) {
-        throw new Error('Antes de alternar, instala o esquema SGE e as Edge Functions manage-users/reset-system neste projecto.');
+      if (managedProject.status !== 'active' || !isSgeSchemaInstalled(managedProject)) {
+        throw new Error('Antes de configurar o Administrador VIP, instala e valida o esquema SGE neste projecto.');
       }
+      const functionsInstalled = areSgeFunctionsInstalled(managedProject);
 
       if (isVipSetupComplete(project, managedProject)) {
+        if (!functionsInstalled) {
+          throw new Error('O Administrador VIP já está configurado, mas faltam as Edge Functions manage-users e reset-system. Instala-as antes de alternar.');
+        }
         await switchProject(project, root);
         return;
       }
-      openSwitchPanel(project, root);
+      openSwitchPanel(project, root, functionsInstalled);
     } catch (error) {
       status(root, 'Não foi possível preparar a alternância: ' + (error.message || error), 'error');
     }
