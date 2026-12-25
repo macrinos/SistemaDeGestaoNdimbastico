@@ -55,7 +55,7 @@ test('o painel usa RPCs e não escreve directamente nas tabelas de controlo', ()
   assert.ok(deleteStart >= 0 && deletePreflight > deleteStart && deleteRead > deletePreflight, 'preflight antes das leituras de eliminações');
   assert.match(sync, /if \(blockedTables\.has\(table\)\) continue/);
   assert.match(sync, /checkDeletePermission\('audit_log_write'/);
-  assert.match(sync, /if \(falhas && !blockedTables\.size && _isOnline\(\)\)/);
+  assert.match(sync, /if \(falhas && !blockedTables\.size && _isOnline\(\) && _automaticLogsEnabled\(\)\)/);
   const legacyFlushStart = app.indexOf('async function flushSyncQueue');
   const legacyPreflight = app.indexOf('sge_check_log_operation', legacyFlushStart);
   const legacyRead = app.indexOf('SB.getDoc(ref)', legacyFlushStart);
