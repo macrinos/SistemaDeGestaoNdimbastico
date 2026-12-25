@@ -107,7 +107,7 @@ const TAB_TITLES = {
   dados:'Dados dos Alunos',minipautas:'Mini-Pautas',pautastrim:'Pautas Trimestrais',
   pautageral:'Pauta Geral',boletim:'Boletim do Aluno',termos:'Termos de Frequência',
   certificados:'Certificados', historicoescolar:'📚 Histórico Escolar',
-  cartao:'Cartão do Aluno',professores:'Professores',estatistica:'Estatística',users:'Gestão de Utilizadores',definicoes:'Definições',controlo:'Controlo de Acessos',historico:'📋 Histórico de Alterações',
+  cartao:'Cartão do Aluno',professores:'Professores',estatistica:'Estatística',users:'Gestão de Utilizadores',definicoes:'Definições',controlo:'Controlo de Acessos',historico:'📋 Histórico de Alterações','log-consumption':'Controlo de Consumo de Logs',
 };
 
 let DB = null;
@@ -124,8 +124,8 @@ let syncPending = false;
 let _lastNotasSyncAt = 0;
 const NOTAS_SYNC_INTERVAL = 10000; // 10 s entre sincronizacoes manuais de notas (onSnapshot faz o tempo real)
 
-function getLastSyncAt() { return parseInt(localStorage.getItem('sge_adm_lastSyncAt_rqmkhnzuovpcgrsbbcdm')||'0'); }
-function setLastSyncAt(ts) { localStorage.setItem('sge_adm_lastSyncAt_rqmkhnzuovpcgrsbbcdm', String(ts)); }
+function getLastSyncAt() { return parseInt(localStorage.getItem(window._sgeProjectStorageKey('sge_adm_lastSyncAt'))||'0'); }
+function setLastSyncAt(ts) { localStorage.setItem(window._sgeProjectStorageKey('sge_adm_lastSyncAt'), String(ts)); }
 let autoSyncTimer = null;
 let autoSyncInterval = null;
 let _quotaBackoffUntil = 0;     // timestamp até quando evitar sync por quota-exceeded
@@ -297,7 +297,7 @@ function _applyUpgrades(db, e) {
 
 function _openDB(version) {
   return new Promise((res, rej) => {
-    const r = indexedDB.open('SGEv4_MCN_rqmkhnzuovpcgrsbbcdm', version);
+    const r = indexedDB.open(window._sgeIndexedDbName(), version);
     r.onupgradeneeded = e => _applyUpgrades(e.target.result, e);
     r.onsuccess = e => res(e.target.result);
     r.onerror = () => rej(r.error);
@@ -320,7 +320,7 @@ function _dbHasRequiredStores(db) {
 
 function _openDB(version) {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open('SGEv4_MCN_rqmkhnzuovpcgrsbbcdm', version);
+    const req = indexedDB.open(window._sgeIndexedDbName(), version);
     req.onupgradeneeded = event => _applyUpgrades(event.target.result, event);
     req.onsuccess = event => resolve(event.target.result);
     req.onerror = () => reject(req.error);
@@ -335,7 +335,7 @@ async function initDB() {
   _dbInitPromise = (async () => {
     // A sonda identifica a versão e os stores sem fechar a ligação principal.
     const info = await new Promise((resolve, reject) => {
-      const probe = indexedDB.open('SGEv4_MCN_rqmkhnzuovpcgrsbbcdm');
+      const probe = indexedDB.open(window._sgeIndexedDbName());
       probe.onupgradeneeded = event => _applyUpgrades(event.target.result, event);
       probe.onsuccess = event => {
         const db = event.target.result;
@@ -899,7 +899,7 @@ async function _sgeGetTeacherRoster(force) {
   let localRoster=null;
   if(!force){
     try {
-      const local=JSON.parse(localStorage.getItem('rh_prof_v2_rqmkhnzuovpcgrsbbcdm')||'null');
+      const local=JSON.parse(localStorage.getItem(window._sgeProjectStorageKey('rh_prof_v2'))||'null');
       if(local&&Array.isArray(local.profs)&&local.dtm&&typeof local.dtm==='object'&&!Array.isArray(local.dtm))localRoster=local;
     } catch(_) {}
     if(localRoster){
@@ -920,16 +920,16 @@ async function _sgeGetTeacherRoster(force) {
   if (remoteRoster) {
     let pending=false,localDirty=false,localRoster=null;
     try {
-      pending=localStorage.getItem('rh_prof_v2_pending_rqmkhnzuovpcgrsbbcdm')==='1';
-      localDirty=localStorage.getItem('rh_prof_v2_local_dirty_rqmkhnzuovpcgrsbbcdm')==='1';
-      localRoster=JSON.parse(localStorage.getItem('rh_prof_v2_rqmkhnzuovpcgrsbbcdm')||'null');
+      pending=localStorage.getItem(window._sgeProjectStorageKey('rh_prof_v2_pending'))==='1';
+      localDirty=localStorage.getItem(window._sgeProjectStorageKey('rh_prof_v2_local_dirty'))==='1';
+      localRoster=JSON.parse(localStorage.getItem(window._sgeProjectStorageKey('rh_prof_v2'))||'null');
     } catch(_) {}
     if(pending||localDirty)roster=_sgeMergeAuthoritativeTeacherRemovals(localRoster,remoteRoster);
     const rosterRaw = JSON.stringify(roster);
     if (rosterRaw !== _sgeTeacherDashboardStatsSourceRaw) _sgeTeacherDashboardStatsDirty = true;
     _sgeTeacherRosterCache=roster; _sgeTeacherRosterCacheAt=Date.now();
     // Preserva alterações locais pendentes e aplica apenas remoções confirmadas pelo servidor.
-    try { localStorage.setItem('rh_prof_v2_rqmkhnzuovpcgrsbbcdm', JSON.stringify(roster)); }
+    try { localStorage.setItem(window._sgeProjectStorageKey('rh_prof_v2'), JSON.stringify(roster)); }
     catch(error) { console.warn('[SGE] Não foi possível guardar o roster local:', error); }
   }
   return roster;
@@ -1144,8 +1144,8 @@ function _sgeOpenTeacherDetail(p) {
 }
 async function _sgeReconcileDeletedTeacherReferences(teacherId){
   if(!currentUser||currentUser.isVip!==true)throw new Error('Apenas o Administrador VIP pode regularizar referências de professores eliminados.');
-  const pending=localStorage.getItem('rh_prof_v2_pending_rqmkhnzuovpcgrsbbcdm')==='1';
-  const localDirty=localStorage.getItem('rh_prof_v2_local_dirty_rqmkhnzuovpcgrsbbcdm')==='1';
+  const pending=localStorage.getItem(window._sgeProjectStorageKey('rh_prof_v2_pending'))==='1';
+  const localDirty=localStorage.getItem(window._sgeProjectStorageKey('rh_prof_v2_local_dirty'))==='1';
   if(pending||localDirty)throw new Error('Existem alterações locais por sincronizar. Sincronize-as antes de regularizar referências antigas.');
   const roster=await _sgeGetTeacherRoster(true);
   const expectedUpdatedAt=window._sgeTeacherRosterUpdatedAt;
@@ -1162,7 +1162,7 @@ async function _sgeReconcileDeletedTeacherReferences(teacherId){
   if(!updated||!Array.isArray(updated.profs))throw new Error('O servidor não devolveu um roster válido.');
   window._sgeTeacherRosterUpdatedAt=result.data.updated_at||null;
   _sgeTeacherRosterCache=updated;_sgeTeacherRosterCacheAt=Date.now();
-  localStorage.setItem('rh_prof_v2_rqmkhnzuovpcgrsbbcdm',JSON.stringify(updated));
+  localStorage.setItem(window._sgeProjectStorageKey('rh_prof_v2'),JSON.stringify(updated));
   _sgeApplyLocalTeacherRosterDirectors();
   toast('Referências antigas regularizadas. Os horários foram preservados como «Sem professor».','success');
   await loadDefProfDiscs(true);
@@ -1804,9 +1804,11 @@ function initSupabase() {
     window.isOnline = true;
     window.__SGE_OFFLINE_MODE = false;
     updateSBStatus('online');
-    if (SB && _getAutoSyncInterval() > 0) {
+    if (SB && window.__SGE_AUTO_LOGS_ENABLED !== false && _getAutoSyncInterval() > 0) {
       setTimeout(async () => {
+        if (window.__SGE_AUTO_LOGS_ENABLED === false) return;
         await _marcarDocsPendentes();
+        if (window.__SGE_AUTO_LOGS_ENABLED === false) return;
         // O módulo SGESync faz a comparação integral nesta reconexão.
         // Aqui só se recupera a fila legada de comunicados/conversas.
         if ([..._syncQueue.values()].some(item => item.col !== 'historico')) {
@@ -1929,7 +1931,7 @@ let _sbManualPaused = false; // true = utilizador pausou manualmente
 
 function _pausarSupabaseManual() {
   _sbManualPaused = true;
-  try { localStorage.setItem('sge_sb_manual_paused', '1'); } catch(_) {}
+  try { localStorage.setItem(window._sgeProjectStorageKey('sge_sb_manual_paused'), '1'); } catch(_) {}
 
   // 1. Parar todos os listeners onSnapshot
   if (_histListenerUnsubscribe)   { try { _histListenerUnsubscribe();   } catch(_) {} _histListenerUnsubscribe   = null; }
@@ -1968,7 +1970,7 @@ function _pausarSupabaseManual() {
 async function _retomarSupabaseManual() {
   if (!SB || !isOnline) { toast('Sem ligação à internet. Verifique a sua rede.', 'warning'); return; }
   _sbManualPaused = false;
-  try { localStorage.removeItem('sge_sb_manual_paused'); } catch(_) {}
+  try { localStorage.removeItem(window._sgeProjectStorageKey('sge_sb_manual_paused')); } catch(_) {}
 
   const ss = document.getElementById('sync-status');
   if (ss) ss.textContent = '🔄 A reconectar à BD...';
@@ -2159,7 +2161,7 @@ function updateOnlineStatus() {
   const wasOnline = isOnline;
   isOnline = navigator.onLine !== false; // só false se navigator explicitamente diz offline
   if (isOnline !== wasOnline) updateSBStatus(isOnline ? 'online' : 'offline');
-  if (isOnline && !wasOnline && SB && _getAutoSyncInterval() > 0) {
+  if (isOnline && !wasOnline && SB && window.__SGE_AUTO_LOGS_ENABLED !== false && _getAutoSyncInterval() > 0) {
     setTimeout(() => _executarVerificacaoAutoSync(true), 8000);
   }
 }
@@ -2250,6 +2252,16 @@ function _fbDoWrite(col, id, data) {
       _marcarQuotaExcedida('_fbWriteLocal:' + col);
     } else if (!(err.message || '').includes('offline') && !(err.message || '').includes('unavailable') && !(err.message || '').includes('fetch')) {
       console.warn('[fbWrite] Erro server ' + col + '/' + id + ':', err.message || err);
+    } else if (String(err && err.code || '') === '42501' &&
+               /Administrador VIP/i.test(String(err && err.message || ''))) {
+      // Uma alteração do controlo VIP entre o preflight e o write não pode
+      // perder o registo pendente: repor a marca na IndexedDB e re-enfileirar.
+      _syncQueue.set(col + '/' + id, { col, id, data });
+      dbGet(col, id).then(local => {
+        if (!local || typeof local !== 'object') return;
+        local._syncPending = true;
+        return dbPutSafe(col, local);
+      }).catch(() => {});
     } else if ((err.message || '').includes('fetch') || (err.message || '').includes('ERR_INSUFFICIENT')) {
       // Re-enfileirar para tentar mais tarde
       _syncQueue.set(col + '/' + id, { col, id, data });
@@ -2323,6 +2335,46 @@ async function flushSyncQueue(silent, incluirHistorico) {
   }
 
   try {
+    // Validar no servidor antes de consultar documentos da fila. Em caso de
+    // bloqueio, a fila em memória permanece intacta e não há GETs remotos.
+    const client = SB.db && SB.db._supabaseClient;
+    if (!client || typeof client.rpc !== 'function') {
+      if (ss) ss.textContent = '⚠️ Não foi possível validar a permissão de sincronização. A fila foi preservada.';
+      return;
+    }
+    const blockedCollections = new Set();
+    const preflight = async (operation, collection) => {
+      const pending = paraEnviar.filter(item => item.col === collection);
+      if (!pending.length) return;
+      let permissionError = null;
+      try {
+        const result = await client.rpc('sge_check_log_operation', { p_operation: operation });
+        permissionError = result && result.error;
+      } catch (error) {
+        permissionError = error;
+      }
+      if (permissionError) blockedCollections.add(collection);
+    };
+    await preflight('notes_write', 'notas');
+    await preflight('audit_log_write', 'historico');
+    const dataCollections = [...new Set(paraEnviar.filter(item => item.col !== 'notas' && item.col !== 'historico').map(item => item.col))];
+    if (dataCollections.length) {
+      let permissionError = null;
+      try {
+        const result = await client.rpc('sge_check_log_operation', { p_operation: 'data_sync_write' });
+        permissionError = result && result.error;
+      } catch (error) {
+        permissionError = error;
+      }
+      if (permissionError) dataCollections.forEach(collection => blockedCollections.add(collection));
+    }
+    const blockedCount = paraEnviar.filter(item => blockedCollections.has(item.col)).length;
+    paraEnviar = paraEnviar.filter(item => !blockedCollections.has(item.col));
+    if (!paraEnviar.length) {
+      if (ss) ss.textContent = '⛔ Envio bloqueado pelo Admin VIP. As alterações continuam guardadas localmente.';
+      return;
+    }
+
     // Consultar apenas os documentos que estão efectivamente na fila.
     // Se a leitura falhar, não arriscar uma escrita cega nem limpar a fila.
     const diferentes = [];
@@ -2395,8 +2447,9 @@ async function flushSyncQueue(silent, incluirHistorico) {
     const colsEnviadas = new Set(paraEnviar.map(i => i.col)).size;
     const hora = new Date().toLocaleTimeString('pt-AO');
     setLastSyncAt(Date.now());
-    if (ss) ss.textContent = '✅ Guardado (' + enviados + ' docs, ' + colsEnviadas + ' colecção' + (colsEnviadas !== 1 ? 'ões' : '') + ') – ' + hora;
-    if (!silent) toast('✅ ' + enviados + ' documento(s) guardados!', 'success');
+    const blockedLabel = blockedCount ? ', ' + blockedCount + ' pendente(s) bloqueado(s) pelo Admin VIP' : '';
+    if (ss) ss.textContent = '✅ Guardado (' + enviados + ' docs, ' + colsEnviadas + ' colecção' + (colsEnviadas !== 1 ? 'ões' : '') + blockedLabel + ') – ' + hora;
+    if (!silent) toast('✅ ' + enviados + ' documento(s) guardados' + blockedLabel + '!', 'success');
     console.log('[sync] flushSyncQueue: ' + enviados + ' docs em ' + colsEnviadas + ' colecções' + (useBatch ? ' (writeBatch)' : ' (fallback paralelo)') + '.');
   } catch(e) {
     console.error('[sync] flushSyncQueue erro:', e);
@@ -2450,15 +2503,45 @@ async function _syncAllUnsyncedDocs(silent, incluirHistorico) {
       return;
     }
 
-    if (ss) ss.textContent = '🔄 A sincronizar ' + changed.length + ' doc(s)...';
+    // Autorizar cada grupo antes de qualquer GET remoto. Os registos
+    // bloqueados continuam na IndexedDB/_syncQueue para retoma posterior.
+    const blockedCollections = new Set();
+    const preflight = async (operation, collections) => {
+      if (!collections.length) return;
+      const client = SB.db && SB.db._supabaseClient;
+      let permissionError = null;
+      if (!client || typeof client.rpc !== 'function') {
+        permissionError = new Error('Verificação de permissões de sincronização indisponível.');
+      } else {
+        try {
+          const result = await client.rpc('sge_check_log_operation', { p_operation: operation });
+          permissionError = result && result.error;
+        } catch (error) {
+          permissionError = error;
+        }
+      }
+      if (permissionError) collections.forEach(collection => blockedCollections.add(collection));
+    };
+    await preflight('notes_write', changed.some(item => item.col === 'notas') ? ['notas'] : []);
+    await preflight('audit_log_write', changed.some(item => item.col === 'historico') ? ['historico'] : []);
+    await preflight('data_sync_write', [...new Set(changed.filter(item => item.col !== 'notas' && item.col !== 'historico').map(item => item.col))]);
+    const changedAllowed = changed.filter(item => !blockedCollections.has(item.col));
+    const blockedCount = changed.length - changedAllowed.length;
+    if (!changedAllowed.length) {
+      if (ss) ss.textContent = '⛔ Sincronização bloqueada pelo Admin VIP. Os registos continuam guardados localmente.';
+      updateSBStatus('online');
+      return;
+    }
+
+    if (ss) ss.textContent = '🔄 A sincronizar ' + changedAllowed.length + ' doc(s)...';
     updateSBStatus('syncing');
 
     let total = 0;
-    for (let i = 0; i < changed.length; i++) {
+    for (let i = 0; i < changedAllowed.length; i++) {
       if (_isQuotaExcedida()) break;
-      const item = changed[i];
+      const item = changedAllowed[i];
       try {
-        if (ss && i % 20 === 0) ss.textContent = '🔄 A reconciliar ' + (i+1) + '/' + changed.length + '...';
+        if (ss && i % 20 === 0) ss.textContent = '🔄 A reconciliar ' + (i+1) + '/' + changedAllowed.length + '...';
         // Verificar se já existe no servidor antes de enviar (dedup silencioso)
         let jaExisteNoBD = false;
         try {
@@ -2488,8 +2571,9 @@ async function _syncAllUnsyncedDocs(silent, incluirHistorico) {
     }
     const falhas = 0;
     setLastSyncAt(now);
-    if (ss) ss.textContent = '✅ Sincronizado (' + total + ' docs' + (falhas ? ', ' + falhas + ' falhas' : '') + ') – ' + new Date().toLocaleTimeString('pt-AO');
-    if (!silent) toast('✅ ' + total + ' documento(s) sincronizados' + (falhas ? ' (' + falhas + ' falharam)' : '') + '!', 'success');
+    const bloqueadosLabel = blockedCount ? ', ' + blockedCount + ' pendente(s) bloqueado(s) pelo Admin VIP' : '';
+    if (ss) ss.textContent = '✅ Sincronizado (' + total + ' docs' + (falhas ? ', ' + falhas + ' falhas' : '') + bloqueadosLabel + ') – ' + new Date().toLocaleTimeString('pt-AO');
+    if (!silent) toast('✅ ' + total + ' documento(s) sincronizados' + (falhas ? ' (' + falhas + ' falharam)' : '') + bloqueadosLabel + '!', 'success');
   } catch(e) {
     if (e && (e.code === 'resource-exhausted' || (e.message && e.message.includes('Quota')))) {
       _marcarQuotaExcedida('_syncAllUnsyncedDocs');
@@ -2509,7 +2593,7 @@ let _autoSyncRunPromise = null;
 let _lastAutoSyncRunAt = 0;
 
 function scheduleAutoSync() {
-  if (_getAutoSyncInterval() <= 0) return;
+  if (window.__SGE_AUTO_LOGS_ENABLED === false || _getAutoSyncInterval() <= 0) return;
   window.__SGE_AUTO_SYNC_DIRTY = true;
 }
 
@@ -2517,6 +2601,7 @@ let _manualSyncInProgress = false;
 
 async function _executarVerificacaoAutoSync(forcar) {
   const interval = _getAutoSyncInterval();
+  if (window.__SGE_AUTO_LOGS_ENABLED === false) return;
   if (!interval || !SB || !currentUser || !isOnline || _isQuotaExcedida() || _sbManualPaused) return;
   if (_manualSyncInProgress) return;
   if (_autoSyncRunPromise) return _autoSyncRunPromise;
@@ -2527,17 +2612,21 @@ async function _executarVerificacaoAutoSync(forcar) {
       const service = window.SGESync;
       if (!service || typeof service.sincronizarTudo !== 'function') return;
       const envio = await service.sincronizarTudo({ silent: true, pendingOnly: true });
+      if (window.__SGE_AUTO_LOGS_ENABLED === false) return;
       if (envio && (envio.falhas || envio.offline || envio.blocked)) {
         console.warn('[SGE-AUTO-SYNC] Alterações locais não confirmadas; serão preservadas para nova tentativa.');
         return;
       }
       const temFilaAutomatica = [..._syncQueue.values()].some(item => item.col !== 'historico');
       if (temFilaAutomatica) await flushSyncQueue(true);
+      if (window.__SGE_AUTO_LOGS_ENABLED === false) return;
       if ([..._syncQueue.values()].some(item => item.col !== 'historico')) return;
 
       if (typeof service.sincronizarAgora !== 'function') return;
       let recebido = await service.sincronizarAgora({ auto: true, force: true });
+      if (window.__SGE_AUTO_LOGS_ENABLED === false) return;
       if (recebido && recebido.requiresBootstrap) {
+        if (window.__SGE_AUTO_LOGS_ENABLED === false) return;
         recebido = await service.sincronizarAgora({ auto: true, force: true });
       }
       if (!recebido || recebido.ok !== true) return;
@@ -2559,6 +2648,11 @@ function iniciarAutoSyncPeriodico() {
   autoSyncTimer = null;
 
   const interval = _getAutoSyncInterval();
+  if (window.__SGE_AUTO_LOGS_ENABLED === false) {
+    console.log('⏸️ Automação Supabase suspensa pelo Admin VIP; Sync manual continua disponível.');
+    _atualizarStatusAutoSync();
+    return;
+  }
   if (interval === 0) {
     console.log('🚫 Sincronização automática desligada; a sincronização manual continua disponível.');
     _atualizarStatusAutoSync();
@@ -2587,6 +2681,12 @@ function _atualizarStatusAutoSync() {
   if (!el) return;
   const v = _getAutoSyncInterval();
   const qHoje = (typeof _quotaOpsToday === 'function') ? _quotaOpsToday() : 0;
+  if (window.__SGE_AUTO_LOGS_ENABLED === false) {
+    el.innerHTML = '⏸️ <strong>Suspensa pelo Admin VIP</strong> — as operações automáticas de rede estão paradas. A sincronização manual continua disponível.';
+    const sel = document.getElementById('d-autosync-interval');
+    if (sel) sel.value = String(v);
+    return;
+  }
   if (v === 0) {
     el.innerHTML = '🚫 <strong>Desligada</strong> — sem verificações periódicas nem envios automáticos. '
       + 'Os dados remotos são actualizados apenas através de ☁️ Sync.';
@@ -2599,6 +2699,11 @@ function _atualizarStatusAutoSync() {
   const sel = document.getElementById('d-autosync-interval');
   if (sel) sel.value = String(v);
 }
+
+window.addEventListener('sge-automatic-logs-changed', () => {
+  iniciarAutoSyncPeriodico();
+  _atualizarStatusAutoSync();
+});
 
 // Função auxiliar para marcar docs pendentes
 async function _marcarDocsPendentes() {
@@ -2674,9 +2779,9 @@ async function _syncToSupabaseManual(silent) {
       throw new Error(reason);
     }
     try {
-      localStorage.setItem('sge_sync_secondary_check_rqmkhnzuovpcgrsbbcdm', String(Date.now()));
+      localStorage.setItem(window._sgeProjectStorageKey('sge_sync_secondary_check'), String(Date.now()));
       const historyUserId = String(currentUser && currentUser.id || '').replace(/[^a-zA-Z0-9_-]/g, '_');
-      if (historyUserId) localStorage.setItem('sge:academic-history:sync-generation:' + historyUserId, String(Date.now()));
+      if (historyUserId) localStorage.setItem(window._sgeProjectStorageKey('sge_academic_history_sync_generation') + ':' + historyUserId, String(Date.now()));
     } catch(_) {}
     const pendentes = typeof service.flushPendentes === 'function'
       ? await service.flushPendentes(true) : null;
@@ -3233,7 +3338,7 @@ async function login() {
     _clearRateLimit(email);
     currentUser = user;
     isVip = await calcIsVip(user); user.isVip = isVip;
-    try { localStorage.setItem('sge_adm_session_id', user.id); } catch(e) {}
+    try { localStorage.setItem(window._sgeProjectStorageKey('sge_adm_session_id'), user.id); } catch(e) {}
     logAction('login', 'sistema', user.nome + ' entrou (nova senha após reset)');
     toast('✅ Nova senha definida com sucesso!', 'success');
     await iniciarSessaoUI(user);
@@ -3268,7 +3373,7 @@ async function login() {
   currentUser = user;
   isVip = await calcIsVip(user); user.isVip = isVip;
   // Guardar ID da sessão para restauração automática ao recarregar (não é usado para autenticação)
-  try { localStorage.setItem('sge_adm_session_id', user.id); } catch(e) {}
+  try { localStorage.setItem(window._sgeProjectStorageKey('sge_adm_session_id'), user.id); } catch(e) {}
   logAction('login', 'sistema', user.nome + ' entrou no sistema (' + user.cargo + ')');
   await iniciarSessaoUI(user);
 }
@@ -3288,7 +3393,7 @@ async function _sgeRestrictTeacherLocalCache(){
    _sgeCanonicalDisc(x.disciplina)
   ].join('_')).sort().join('|');
   if(localStorage.getItem(scopeKey)!==scopeSignature){
-   const cursorPrefix='sge_sync_change_cursor_rqmkhnzuovpcgrsbbcdm_'+uid+'_';
+   const cursorPrefix=window._sgeProjectStorageKey('sge_sync_change_cursor') + '_'+uid+'_';
    for(let i=localStorage.length-1;i>=0;i--){
     const key=localStorage.key(i);
     if(key&&key.startsWith(cursorPrefix)&&key.includes('_cache_verified_'))localStorage.removeItem(key);
@@ -3655,7 +3760,7 @@ async function limparHistorico() {
       await Promise.all(snap.docs.map(d => deleteDoc(doc(collection(db,'historico'), d.id))));
     } catch(e) { console.warn('Erro ao limpar histórico BD:', e); }
   }
-  localStorage.removeItem('sge_adm_lastSyncAt_rqmkhnzuovpcgrsbbcdm');
+  localStorage.removeItem(window._sgeProjectStorageKey('sge_adm_lastSyncAt'));
   toast('Histórico apagado.', 'success');
   loadHistorico();
 }
@@ -3758,7 +3863,7 @@ function applyPermissions() {
     const tab = btn.dataset.tab;
 
     // Admins não VIP mantêm as áreas de trabalho e todas as edições, mas não entram nas separadores administrativas.
-    if (isAdmin && !isVip && ['definicoes','users','controlo','historico'].includes(tab)) {
+    if (isAdmin && !isVip && ['definicoes','users','controlo','historico','log-consumption'].includes(tab)) {
       btn.style.display = 'none';
       btn.classList.add('disabled');
       return;
@@ -5351,7 +5456,11 @@ function showTab(name){
   const isTeacher = currentUser.role === 'teacher';
 
   // Admins não VIP não podem abrir directamente as separadores administrativas.
-  if (isAdmin && !isVip && ['definicoes','users','controlo','historico'].includes(name)) {
+  if (name === 'log-consumption' && (!isAdmin || !isVip)) {
+    toast('Acesso reservado ao Administrador VIP.','warning');
+    return;
+  }
+  if (isAdmin && !isVip && ['definicoes','users','controlo','historico','log-consumption'].includes(name)) {
     toast('Acesso reservado ao Administrador VIP.','warning');
     return;
   }
@@ -5394,8 +5503,12 @@ function showTab(name){
 let _sgeLazyTabRequest = 0;
 function onLoad(n) {
   if (!currentUser) return;
+  if (n === 'log-consumption' && window.SGELogControls && typeof window.SGELogControls.load === 'function') {
+    window.SGELogControls.load();
+  }
   const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
-  if (isAdmin && !isVip && ['definicoes','users','controlo','historico'].includes(n)) return;
+  if (n === 'log-consumption' && (!isAdmin || !isVip)) return;
+  if (isAdmin && !isVip && ['definicoes','users','controlo','historico','log-consumption'].includes(n)) return;
   if (n === 'certificados' && !isAdmin) return;
   if (n === 'professores' && !isAdmin) return;
 
@@ -5478,7 +5591,7 @@ function _sgeApplyTeacherRosterDirectors(roster){
 }
 function _sgeApplyLocalTeacherRosterDirectors(){
  try{
-  const roster=JSON.parse(localStorage.getItem('rh_prof_v2_rqmkhnzuovpcgrsbbcdm')||'null');
+  const roster=JSON.parse(localStorage.getItem(window._sgeProjectStorageKey('rh_prof_v2'))||'null');
   return _sgeApplyTeacherRosterDirectors(roster);
  }catch(_){return false;}
 }
@@ -5504,17 +5617,18 @@ function _sgeHandleLocalTeacherRosterChange(){
  }
 }
 window.addEventListener('storage',event=>{
- if(!event||event.key!=='rh_prof_v2_rqmkhnzuovpcgrsbbcdm')return;
+ if(!event||event.key!==window._sgeProjectStorageKey('rh_prof_v2'))return;
  _sgeHandleLocalTeacherRosterChange();
 });
 function _carregarTab(n) {
   const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
-  if (isAdmin && !isVip && ['definicoes','users','controlo','historico'].includes(n)) return;
+  if (n === 'log-consumption' && (!isAdmin || !isVip)) return;
+  if (isAdmin && !isVip && ['definicoes','users','controlo','historico','log-consumption'].includes(n)) return;
   const isTeacher = currentUser.role === 'teacher';
   
   // Teachers: check dynamic permissions, only restrict controlo/historico and users always
   if (isTeacher) {
-    if (n === 'controlo' || n === 'historico' || n === 'users') return;
+    if (n === 'controlo' || n === 'historico' || n === 'users' || n === 'log-consumption') return;
     const allowedTabs = getPermTabsAcesso();
     if (!allowedTabs.includes(n) && n !== 'dashboard') return;
   }
@@ -5526,7 +5640,7 @@ function _carregarTab(n) {
     // Se offline, restaurar snapshot do cache local antes de tentar carregar
     if (!isOnline) {
       try {
-        const _c = JSON.parse(localStorage.getItem('sge_dash_cache') || 'null');
+        const _c = JSON.parse(localStorage.getItem(window._sgeProjectStorageKey('sge_dash_cache')) || 'null');
         if (_c) {
           sv_inner('ds-tot', _c.tot);
           sv_inner('ds-mf', 'M:'+_c.masc+' F:'+_c.fem);
@@ -5861,7 +5975,7 @@ async function loadDash(){
   sv_inner('ds-bkp',S.bkpDate?'Backup: '+new Date(S.bkpDate).toLocaleDateString('pt-AO'):'Backup: --');
 
   const _dashSnap = { tot:alunos.length, masc, fem, cls:clSet.size, trm:trSet.size, ts:Date.now() };
-  try { localStorage.setItem('sge_dash_cache', JSON.stringify(_dashSnap)); } catch(e) {}
+  try { localStorage.setItem(window._sgeProjectStorageKey('sge_dash_cache'), JSON.stringify(_dashSnap)); } catch(e) {}
 
   // Gráficos, estatísticas de professores e histórico são complementares.
   // Executá-los quando o navegador tiver oportunidade, sem bloquear a navegação.
@@ -7777,7 +7891,7 @@ async function _sgeLoadTeacherRoster(force, localOnly){
  if(localOnly){
   if(_sgeTeacherRosterCache&&Date.now()-_sgeTeacherRosterCacheAt<30000)return _sgeTeacherRosterCache;
   try{
-   const local=JSON.parse(localStorage.getItem('rh_prof_v2_rqmkhnzuovpcgrsbbcdm')||'null');
+   const local=JSON.parse(localStorage.getItem(window._sgeProjectStorageKey('rh_prof_v2'))||'null');
    if(local&&Array.isArray(local.profs)&&local.dtm&&typeof local.dtm==='object'&&!Array.isArray(local.dtm)){
     _sgeTeacherRosterCache=local;_sgeTeacherRosterCacheAt=Date.now();return local;
    }
@@ -7929,12 +8043,12 @@ async function _sgeLoadTeacherDashboardStats(force){
  sv_inner('ds-prof-turmas',total);
  const box=document.getElementById('ds-prof-list');
  if(box)box.innerHTML=displayRows.length?displayRows.map(x=>'<div style="display:flex;justify-content:space-between;gap:12px;padding:8px 4px;border-bottom:1px solid var(--br)"><b>'+escHTML(x.nome)+'</b><span style="text-align:right;color:var(--tx2)">'+x.groups.length+' turma(s)'+(x.groups.length?' · '+x.groups.map(g=>escHTML(g.label)).join(', '):' · Sem turma no horário')+'</span></div>').join(''):'<div class="empty">Ainda não existe uma lista de professores sincronizada.</div>';
- _sgeTeacherDashboardStatsSourceRaw = localStorage.getItem('rh_prof_v2_rqmkhnzuovpcgrsbbcdm') || null;
+ _sgeTeacherDashboardStatsSourceRaw = localStorage.getItem(window._sgeProjectStorageKey('rh_prof_v2')) || null;
  _sgeTeacherDashboardStatsDirty = false;
 }
 
 window.addEventListener('focus',function(){
- const rosterRaw = localStorage.getItem('rh_prof_v2_rqmkhnzuovpcgrsbbcdm') || null;
+ const rosterRaw = localStorage.getItem(window._sgeProjectStorageKey('rh_prof_v2')) || null;
  if (rosterRaw !== _sgeTeacherDashboardStatsSourceRaw) {
   _sgeTeacherDashboardStatsDirty = true;
   _sgeTeacherRosterCache = null; _sgeTeacherRosterCacheAt = 0;
@@ -8673,7 +8787,7 @@ async function _sgeGuardarVotoConselho(ano, classe, turma, alunoId, voto) {
     }
   } finally { window.__SGE_SUPPRESS_AUTO_SYNC = anterior || false; }
   try {
-    localStorage.setItem('cn_acta_' + ano + '_' + classe + '_' + turma, JSON.stringify(data));
+    localStorage.setItem(window._sgeProjectStorageKey('cn_acta') + '_' + ano + '_' + classe + '_' + turma, JSON.stringify(data));
   } catch (e) {}
   return data;
 }
@@ -8770,7 +8884,7 @@ async function loadConselho(){
   // Depois da aprovação oficial, os alunos votados deixam de ser candidatos;
   // a acta tem, ainda assim, de continuar acessível para consulta/impressão.
   const _estadoCN = await _sgeCarregarEstadoConselho(S.ano, c, t);
-  const _actaKey = 'cn_acta_'+S.ano+'_'+c+'_'+t;
+  const _actaKey = window._sgeProjectStorageKey('cn_acta')+'_'+S.ano+'_'+c+'_'+t;
   let _actaSalva = _estadoCN.acta || _estadoCN.draft || {};
   if (!Object.keys(_actaSalva).length) {
     try { const _raw=localStorage.getItem(_actaKey); if(_raw) _actaSalva=JSON.parse(_raw); } catch(e){}
@@ -11136,22 +11250,23 @@ async function limparDadosNavegacao() {
 
   const protectedKeys = new Set([
     'sge_supabase_config', 'sge_active_fb_config', 'sge_lic_state',
+    'sge_database_projects_v1', 'sge_active_database_project_id', 'sge_school_id', 'sge_last_project_id',
     'sge_supabase_active_label', 'sge_cfg_k', 'sge_cfg_p',
     'sge_cfg_a', 'sge_cfg_l', 'sge_c_param', 'sge_lic_param'
   ]);
-  const dbName = 'SGEv4_MCN_rqmkhnzuovpcgrsbbcdm';
+  const dbName = window._sgeIndexedDbName();
 
   try {
     // Remover apenas chaves pertencentes ao SGE; preservar ligação e licença.
     let localRemoved = 0;
     for (const key of Object.keys(localStorage)) {
-      if (/^sge/i.test(key) && !protectedKeys.has(key)) {
+      if (window._sgeIsCurrentProjectStorageKey(key) && !protectedKeys.has(key)) {
         localStorage.removeItem(key);
         localRemoved++;
       }
     }
     for (const key of Object.keys(sessionStorage)) {
-      if (/^sge/i.test(key) && !protectedKeys.has(key)) sessionStorage.removeItem(key);
+      if (window._sgeIsCurrentProjectStorageKey(key) && !protectedKeys.has(key)) sessionStorage.removeItem(key);
     }
 
     // Cookies próprios do SGE. Cookies de autenticação Supabase (sb-*) não são tocados.
@@ -11284,7 +11399,7 @@ async function resetarSistemaEscolar() {
 
     // Ao remover o marcador, o arranque seguinte força a limpeza de todos os
     // stores operacionais antes de qualquer sincronização, sem apagar a sessão.
-    try { localStorage.removeItem('sge_reset_generation'); } catch (e) {}
+    try { localStorage.removeItem(window._sgeProjectStorageKey('sge_reset_generation')); } catch (e) {}
     try {
       for (let i = localStorage.length - 1; i >= 0; i--) {
         const key = localStorage.key(i);
@@ -11303,7 +11418,7 @@ async function resetarSistemaEscolar() {
     } catch (e) {}
     if (Number.isSafeInteger(generationBefore) && Number.isSafeInteger(generationAfter) && generationAfter > generationBefore) {
       show('O servidor avançou a geração para ' + generationAfter + ', pelo que a limpeza da base de dados foi executada. A resposta final perdeu-se; os passos de contas/ficheiros podem necessitar de auditoria. A aplicação será recarregada para invalidar caches antigos.');
-      try { localStorage.removeItem('sge_reset_generation'); } catch (e) {}
+      try { localStorage.removeItem(window._sgeProjectStorageKey('sge_reset_generation')); } catch (e) {}
       setTimeout(() => window.location.reload(), 3000);
       return;
     }
@@ -13223,8 +13338,14 @@ async function ensureBackupZipLibrary(){
  return window.JSZip;
 }
 async function backup(auto){
-  if(window.SGEIntegralBackup&&typeof window.SGEIntegralBackup.exportBackup==='function') {
-    try { return await window.SGEIntegralBackup.exportBackup(auto); }
+  // O backup manual usa o ZIP integral; o backup automático do encerramento
+  // anual mantém o fluxo legado e não altera o processo de encerramento.
+  if(!auto) {
+    if(!window.SGEIntegralBackup||typeof window.SGEIntegralBackup.exportBackup!=='function') {
+      toast('O módulo de backup integral não está carregado. Backup cancelado para evitar criar um ZIP incompleto.','error',10000);
+      return false;
+    }
+    try { return await window.SGEIntegralBackup.exportBackup(false); }
     catch(error) { (window.toast||function(){})('Não foi possível criar um backup integral: '+(error&&error.message||error),'error',10000); return false; }
   }
   const JSZipLib=await ensureBackupZipLibrary();
@@ -13253,8 +13374,9 @@ async function restaurar(file){
   if(!file) return;
   if(window.SGEIntegralBackup&&typeof window.SGEIntegralBackup.importBackup==='function'){
     try{return await window.SGEIntegralBackup.importBackup(file);}
-    catch(err){(window.toast||function(){})('Erro: '+err.message,'error',8000);return;}
+    catch(err){(window.toast||function(){})('Erro: '+(err&&err.message||err),'error',8000);return;}
   }
+  if(!file) return;
   try{
     const JSZipLib=await ensureBackupZipLibrary();
     if(!/\.zip$/i.test(file.name||''))throw new Error('Seleccione um ficheiro ZIP de backup do SGE.');
@@ -14024,7 +14146,7 @@ function bindEvents(){
     if (typeof window._sgeLimparCachePautas === 'function') window._sgeLimparCachePautas();
     currentUser = null;
     isVip = false;
-    localStorage.removeItem('sge_adm_session_id');
+    localStorage.removeItem(window._sgeProjectStorageKey('sge_adm_session_id'));
     document.getElementById('login-email').value = '';
     document.getElementById('login-password').value = '';
     document.getElementById('login-error').textContent = '';
@@ -14585,7 +14707,7 @@ ${riscoHTML}
   (function _initBloqueioEdicaoMiniPautas() {
     if (window.__sgeBloqueioEdicaoMiniPautasBooted) return;
     window.__sgeBloqueioEdicaoMiniPautasBooted = true;
-    let listenerStarted = false, listenerFailed = false, unsubscribe = null, saving = false, serverStateReceived = false;
+    let listenerStarted = false, listenerStarting = false, listenerFailed = false, unsubscribe = null, authSubscription = null, authRevision = 0, saving = false, serverStateReceived = false;
     const cfgId = 'minipautas_edicao_bloqueada';
     const btn = document.getElementById('btn-bloquear-edicao-mini-pautas');
 
@@ -14659,10 +14781,56 @@ ${riscoHTML}
     dbGet('cfg', cfgId).then(cfg => { if (!serverStateReceived) _aplicarEstado(!!(cfg && cfg.bloqueado), false, cfg && cfg.versao); })
       .catch(error => { console.warn('[Mini-Pautas] Não foi possível ler o bloqueio local:', error); _aplicarEstado(false, false); });
 
-    function _iniciarListener() {
-      if (listenerStarted || listenerFailed || navigator.onLine === false || window.__SGE_OFFLINE_MODE) return;
+    async function _iniciarListener() {
+      if (listenerFailed || listenerStarted || listenerStarting || navigator.onLine === false || window.__SGE_OFFLINE_MODE) return;
       if (!SB || typeof SB.onSnapshot !== 'function') return;
+      const client = SB.db && SB.db._supabaseClient;
+      if (!client || !client.auth || typeof client.auth.getSession !== 'function') return;
+
+      // Não abrir REST/Realtime como anon durante o arranque antes do login.
+      // A sessão é confirmada antes de qualquer pedido à tabela cfg.
+      if (!authSubscription && typeof client.auth.onAuthStateChange === 'function') {
+        const authState = client.auth.onAuthStateChange((event, session) => {
+          authRevision++;
+          if (!session) {
+            if (typeof unsubscribe === 'function') {
+              try { unsubscribe(); } catch (_) {}
+            }
+            unsubscribe = null;
+            listenerStarted = false;
+            listenerStarting = false;
+            return;
+          }
+          if (!listenerStarted && !listenerFailed) {
+            listenerStarting = false;
+            setTimeout(_iniciarListener, 0);
+          }
+        });
+        authSubscription = authState && authState.data && authState.data.subscription;
+      }
+      if (listenerStarted || listenerStarting) return;
+      listenerStarting = true;
+      const attemptRevision = authRevision;
+
+      let session = null;
+      try {
+        const result = await client.auth.getSession();
+        if (result.error) throw result.error;
+        session = result.data && result.data.session;
+      } catch (error) {
+        if (attemptRevision === authRevision) listenerStarting = false;
+        console.warn('[Mini-Pautas] Não foi possível confirmar a sessão para o listener:', error.message || error);
+        return;
+      }
+      // Um logout/login ocorrido enquanto getSession aguardava invalida esta tentativa.
+      if (attemptRevision !== authRevision) return;
+      if (!session) {
+        listenerStarting = false;
+        return;
+      }
+
       listenerStarted = true;
+      listenerStarting = false;
       try {
         const { db: _db, doc: _doc, collection: _col, onSnapshot: _onSnap } = SB;
         unsubscribe = _onSnap(_doc(_col(_db, 'cfg'), cfgId), async snap => {
@@ -14678,9 +14846,13 @@ ${riscoHTML}
         }, error => {
           listenerFailed = true;
           if (typeof unsubscribe === 'function') { try { unsubscribe(); } catch (_) {} }
+          unsubscribe = null;
+          listenerStarted = false;
           console.warn('[Mini-Pautas] Listener do bloqueio global desactivado:', error && (error.message || error));
         });
       } catch (error) {
+        listenerStarting = false;
+        listenerStarted = false;
         listenerFailed = true;
         console.warn('[Mini-Pautas] Não foi possível iniciar listener do bloqueio global:', error);
       }
@@ -14688,6 +14860,7 @@ ${riscoHTML}
     // A identidade do utilizador é definida durante o login, depois da inicialização
     // deste módulo. Reavaliar a visibilidade quando a sessão fica disponível.
     window.addEventListener('sge-login-ok', _renderBtn);
+    window.addEventListener('sge-login-ok', _iniciarListener);
     window.addEventListener('supabase-ready', _iniciarListener);
     window.addEventListener('online', _iniciarListener);
     _renderBtn();
@@ -15156,7 +15329,7 @@ if (btnAddDt) btnAddDt.addEventListener('click', async ()=>{
 // Funções para obter permissões
 function getPermTabsAcesso() {
   try {
-    const raw = localStorage.getItem('sge_adm_permissoes_tabs_acesso_rqmkhnzuovpcgrsbbcdm');
+    const raw = localStorage.getItem(window._sgeProjectStorageKey('sge_adm_permissoes_tabs_acesso'));
     if (raw) return JSON.parse(raw);
   } catch(e) {}
   return [...DEFAULT_TEACHER_TABS_ACESSO];
@@ -15164,7 +15337,7 @@ function getPermTabsAcesso() {
 
 function getPermTabsEdicao() {
   try {
-    const raw = localStorage.getItem('sge_adm_permissoes_tabs_edicao_rqmkhnzuovpcgrsbbcdm');
+    const raw = localStorage.getItem(window._sgeProjectStorageKey('sge_adm_permissoes_tabs_edicao'));
     if (raw) return JSON.parse(raw);
   } catch(e) {}
   return [...DEFAULT_TEACHER_TABS_EDICAO];
@@ -15172,7 +15345,7 @@ function getPermTabsEdicao() {
 
 function getPermBtns() {
   try {
-    const raw = localStorage.getItem('sge_adm_permissoes_btns_rqmkhnzuovpcgrsbbcdm');
+    const raw = localStorage.getItem(window._sgeProjectStorageKey('sge_adm_permissoes_btns'));
     if (raw) return JSON.parse(raw);
   } catch(e) {}
   // Acções administrativas críticas ficam ocultas por padrão para professores.
@@ -15180,15 +15353,15 @@ function getPermBtns() {
 }
 
 function setPermTabsAcesso(arr) {
-  localStorage.setItem('sge_adm_permissoes_tabs_acesso_rqmkhnzuovpcgrsbbcdm', JSON.stringify(arr));
+  localStorage.setItem(window._sgeProjectStorageKey('sge_adm_permissoes_tabs_acesso'), JSON.stringify(arr));
 }
 
 function setPermTabsEdicao(arr) {
-  localStorage.setItem('sge_adm_permissoes_tabs_edicao_rqmkhnzuovpcgrsbbcdm', JSON.stringify(arr));
+  localStorage.setItem(window._sgeProjectStorageKey('sge_adm_permissoes_tabs_edicao'), JSON.stringify(arr));
 }
 
 function setPermBtns(arr) {
-  localStorage.setItem('sge_adm_permissoes_btns_rqmkhnzuovpcgrsbbcdm', JSON.stringify(arr));
+  localStorage.setItem(window._sgeProjectStorageKey('sge_adm_permissoes_btns'), JSON.stringify(arr));
 }
 
 // Carregar permissões da BD
@@ -15210,9 +15383,9 @@ async function carregarPermissoesDoSupabase() {
     if (!Array.isArray(data.tabsAcesso) || !Array.isArray(data.tabsEdicao) || !Array.isArray(data.btns)) {
       throw new Error('O registo de permissões existe, mas tem uma estrutura incompleta.');
     }
-    localStorage.setItem('sge_adm_permissoes_tabs_acesso_rqmkhnzuovpcgrsbbcdm', JSON.stringify(data.tabsAcesso));
-    localStorage.setItem('sge_adm_permissoes_tabs_edicao_rqmkhnzuovpcgrsbbcdm', JSON.stringify(data.tabsEdicao));
-    localStorage.setItem('sge_adm_permissoes_btns_rqmkhnzuovpcgrsbbcdm', JSON.stringify(data.btns));
+    localStorage.setItem(window._sgeProjectStorageKey('sge_adm_permissoes_tabs_acesso'), JSON.stringify(data.tabsAcesso));
+    localStorage.setItem(window._sgeProjectStorageKey('sge_adm_permissoes_tabs_edicao'), JSON.stringify(data.tabsEdicao));
+    localStorage.setItem(window._sgeProjectStorageKey('sge_adm_permissoes_btns'), JSON.stringify(data.btns));
     return true;
   } catch(e) {
     console.error('[SGE] Erro ao carregar permissões do Supabase:', e);
@@ -15553,13 +15726,13 @@ function setupPermissoesListener() {
         console.log('🔄 Permissões atualizadas:', data);
         
         if (data.tabsAcesso) {
-          localStorage.setItem('sge_adm_permissoes_tabs_acesso_rqmkhnzuovpcgrsbbcdm', JSON.stringify(data.tabsAcesso));
+          localStorage.setItem(window._sgeProjectStorageKey('sge_adm_permissoes_tabs_acesso'), JSON.stringify(data.tabsAcesso));
         }
         if (data.tabsEdicao) {
-          localStorage.setItem('sge_adm_permissoes_tabs_edicao_rqmkhnzuovpcgrsbbcdm', JSON.stringify(data.tabsEdicao));
+          localStorage.setItem(window._sgeProjectStorageKey('sge_adm_permissoes_tabs_edicao'), JSON.stringify(data.tabsEdicao));
         }
         if (data.btns) {
-          localStorage.setItem('sge_adm_permissoes_btns_rqmkhnzuovpcgrsbbcdm', JSON.stringify(data.btns));
+          localStorage.setItem(window._sgeProjectStorageKey('sge_adm_permissoes_btns'), JSON.stringify(data.btns));
         }
         
         // Aplicar em tempo real a professores activos
@@ -15733,7 +15906,7 @@ function _actualizarLabelBDActiva() {
   const el = document.getElementById('bd-activa-label');
   const project = document.getElementById('bd-activa-project');
   if (el) el.textContent = 'Supabase — base de dados exclusiva da escola';
-  if (project) project.textContent = (window._SB && window._SB._schoolId) || 'rqmkhnzuovpcgrsbbcdm';
+  if (project) project.textContent = (window._SB && window._SB._schoolId) || (window._SGE_ACTIVE_CFG && window._SGE_ACTIVE_CFG.projectId) || 'Projecto Supabase';
 }
 function _quotaOpsToday() { return 0; }
 // Compatibilidade com chamadas antigas: a instalação actual não contabiliza quota no cliente.
@@ -16768,14 +16941,14 @@ function _iniciarCheckerPrazo() {
 
 function _carregarNotifLidas() {
   try {
-    const raw = localStorage.getItem('sge_notif_lidas');
+    const raw = localStorage.getItem(window._sgeProjectStorageKey('sge_notif_lidas'));
     _notifLidas = raw ? new Set(JSON.parse(raw)) : new Set();
   } catch(e) { _notifLidas = new Set(); }
 }
 
 function _guardarNotifLidas() {
   try {
-    localStorage.setItem('sge_notif_lidas', JSON.stringify([..._notifLidas]));
+    localStorage.setItem(window._sgeProjectStorageKey('sge_notif_lidas'), JSON.stringify([..._notifLidas]));
   } catch(e) {}
 }
 
@@ -17087,7 +17260,7 @@ async function init(){
   try{
     // ── BLOQUEIO IMEDIATO se licença foi revogada na sessão anterior ──────────
     try {
-      if (localStorage.getItem('sge_licence_revoked') === '1') {
+      if (localStorage.getItem(window._sgeProjectStorageKey('sge_licence_revoked')) === '1') {
         // Verificar se continua revogado no servidor antes de bloquear permanentemente
         // Por segurança, bloquear imediatamente e deixar o listener de licença desbloquear se necessário
         document.getElementById('main-system') && (document.getElementById('main-system').style.display = 'none');
@@ -17113,52 +17286,15 @@ async function init(){
       document.body.appendChild(toastContainer);
     }
     
-    // ── RESET DO INDEXEDDB QUANDO MUDA A ESCOLA ─────────────────────────────
-    // O IndexedDB 'SGEv4' é partilhado por todo o domínio. Se a escola activa
-    // mudou (projectId diferente do último registado), apagar o IDB inteiro antes
-    // de abrir, para que a nova escola comece com dados limpos da sua BD.
-    await (async function _resetIDBIfSchoolChanged() {
-      try {
-        // v6: usar sge_school_id como fonte de verdade (isolamento por escola)
-        // Fallback para sge_active_fb_config por retrocompatibilidade
-        let currentProjectId = localStorage.getItem('sge_school_id');
-        if (!currentProjectId) {
-          const activeCfgRaw = localStorage.getItem('sge_active_fb_config');
-          if (activeCfgRaw) {
-            try {
-              const activeCfg = JSON.parse(activeCfgRaw);
-              currentProjectId = activeCfg && activeCfg.projectId;
-            } catch(_e) {}
-          }
-        }
-        // Tentar obter via _SGE_ACTIVE_CFG (definido pelo supabase-init v6)
-        if (!currentProjectId && window._SGE_ACTIVE_CFG) {
-          currentProjectId = window._SGE_ACTIVE_CFG.projectId;
-        }
-        if (!currentProjectId) return;
-
-        const lastProjectId = localStorage.getItem('sge_last_project_id');
-
-        if (lastProjectId && lastProjectId !== currentProjectId) {
-          // Escola mudou — apagar IndexedDB desta escola anterior
-          console.log('[SGE] Escola mudou (' + lastProjectId + ' → ' + currentProjectId + ') — a limpar IndexedDB...');
-          await new Promise((resolve) => {
-            const req = indexedDB.deleteDatabase('SGEv4');
-            req.onsuccess = () => { console.log('[SGE] IndexedDB limpo para nova escola.'); resolve(); };
-            req.onerror   = () => { console.warn('[SGE] Erro ao limpar IDB:', req.error); resolve(); };
-            req.onblocked = () => { console.warn('[SGE] IDB bloqueado — feche outros separadores.'); resolve(); };
-          });
-          // Limpar sessão anterior (utilizadores da outra escola)
-          localStorage.removeItem('sge_adm_session_id');
-        }
-
-        // Registar o projectId activo
-        localStorage.setItem('sge_last_project_id', currentProjectId);
-      } catch(e) {
-        console.warn('[SGE] _resetIDBIfSchoolChanged erro:', e);
-      }
-    })();
-    // ────────────────────────────────────────────────────────────────────────
+    // ── ISOLAMENTO DA INDEXEDDB POR PROJECTO ───────────────────────────────
+    // Cada projecto usa a sua própria base local. Nunca apagar a cache do
+    // projecto anterior ao alternar: filas offline e sessões ficam preservadas.
+    try {
+      const currentProjectId = String(window._SGE_ACTIVE_CFG && window._SGE_ACTIVE_CFG.projectId || localStorage.getItem('sge_school_id') || '');
+      if (currentProjectId) localStorage.setItem('sge_last_project_id', currentProjectId);
+    } catch (error) {
+      console.warn('[SGE] Não foi possível registar o projecto local activo:', error);
+    }
 
     await initDB();
     // Persistir localmente qualquer evento de arranque; sem envio remoto.
@@ -17181,7 +17317,7 @@ async function init(){
     // ── Restaurar sessão ao recarregar a página ──────────────────────────
     // Validação SEMPRE feita no Supabase (nunca só IDB). sge_adm_session_id é
     // apenas uma pista de qual user buscar; a validação final vem da BD.
-    const savedSessionId = localStorage.getItem('sge_adm_session_id');
+    const savedSessionId = localStorage.getItem(window._sgeProjectStorageKey('sge_adm_session_id'));
     if (savedSessionId) {
       try {
         let user = null;
@@ -17215,11 +17351,11 @@ async function init(){
           }
           return; // Sessao restaurada, nao mostrar ecra de login
         } else {
-          localStorage.removeItem('sge_adm_session_id');
+          localStorage.removeItem(window._sgeProjectStorageKey('sge_adm_session_id'));
         }
       } catch(e) {
         console.warn('Erro ao restaurar sessao:', e);
-        localStorage.removeItem('sge_adm_session_id');
+        localStorage.removeItem(window._sgeProjectStorageKey('sge_adm_session_id'));
       }
     }
     // Sem sessao valida — garantir que ecra de login esta visivel
@@ -17267,7 +17403,7 @@ async function init(){
 // Após initSupabase, adicionar:
 // Restaurar estado de pausa manual se o utilizador a tinha activa
 try {
-  if (localStorage.getItem('sge_sb_manual_paused') === '1') {
+  if (localStorage.getItem(window._sgeProjectStorageKey('sge_sb_manual_paused')) === '1') {
     _sbManualPaused = true;
     console.log('[SGE] BD estava pausada manualmente — mantendo pausada.');
   }
@@ -17366,7 +17502,7 @@ async function saveSettings() {
       console.warn('⚠️ Função saveCfg não encontrada');
       // Fallback: guardar no localStorage
       try {
-        localStorage.setItem('sge_settings', JSON.stringify(S));
+        localStorage.setItem(window._sgeProjectStorageKey('sge_settings'), JSON.stringify(S));
       } catch(e) {
         console.error('Erro ao guardar no localStorage:', e);
       }
@@ -17666,12 +17802,12 @@ async function guardarEmojiPerfil(emoji) {
     currentUser = { ...currentUser, emojiPerfil: emoji };
     window.currentUser = currentUser;
     try {
-      const cached = JSON.parse(localStorage.getItem('sge_offline_profile') || 'null');
+      const cached = JSON.parse(localStorage.getItem(window._sgeProjectStorageKey('sge_offline_profile')) || 'null');
       if (cached && cached.userId === uid && cached.profile) {
         cached.profile.avatar_emoji = emoji;
-        localStorage.setItem('sge_offline_profile', JSON.stringify(cached));
+        localStorage.setItem(window._sgeProjectStorageKey('sge_offline_profile'), JSON.stringify(cached));
       }
-      if (!online) localStorage.setItem('sge_pending_profile_emoji_' + uid, emoji);
+      if (!online) localStorage.setItem(window._sgeProjectStorageKey('sge_pending_profile_emoji') + '_' + uid, emoji);
     } catch(cacheError) {
       console.warn('[SGE] Não foi possível actualizar a cópia offline do perfil:', cacheError);
     }
@@ -17709,10 +17845,10 @@ async function guardarEmojiPerfil(emoji) {
       const trigger = document.getElementById('sge-profile-emoji-btn');
       if (trigger) trigger.textContent = emojiAnterior + ' Emoji do perfil';
       try {
-        const cached = JSON.parse(localStorage.getItem('sge_offline_profile') || 'null');
+        const cached = JSON.parse(localStorage.getItem(window._sgeProjectStorageKey('sge_offline_profile')) || 'null');
         if (cached && cached.userId === uid && cached.profile) {
           cached.profile.avatar_emoji = emojiAnterior;
-          localStorage.setItem('sge_offline_profile', JSON.stringify(cached));
+          localStorage.setItem(window._sgeProjectStorageKey('sge_offline_profile'), JSON.stringify(cached));
         }
         localStorage.removeItem('sge_pending_profile_emoji_' + uid);
       } catch(e) {}
@@ -18211,8 +18347,12 @@ async function _injectResetSenhaSection() {
   async function ler(forcar) {
     if (!forcar && lidoEm && Date.now() - lidoEm < VALIDADE) return estado;
     const raw = cliente();
-    if (!raw) { estado = lerCache(); return estado; }
+    if (!raw || !raw.auth || typeof raw.auth.getSession !== 'function') { estado = lerCache(); return estado; }
     try {
+      // Não consultar cfg como anon: além de falhar por privilégios, gera logs repetidos.
+      const { data: sessionData, error: sessionError } = await raw.auth.getSession();
+      if (sessionError) throw sessionError;
+      if (!sessionData || !sessionData.session) { estado = lerCache(); return estado; }
       const { data, error } = await raw.from('cfg').select('data').eq('id', ID).maybeSingle();
       if (error) throw error;
       estado = normalizar(data && data.data);
@@ -18276,7 +18416,8 @@ async function _injectResetSenhaSection() {
 
   async function decorar(el, profs) {
     const versao = ++versaoDesenho;
-    await ler(true);
+    // A cache de 10 s é suficiente para a apresentação; o servidor continua a impor o bloqueio.
+    await ler(false);
     if (versao !== versaoDesenho) return;
     actualizarBotaoTodos();
 
