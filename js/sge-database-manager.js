@@ -886,17 +886,44 @@
             deployFunctions.addEventListener('click', async () => {
               if (!confirm('Instalar as Edge Functions oficiais manage-users e reset-system neste projecto? A função reset-system ficará protegida por JWT e só poderá ser usada pelo Administrador VIP.')) return;
               deployFunctions.disabled = true;
+              show('Pedido aceite. A iniciar a publicação de manage-users e reset-system…', 'info');
               try {
-                const result = await provisionerCall('install_functions', {
+                const installRequest = provisionerCall('install_functions', {
                   connection_id: project.connection_id,
                   project_id: project.id
                 });
+                let settled = false;
+                installRequest.then(() => { settled = true; }, () => { settled = true; });
+                while (!settled) {
+                  await new Promise(resolve => setTimeout(resolve, 2500));
+                  if (settled) break;
+                  try {
+                    const snapshot = await provisionerCall('status');
+                    const current = (snapshot.projects || []).find(item => item.id === project.id);
+                    const installProgress = current && current.health && current.health.functions_install;
+                    if (installProgress) {
+                      const deployed = Array.isArray(installProgress.deployed) ? installProgress.deployed.length : 0;
+                      const total = Number(installProgress.total) || 2;
+                      const detail = installProgress.last_error ? ' · ' + installProgress.last_error : '';
+                      show('Instalação das Edge Functions em curso: ' + deployed + '/' + total +
+                        ' (' + (installProgress.status || 'a processar') + ').' + detail,
+                        installProgress.status === 'failed' ? 'error' : 'info');
+                    } else {
+                      show('A Supabase está a preparar a publicação das Edge Functions. A operação continua em curso…', 'info');
+                    }
+                  } catch (_) {
+                    show('O pedido de instalação foi enviado. A aguardar confirmação da Supabase…', 'info');
+                  }
+                }
+                const result = await installRequest;
                 const progress = result.progress || {};
                 if (progress.status === 'failed') {
                   show('A instalação das Edge Functions parou: ' + (progress.last_error || 'erro não identificado'), 'error');
-                } else {
-                  show('Edge Functions SGE instaladas: ' + (progress.deployed || 0) + '/' + (progress.total || 2) +
+                } else if (progress.done === true) {
+                  show('Edge Functions SGE instaladas e activas: ' + (progress.deployed || 0) + '/' + (progress.total || 2) +
                     '. Falta configurar e validar Auth, Administrador VIP, Storage e Realtime.', 'success');
+                } else {
+                  show('A instalação terminou sem confirmação de conclusão. Usa «Verificar estado» antes de repetir.', 'error');
                 }
                 await loadStatus();
               } catch (error) {
