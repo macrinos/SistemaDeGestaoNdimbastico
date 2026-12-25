@@ -175,7 +175,7 @@
       if (p1 !== p2) { error.textContent = 'As palavras-passe não coincidem.'; return; }
       const button = this; button.disabled = true; button.textContent = 'A guardar…';
       try {
-        const metadata = Object.assign({}, session.user.user_metadata || {}, { sge_password_setup_required: false });
+        const metadata = Object.assign({}, session.user.user_metadata || {}, { sge_password_setup_required: false, sge_password_change_required: false });
         const { error: updateError } = await client.auth.updateUser({ password: p1, data: metadata });
         if (updateError) throw updateError;
         modal.remove();
@@ -357,12 +357,12 @@
         : 'Não foi possível carregar o perfil desta conta: ' + (error.message || error));
       return false;
     }
-    if (session.user.user_metadata && session.user.user_metadata.sge_password_setup_required) {
+    if (session.user.user_metadata && (session.user.user_metadata.sge_password_setup_required || session.user.user_metadata.sge_password_change_required)) {
       showInvitePasswordSetup(session);
       return false;
     }
     if (data.status !== 'active' || data.role === 'pending') {
-      if (data.status === 'pending' && session.user.user_metadata && session.user.user_metadata.sge_password_setup_required) {
+      if (data.status === 'pending' && session.user.user_metadata && (session.user.user_metadata.sge_password_setup_required || session.user.user_metadata.sge_password_change_required)) {
         showInvitePasswordSetup(session);
         return false;
       }
