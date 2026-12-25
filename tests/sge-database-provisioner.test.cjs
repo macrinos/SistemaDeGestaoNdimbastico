@@ -66,6 +66,8 @@ test('the project plan is taken from its organisation and is not sent as a depre
 
 test('schema installer is pinned to an immutable commit and the 84 active migrations', () => {
   assert.match(functionSource, /MIGRATION_SOURCE_COMMIT = "[0-9a-f]{40}"/);
+  assert.match(functionSource, /MIGRATION_SOURCE_COMMIT = "c3c2e93db0b2ff0ffad78b34f61eced5b2194bd7"/,
+    'O provisionador deve buscar a versão revista da RPC no commit imutável que a contém.');
   const manifestEntries = functionSource.match(/"supabase\/migrations\/\d{14}_[^"]+\.sql"/g) || [];
   assert.equal(manifestEntries.length, 84);
   assert.match(functionSource, /slice\(applied\.length, applied\.length \+ 3\)/);
