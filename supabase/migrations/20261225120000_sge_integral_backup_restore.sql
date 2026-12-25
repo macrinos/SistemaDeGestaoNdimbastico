@@ -387,7 +387,7 @@ begin
   select count(*) into v_missing
   from public.sge_backup_restore_chunks c
   cross join lateral jsonb_array_elements(c.rows_data) as items(row_value)
-  join public.notas existing on existing.id=(items.row_value->>'id')::uuid
+  join public.notas existing on existing.id=items.row_value->>'id'
   where c.restore_id=p_restore_id and c.table_name='notas'
     and (
       existing.data->>'alunoId' is distinct from items.row_value->'data'->>'alunoId'
@@ -561,7 +561,7 @@ begin
                 'updatedByName','Restauro integral SGE'
               ) as payload
             from jsonb_array_elements(v_rows) as staged(row_value)
-            left join public.notas existing on existing.id=(row_value->>'id')::uuid
+            left join public.notas existing on existing.id=row_value->>'id'
             cross join lateral (
               select coalesce(jsonb_object_agg(k.key,row_value->'data'->k.key),'{}'::jsonb) as fields
               from unnest(array['mac1','npt1','mt1','mac2','npt2','mt2','mac3','npt3','mt3','ne','rec']) k(key)
