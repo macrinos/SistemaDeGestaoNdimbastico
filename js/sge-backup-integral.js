@@ -158,6 +158,9 @@
       if(Array.isArray(local[store])) for(const row of local[store]) if(row&&row.id) await dbPut(store,scrub(row));
     }
     if(Array.isArray(local.cfg)) for(const row of local.cfg) if(row && row.k) await dbPut('cfg',row);
+    for(const store of ['sync_queue','sync_deletions']) {
+      if(Array.isArray(local[store])) for(const row of local[store]) if(row && row.id) await dbPut(store,row);
+    }
     const archiveId='restore_'+Date.now();
     const db=await new Promise((resolve,reject)=>{const req=indexedDB.open('SGEv4_MCN_rqmkhnzuovpcgrsbbcdm');req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});
     try {
