@@ -19,7 +19,7 @@ test('painel VIP só é carregado dentro do Controlo de Acessos', () => {
   assert.match(html, /js\/sge-log-controls\.js\?v=/);
   assert.match(app, /n === 'controlo'.*?SGELogControls\.load/s);
   assert.match(moduleSource, /macrinondimba@gmail\.com/);
-  assert.match(sw, /SW_VERSION = '[^']*vip-log-control-20261224/);
+  assert.match(sw, /SW_VERSION = '[^']*vip-log-control-auto-20261225/);
 });
 
 test('o painel usa RPCs e não escreve directamente nas tabelas de controlo', () => {
