@@ -321,6 +321,24 @@ begin
 end;
 $$;
 
+create or replace function public.sge_backup_restore_abort(p_restore_id uuid)
+returns jsonb
+language plpgsql security definer
+set search_path=public,private,pg_temp
+as $
+begin
+  if auth.uid() is null or not private.is_admin_vip() then
+    raise exception 'Apenas o Administrador VIP pode cancelar a preparação do restauro.';
+  end if;
+  update public.sge_backup_restore_jobs set status='aborted',completed_at=now(),
+    result=jsonb_build_object('status','aborted','business_data_applied',false)
+  where id=p_restore_id and requested_by=auth.uid() and status='staging';
+  if not found then raise exception 'Processo inexistente ou já encerrado.'; end if;
+  delete from public.sge_backup_restore_chunks where restore_id=p_restore_id;
+  return jsonb_build_object('restore_id',p_restore_id,'status','aborted','business_data_applied',false);
+end;
+$;
+
 create or replace function public.sge_backup_restore_commit(p_restore_id uuid)
 returns jsonb
 language plpgsql security definer
@@ -418,6 +436,8 @@ $$;
 revoke all on function public.sge_backup_restore_begin(jsonb) from public,anon;
 revoke all on function public.sge_backup_restore_stage(uuid,text,integer,jsonb) from public,anon;
 revoke all on function public.sge_backup_restore_diagnose(uuid) from public,anon;
+revoke all on function public.sge_backup_restore_abort(uuid) from public,anon;
+grant execute on function public.sge_backup_restore_abort(uuid) to authenticated;
 revoke all on function public.sge_backup_restore_commit(uuid) from public,anon;
 grant execute on function public.sge_backup_restore_begin(jsonb) to authenticated;
 grant execute on function public.sge_backup_restore_stage(uuid,text,integer,jsonb) to authenticated;
