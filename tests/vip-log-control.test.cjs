@@ -171,8 +171,8 @@ test('automação suspensa preserva Sync manual e pára Realtime, retries e veri
     'a suspensão cancela o timer de eliminações automáticas');
   assert.match(sync, /if \(_localWriteTimer\) clearTimeout\(_localWriteTimer\)/,
     'a suspensão cancela o timer da fila automática');
-  assert.match(app, /setTimeout\(async \(\) => \{\s*if \(window\.__SGE_AUTO_LOGS_ENABLED === false\) return;\s*await _marcarDocsPendentes\(\)/,
-    'a reconexão revalida a suspensão depois do atraso');
+  assert.match(app, /setTimeout\(async \(\) => \{\s*if \(window\.__SGE_AUTO_LOGS_ENABLED === false\) return;\s*await _marcarDocsPendentes\(\)\s*;\s*if \(window\.__SGE_AUTO_LOGS_ENABLED === false\) return;/,
+    'a reconexão revalida a suspensão antes e depois da hidratação local');
   assert.match(app, /const envio = await service\.sincronizarTudo[\s\S]*?if \(window\.__SGE_AUTO_LOGS_ENABLED === false\) return/,
     'a auto-sync não inicia a fase seguinte depois da suspensão');
 });
