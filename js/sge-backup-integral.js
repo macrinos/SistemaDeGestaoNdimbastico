@@ -222,7 +222,10 @@
         }
       }
       try {
-        const pendingRaw=localStorage.getItem('sge_sync_pending_rqmkhnzuovpcgrsbbcdm_config_permissoes_professores');
+        const pendingKey=typeof window._sgeProjectStorageKey==='function'
+          ? window._sgeProjectStorageKey('sge_sync_pending')+'_config_permissoes_professores'
+          : 'sge_sync_pending_rqmkhnzuovpcgrsbbcdm_config_permissoes_professores';
+        const pendingRaw=localStorage.getItem(pendingKey);
         if(pendingRaw) result.custom_config_pending=[{table:'config',id:'permissoes_professores',data:JSON.parse(pendingRaw)}];
       } catch (_) {}
       return result;
@@ -651,7 +654,10 @@
       for(const item of (local.custom_config_pending||[])) {
         if(!item||item.table!=='config'||item.id!=='permissoes_professores'||!item.data) continue;
         try {
-          localStorage.setItem('sge_sync_pending_rqmkhnzuovpcgrsbbcdm_config_permissoes_professores',JSON.stringify(item.data));
+          const pendingKey=typeof window._sgeProjectStorageKey==='function'
+            ? window._sgeProjectStorageKey('sge_sync_pending')+'_config_permissoes_professores'
+            : 'sge_sync_pending_rqmkhnzuovpcgrsbbcdm_config_permissoes_professores';
+          localStorage.setItem(pendingKey,JSON.stringify(item.data));
           report.localPendingCustomConfigRestored++;
         } catch(error) {
           report.localPendingCustomConfigError=error&&error.message||String(error);
