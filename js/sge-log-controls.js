@@ -24,8 +24,7 @@
   function client() { return window._SB && window._SB._client; }
   function isVip() {
     const user = window.currentUser || {};
-    return String(user.role || '').toLowerCase() === 'admin' &&
-      String(user.email || '').trim().toLowerCase() === 'macrinondimba@gmail.com';
+    return String(user.role || '').toLowerCase() === 'admin' && user.isVip === true;
   }
   function effectiveRule(rules, profile, operation) {
     const exact = rules.find(r => r.profile_key === profile && r.operation_key === operation);
