@@ -919,9 +919,7 @@ async function buildManualSqlExport() {
 -- Migrações: ${MIGRATION_PATHS.length}
 -- ATENÇÃO: executar APENAS num projecto Supabase NOVO e vazio.
 -- Não executar na MCN, na base activa, nem numa base com dados.
--- Depois da execução, criar no Storage os buckets:
---   academic-year-archives (privado)
---   school-assets (público/privado conforme política SGE; não alterar sem rever as políticas).
+-- As migrações também criam/configuram os buckets Storage e as respectivas políticas.
 -- As Edge Functions e a conta VIP são instaladas/validadas separadamente pelo gestor SGE.
 
 DO $sge_manual_preflight$
