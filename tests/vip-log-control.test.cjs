@@ -207,7 +207,7 @@ test('painel de consumo de logs tem entrada própria na Administração VIP', ()
   const app = read('js/app.js');
   assert.match(html, /data-tab="log-consumption"[\s\S]*?Controlo de Consumo de Logs/);
   assert.match(html, /id="tab-log-consumption"[\s\S]*?id="sge-log-control-content"/);
-  assert.match(app, /log-consumption:'Controlo de Consumo de Logs'/);
+  assert.match(app, /['"]log-consumption['"]:'Controlo de Consumo de Logs'/);
   assert.match(app, /n === 'log-consumption'[\s\S]*?SGELogControls\.load\(\)/);
 });
 
