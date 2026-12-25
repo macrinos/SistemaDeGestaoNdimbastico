@@ -504,7 +504,7 @@
                   if (!progress.applied && progress.applied !== 0) break;
                 }
                 if (complete) {
-                  show('As 84 migrações foram aplicadas. Falta configurar Auth, conta VIP, Edge Functions, Storage e Realtime antes de registar a base no SGE.', 'success');
+                  show('As 84 migrações foram aplicadas. Falta instalar as Edge Functions e concluir a configuração e validação de Auth, Administrador VIP, Storage e Realtime.', 'success');
                 } else if (attempts >= 32) {
                   show('O lote terminou sem concluir todas as migrações. Volta a carregar em Continuar instalação.', 'info');
                 }
@@ -541,7 +541,7 @@
                   show('A instalação das Edge Functions parou: ' + (progress.last_error || 'erro não identificado'), 'error');
                 } else {
                   show('Edge Functions SGE instaladas: ' + (progress.deployed || 0) + '/' + (progress.total || 2) +
-                    '. Ainda falta configurar Auth, criar a conta VIP e configurar Storage e Realtime.', 'success');
+                    '. Falta configurar e validar Auth, Administrador VIP, Storage e Realtime.', 'success');
                 }
                 await loadStatus();
               } catch (error) {
@@ -604,7 +604,7 @@
               }
             });
             card.appendChild(authForm);
-          } else if (project.status === 'active' && project.health && project.provisioning_status === 'ready' && project.publishable_key) {
+          } else if (project.status === 'active' && project.health && project.health.provisioning_status === 'ready' && project.publishable_key) {
             const register = el('button', 'btn btn-p btn-sm mt', 'Registar no SGE');
             register.type = 'button';
             register.addEventListener('click', async () => {
@@ -720,7 +720,7 @@
     window.dispatchEvent(new CustomEvent('sge-db-manager-rendered'));
 
     const roadmap = el('div','alert a-wa');
-    roadmap.textContent = 'A alternância e a transferência selectiva estão disponíveis. O provisionador OAuth já permite ligar a conta Supabase, listar organizações/regiões e criar projectos com selecção de computação. A instalação automática das migrações, Edge Functions, Auth, Storage e Realtime continua pendente; por isso, projectos novos ainda não podem ser registados como bases SGE activas.';
+    roadmap.textContent = 'A alternância e a transferência selectiva estão disponíveis. O provisionador automático permite ligar a conta Supabase, listar organizações/regiões, criar projectos, aplicar as 84 migrações oficiais, instalar as Edge Functions e configurar Auth. A conclusão exige ainda validar o Administrador VIP, Storage e Realtime; só depois o projecto pode ser registado como base SGE activa.';
     root.appendChild(roadmap);
 
     const message = el('div','alert a-in');
