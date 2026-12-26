@@ -349,6 +349,11 @@
           break;
         }
         for (const row of data.rows) {
+          if (!row || typeof row !== 'object' || Array.isArray(row) ||
+              !pk.length || pk.some(field => row[field] === null || row[field] === undefined)) {
+            errors.push(table + ': foi recebido um registo sem chave primária válida.');
+            break;
+          }
           const key = keyOf(row, pk);
           if (seenKeys.has(key)) {
             errors.push(table + ': foi detectada uma chave primária repetida durante a paginação.');
