@@ -165,8 +165,8 @@ function safeErrorDiagnostic(error: unknown) {
   const raw = error instanceof Error ? error.message : String(error || "unknown error");
   return raw
     .replace(/Bearer\s+[^\s]+/gi, "Bearer [redacted]")
-    .replace(/("(?:access_token|refresh_token|client_secret|secret_key|password|authorization)"\s*:\s*")[^"]+(")/gi, "$1[redacted]$2")
-    .replace(/(access_token|refresh_token|client_secret|secret_key|password|authorization)\s*[:=]\s*[^,\s}]+/gi, "$1=[redacted]")
+    .replace(/Basic\s+[A-Za-z0-9+/=._-]+/gi, "Basic [redacted]")
+    .replace(/(["']?(?:access_token|refresh_token|client_secret|secret_key|password|authorization)["']?\s*[:=]\s*["']?)[^"'&,\s}]+/gi, "$1[redacted]")
     .slice(0, 400);
 }
 
@@ -535,8 +535,8 @@ async function accessToken(connection: Json) {
   // Guardar primeiro o refresh token rotativo: se a escrita do access token
   // falhar, a próxima chamada ainda consegue renovar a sessão.
     await updateSecret(connection.refresh_token_secret_id, data.refresh_token);
-    await updateSecret(connection.access_token_secret_id, data.access_token);
     context.secrets.set(connection.refresh_token_secret_id, Promise.resolve(String(data.refresh_token)));
+    await updateSecret(connection.access_token_secret_id, data.access_token);
     context.secrets.set(connection.access_token_secret_id, Promise.resolve(String(data.access_token)));
     await admin.from("sge_database_connections").update({
       token_expires_at: new Date(Date.now() + Math.max(60, Number(data.expires_in) || 3600) * 1000).toISOString(),
