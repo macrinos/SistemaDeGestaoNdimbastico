@@ -183,11 +183,14 @@ begin
     if v_shift_update then
       if v_row.match_status <> 'confirmed_existing'
          or coalesce(v_current_id,'') = ''
-         or upper(btrim(coalesce(v_existing_enrollment.group_name,''))) <>
-            upper(btrim(coalesce(v_import.source_group,'')))
-         or lower(btrim(coalesce(v_existing_enrollment.shift,''))) =
-            lower(btrim(coalesce(v_import.source_shift,'')))
-         or nullif(btrim(coalesce(v_import.source_shift,'')),'') is null then
+         or nullif(btrim(coalesce(v_import.source_group,'')),'') is null
+         or nullif(btrim(coalesce(v_existing_enrollment.group_name,'')),'') is null
+         or upper(btrim(v_existing_enrollment.group_name)) <>
+            upper(btrim(v_import.source_group))
+         or nullif(btrim(coalesce(v_existing_enrollment.shift,'')),'') is null
+         or nullif(btrim(coalesce(v_import.source_shift,'')),'') is null
+         or lower(btrim(v_existing_enrollment.shift)) =
+            lower(btrim(v_import.source_shift)) then
         raise exception 'Duplicado: a matrícula existente não corresponde a uma mudança segura apenas de turno na mesma turma.';
       end if;
       v_enrollment_id := v_existing_enrollment.id;
@@ -273,7 +276,7 @@ begin
       'enrollment', v_enrollment_id::text, case when v_shift_update then 'updated' else 'committed' end,
       jsonb_build_object('student_id',v_student_id,'class_code',v_import.source_class_code,
                          'school_year',v_import.source_school_year,'grade_count',
-                         jsonb_array_length(coalesce(v_row.raw_student_data->'grades','[]'::jsonb))),
+                         case when v_shift_update then 0 else jsonb_array_length(coalesce(v_row.raw_student_data->'grades','[]'::jsonb)) end),
       case when v_shift_update then 'Mudança segura de turno por reimportação: ' else 'Importação ' end || v_import.file_name, auth.uid()
     );
 
