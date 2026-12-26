@@ -1396,14 +1396,17 @@ show();
      show();
      status('A lista central existe, mas há alterações locais ainda não validadas. Nada foi enviado nem substituído. Use ☁️ Sync para decidir explicitamente se pretende enviar a lista local.');
     }else{
-     const localSettings=DB.cfg&&typeof DB.cfg==='object'&&!Array.isArray(DB.cfg)?DB.cfg:{};
-     const localYear=String(DB.ano||'').trim();
+     const settingsOnlyLocalChange=!cloudRosterReady&&(pending||localDirty)&&DB.profs.length===0&&remoteRosterHasOperationalData;
+     const localSettings=settingsOnlyLocalChange&&DB.cfg&&typeof DB.cfg==='object'&&!Array.isArray(DB.cfg)?DB.cfg:{};
+     const localYear=settingsOnlyLocalChange?String(DB.ano||'').trim():'';
      DB=remote;
-     DB.cfg=Object.assign({},DB.cfg&&typeof DB.cfg==='object'&&!Array.isArray(DB.cfg)?DB.cfg:{},localSettings);
+     DB.cfg=settingsOnlyLocalChange
+      ?Object.assign({},DB.cfg&&typeof DB.cfg==='object'&&!Array.isArray(DB.cfg)?DB.cfg:{},localSettings)
+      :(DB.cfg&&typeof DB.cfg==='object'&&!Array.isArray(DB.cfg)?DB.cfg:{});
      DB.cfg.col=DB.cfg.col||'Colégio Nº 4016 BLA Raúl David - Catumbela';
      if(localYear)DB.ano=localYear;
      syncI4();
-     if(!cloudRosterReady&&(pending||localDirty)&&remoteRosterHasOperationalData){
+     if(settingsOnlyLocalChange){
       cloudRosterReady=true;
       settingsOnlySyncAllowed=true;
       try{localStorage.setItem(KEY,JSON.stringify(DB));localStorage.setItem(PENDING_KEY,'1');localStorage.removeItem(LOCAL_DIRTY_KEY);}catch(_){}
