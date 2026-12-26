@@ -58,6 +58,23 @@
       return row >= at ? col + abs + String(row + count) : all;
     });
   }
+  function shiftFormulaForSheetDeletion(formula, targetSheet, currentSheet, at, count) {
+    if (!formula) return formula;
+    const end = at + count - 1;
+    return protectFormulaStrings(formula, segment => segment.replace(
+      /(?:(?:'((?:[^']|'')+)'|([A-Za-z_][A-Za-z0-9_. -]*))!)?(\$?[A-Z]{1,3})(\$?)(\d+)/g,
+      (all, quotedName, plainName, col, absRow, rowText) => {
+        const hasSheet = quotedName !== undefined || plainName !== undefined;
+        const sheetName = quotedName !== undefined ? quotedName.replace(/''/g, "'") : plainName;
+        const applies = hasSheet ? sheetName === targetSheet : currentSheet === targetSheet;
+        if (!applies) return all;
+        const row = Number(rowText);
+        if (row < at) return all;
+        const mappedRow = row <= end ? at - 1 : row - count;
+        return col + absRow + String(mappedRow);
+      }
+    ));
+  }
   function protectFormulaStrings(formula, transform) {
     const pieces = [];
     let out = '';
@@ -485,6 +502,72 @@
     }
     reportTiming('reescrita de referências e fórmulas', attributeCount + ' atributos; ' + formulaCount + ' fórmulas', Date.now() - phaseStart);
   }
+  function deleteRowsInSheet(doc, at, count, sheetName) {
+    if (!Number.isSafeInteger(at) || at < 1 || !Number.isSafeInteger(count) || count < 1) {
+      throw new Error('Intervalo inválido ao reduzir a folha ' + sheetName + '.');
+    }
+    const data = firstByName(doc, 'sheetData');
+    if (!data) throw new Error('Folha sem sheetData; não é seguro reduzir a Pauta Final.');
+    const end = at + count - 1;
+    for (const row of getRows(data)) {
+      const oldRow = Number(row.getAttribute('r'));
+      if (oldRow >= at && oldRow <= end) {
+        data.removeChild(row);
+        continue;
+      }
+      if (oldRow > end) {
+        const newRow = oldRow - count;
+        row.setAttribute('r', String(newRow));
+        for (const cell of Array.from(row.children).filter(node => node.localName === 'c')) {
+          const parsed = splitCellRef(cell.getAttribute('r'));
+          if (parsed) cell.setAttribute('r', parsed.col + parsed.absRow + String(parsed.row - count));
+        }
+      }
+    }
+    // Contrair fórmulas, intervalos, mesclagens, validações e dimensões
+    // existentes na própria folha sem deixar referências às linhas removidas.
+    for (const element of Array.from(doc.getElementsByTagName('*'))) {
+      for (const attr of Array.from(element.attributes || [])) {
+        if ((attr.name === 'r' && element.localName === 'row') ||
+            (attr.name === 'r' && element.localName === 'c')) continue;
+        if (/[A-Z]\$?\d/.test(attr.value)) {
+          const shifted = shiftFormulaForSheetDeletion(attr.value, sheetName, sheetName, at, count);
+          if (shifted !== attr.value) element.setAttribute(attr.name, shifted);
+        }
+      }
+      if (element.localName === 'f' && element.textContent) {
+        const shifted = shiftFormulaForSheetDeletion(element.textContent, sheetName, sheetName, at, count);
+        if (shifted !== element.textContent) element.textContent = shifted;
+      }
+    }
+    return count;
+  }
+  function shiftFormulaInWorkbookForDeletion(doc, targetSheet, currentSheet, at, count) {
+    for (const formula of childrenByName(doc, 'f')) {
+      if (!formula.textContent) continue;
+      const shifted = shiftFormulaForSheetDeletion(formula.textContent, targetSheet, currentSheet, at, count);
+      if (shifted !== formula.textContent) formula.textContent = shifted;
+    }
+  }
+  function trimSheet(pkg, sheetName, firstRow, capacity, rosterCount) {
+    const excess = capacity - rosterCount;
+    if (excess <= 0) return 0;
+    ensureAllSheetsParsed(pkg);
+    const at = firstRow + rosterCount;
+    deleteRowsInSheet(pkg.docs[sheetName], at, excess, sheetName);
+    for (const [name, doc] of Object.entries(pkg.docs)) {
+      if (name !== sheetName) shiftFormulaInWorkbookForDeletion(doc, sheetName, name, at, excess);
+    }
+    const names = childrenByName(pkg.workbookDoc, 'definedName');
+    for (const name of names) {
+      if (name.textContent) {
+        const shifted = shiftFormulaForSheetDeletion(name.textContent, sheetName, '', at, excess);
+        if (shifted !== name.textContent) name.textContent = shifted;
+      }
+    }
+    return excess;
+  }
+
   function shiftFormulaInWorkbook(doc, targetSheet, currentSheet, at, count, sourceXml) {
     const sameSheet = currentSheet === targetSheet;
     const quotedName = "'" + String(targetSheet).replace(/'/g, "''") + "'";
@@ -1206,8 +1289,15 @@
           break;
         }
       }
+      if (!birthFormulaTemplate && config.birthDateFormulaFallback) {
+        birthFormulaTemplate = {
+          row: first,
+          formula: String(config.birthDateFormulaFallback).replace(/\{row\}/g, String(first))
+        };
+      }
       if (!birthFormulaTemplate) {
-        throw new Error('Não foi encontrada uma fórmula original de data de nascimento em ' + map.id + '.');
+        throw new Error('Não foi encontrada uma fórmula original de data de nascimento em ' + map.id +
+          ' nem foi definida uma fórmula alternativa compatível.');
       }
     }
     const inputColumns = [...new Set(Object.values(columns).filter(Boolean))].filter(col=>col!==formulaColumn);
@@ -2068,12 +2158,18 @@
     const finalCap = rowFormulaCapacity(finalDoc, 'A', map.finalGrade.firstStudentRow, 300);
     if (!finalCap) throw new Error('Não foi possível determinar a capacidade de alunos da Pauta Final através das fórmulas originais.');
     const finalExtra = expandSheet(pkg, map.sheets.finalGrade, map.finalGrade.firstStudentRow, finalCap, rosterCount);
+    const finalCapacityAfterExpansion = finalCap + finalExtra;
+    const finalRemoved = trimSheet(
+      pkg, map.sheets.finalGrade, map.finalGrade.firstStudentRow,
+      finalCapacityAfterExpansion, rosterCount
+    );
     return {
       listCapacity,
       studentDataCapacity: studentDataCapacity + studentDataExtra,
       studentDataExtra,
       miniExtra,
       finalExtra,
+      finalRemoved,
       summaryExtra
     };
   }
