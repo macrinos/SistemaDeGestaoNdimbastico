@@ -101,3 +101,17 @@ test('leituras e escritas directas de cfg na aplicação são autenticadas e ins
 test('escritas directas em users invalidam a cache após confirmação', () => {
   assert.match(app, /_sgeInvalidateSupabaseReadCache\('users', 'direct-write'\)/);
 });
+
+test('setDoc, updateDoc, deleteDoc e writeBatch verificam a sessão antes de tocar cfg', () => {
+  assert.match(init, /async function setDoc\(docRef, data, options\) \{\s*if \(!_supabaseWrite\).*?if \(docRef\.col === 'cfg'\) await _assertAuthenticatedCfgRead\('cfg'\)/s);
+  assert.match(init, /async function updateDoc\(docRef, partialData\) \{\s*if \(!_supabaseWrite\).*?if \(docRef\.col === 'cfg'\) await _assertAuthenticatedCfgRead\('cfg'\)/s);
+  assert.match(init, /async function deleteDoc\(docRef\) \{\s*if \(!_supabaseWrite\).*?if \(docRef\.col === 'cfg'\) await _assertAuthenticatedCfgRead\('cfg'\)/s);
+  assert.match(init, /if \(upsertByCol\.has\('cfg'\) \|\| deleteByCol\.has\('cfg'\) \|\| mergeOps\.some\(op => op\.ref\.col === 'cfg'\)\)/);
+  assert.match(init, /_sgeMarkCfgPermissionDenied\(error\)/);
+});
+
+test('o trace não expõe valores de filtros, IDs ou emails', () => {
+  assert.match(init, /const safeDetail = detail && typeof detail === 'object'/);
+  assert.match(init, /field: filter\[0\], operator: filter\[1\]/);
+  assert.match(init, /key === 'id' \|\| key === 'ids' \|\| key === 'email' \|\| key === 'userId'/);
+});
