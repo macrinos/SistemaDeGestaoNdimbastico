@@ -1581,23 +1581,37 @@ async function saveCfg() {
   }
 
   if (!supabaseClient || typeof supabaseClient.from !== 'function') {
-    scheduleAutoSync();
     return false;
   }
 
   try {
+    if (typeof window._sgeAssertAuthenticatedCfgRead !== 'function') {
+      const guardError = new Error('A validação de sessão para gravar cfg ainda não está disponível.');
+      guardError.code = 'SGE_AUTH_REQUIRED';
+      throw guardError;
+    }
+    await window._sgeAssertAuthenticatedCfgRead('cfg');
+    if (typeof window._sgeTraceSupabaseRead === 'function') {
+      window._sgeTraceSupabaseRead('direct-upsert', 'cfg', { id: 'main', purpose: 'save-school-settings' }, 'network');
+    }
     const { error } = await supabaseClient
       .from('cfg')
       .upsert({ id:'main', data:cfgCloud }, { onConflict:'id' });
     if (error) throw error;
 
+    if (typeof window._sgeInvalidateSupabaseReadCache === 'function') window._sgeInvalidateSupabaseReadCache('cfg', 'direct-write');
     await dbPut('cfg', { ...cfgLocal, _syncPending:false });
     console.log('[SGE] Definições confirmadas no Supabase.');
     return true;
   } catch (error) {
     await dbPut('cfg', { ...cfgLocal, _syncPending:true }).catch(() => {});
-    scheduleAutoSync();
-    throw new Error('As definições ficaram guardadas localmente, mas o Supabase não confirmou a gravação em cfg/main: ' + (error.message || error));
+    if (typeof window._sgeReportCfgPermissionDenied === 'function') window._sgeReportCfgPermissionDenied(error);
+    const code = String(error && error.code || '');
+    const message = String(error && error.message || error || '');
+    const denied = code === '42501' || code === 'SGE_AUTH_REQUIRED' || code === 'SGE_CFG_PERMISSION_DENIED' ||
+      /permission denied for table cfg/i.test(message);
+    if (!denied) scheduleAutoSync();
+    throw new Error('As definições ficaram guardadas localmente, mas o Supabase não confirmou a gravação em cfg/main: ' + message);
   }
 }
  
@@ -8731,8 +8745,20 @@ async function _sgeCarregarEstadoConselho(ano, classe, turma, exigirRemoto) {
   }
   if (raw && typeof raw.from === 'function' && !window.__SGE_OFFLINE_MODE) {
     try {
+      if (typeof window._sgeAssertAuthenticatedCfgRead !== 'function') {
+        const guardError = new Error('A validação de sessão para ler cfg ainda não está disponível.');
+        guardError.code = 'SGE_AUTH_REQUIRED';
+        throw guardError;
+      }
+      await window._sgeAssertAuthenticatedCfgRead('cfg');
+      if (typeof window._sgeTraceSupabaseRead === 'function') {
+        window._sgeTraceSupabaseRead('direct-select', 'cfg', { ids: [draftId, actaId], purpose: 'council-state' }, 'network');
+      }
       const { data, error } = await raw.from('cfg').select('id,data').in('id', [draftId, actaId]);
-      if (error) throw error;
+      if (error) {
+        if (typeof window._sgeReportCfgPermissionDenied === 'function') window._sgeReportCfgPermissionDenied(error);
+        throw error;
+      }
       const rows = Array.isArray(data) ? data : [];
       const draft = rows.find(x => x.id === draftId)?.data || null;
       const acta = rows.find(x => x.id === actaId)?.data || null;
@@ -18353,11 +18379,20 @@ async function _injectResetSenhaSection() {
     if (!raw || !raw.auth || typeof raw.auth.getSession !== 'function') { estado = lerCache(); return estado; }
     try {
       // Não consultar cfg como anon: além de falhar por privilégios, gera logs repetidos.
-      const { data: sessionData, error: sessionError } = await raw.auth.getSession();
-      if (sessionError) throw sessionError;
-      if (!sessionData || !sessionData.session) { estado = lerCache(); return estado; }
+      if (typeof window._sgeAssertAuthenticatedCfgRead !== 'function') {
+        const guardError = new Error('A validação de sessão para ler cfg ainda não está disponível.');
+        guardError.code = 'SGE_AUTH_REQUIRED';
+        throw guardError;
+      }
+      await window._sgeAssertAuthenticatedCfgRead('cfg');
+      if (typeof window._sgeTraceSupabaseRead === 'function') {
+        window._sgeTraceSupabaseRead('direct-select', 'cfg', { id: ID, purpose: 'mini-pauta-edit-lock' }, 'network');
+      }
       const { data, error } = await raw.from('cfg').select('data').eq('id', ID).maybeSingle();
-      if (error) throw error;
+      if (error) {
+        if (typeof window._sgeReportCfgPermissionDenied === 'function') window._sgeReportCfgPermissionDenied(error);
+        throw error;
+      }
       estado = normalizar(data && data.data);
       lidoEm = Date.now();
       guardarCache();
@@ -18370,9 +18405,22 @@ async function _injectResetSenhaSection() {
   async function gravar(novo) {
     const raw = cliente();
     if (!raw) throw new Error('É necessária ligação à Internet para bloquear ou desbloquear notas.');
+    if (typeof window._sgeAssertAuthenticatedCfgRead !== 'function') {
+      const guardError = new Error('A validação de sessão para gravar cfg ainda não está disponível.');
+      guardError.code = 'SGE_AUTH_REQUIRED';
+      throw guardError;
+    }
+    await window._sgeAssertAuthenticatedCfgRead('cfg');
+    if (typeof window._sgeTraceSupabaseRead === 'function') {
+      window._sgeTraceSupabaseRead('direct-upsert', 'cfg', { id: ID, purpose: 'mini-pauta-edit-lock' }, 'network');
+    }
     const dados = { k: ID, ...novo, _updatedAt: Date.now() };
     const { data, error } = await raw.from('cfg').upsert({ id: ID, data: dados }, { onConflict: 'id' }).select('data').single();
-    if (error) throw new Error(error.message);
+    if (error) {
+      if (typeof window._sgeReportCfgPermissionDenied === 'function') window._sgeReportCfgPermissionDenied(error);
+      throw new Error(error.message);
+    }
+    if (typeof window._sgeInvalidateSupabaseReadCache === 'function') window._sgeInvalidateSupabaseReadCache('cfg', 'direct-write');
     estado = normalizar(data && data.data);
     lidoEm = Date.now();
     guardarCache();
