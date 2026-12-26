@@ -40,6 +40,11 @@
   let   _prevCountPendentes = -1;
   const _RECONEXAO_DELAY = 8000;
   const _debounceRT      = {};
+  // Evita consultar repetidamente o mesmo controlo global em mudanças rápidas
+  // de foco/visibilidade. As alterações VIP propagam-se aos outros dispositivos
+  // no máximo após este intervalo, sem polling contínuo.
+  let _automaticLogsControlCheckedAt = 0;
+  const _AUTOMATIC_LOGS_CONTROL_REFRESH_MS = 60000;
 
   function _debounce(key, fn, delay) {
     clearTimeout(_debounceRT[key]);
@@ -81,14 +86,23 @@
       }));
     }
   }
-  async function _loadAutomaticLogsControl() {
+  async function _loadAutomaticLogsControl(options) {
     if (window.__SGE_AUTO_LOGS_ENABLED === undefined) _setAutomaticLogsEnabled(false);
+    const force = options === true || !!(options && options.force === true);
+    const now = Date.now();
+    if (!force && _automaticLogsControlCheckedAt &&
+        now - _automaticLogsControlCheckedAt < _AUTOMATIC_LOGS_CONTROL_REFRESH_MS) {
+      return _automaticLogsEnabled();
+    }
     const fb = _SB();
     const client = fb && fb.db && fb.db._supabaseClient;
     if (!client || typeof client.rpc !== 'function' || !_currentUser()) {
       _setAutomaticLogsEnabled(false);
       return false;
     }
+    // Marcar a tentativa antes do pedido: uma falha de rede não deve originar
+    // uma chamada RPC em cada evento visibilitychange.
+    _automaticLogsControlCheckedAt = now;
     const { data, error } = await client.rpc('sge_get_automatic_log_control');
     if (error) {
       _setAutomaticLogsEnabled(false);
