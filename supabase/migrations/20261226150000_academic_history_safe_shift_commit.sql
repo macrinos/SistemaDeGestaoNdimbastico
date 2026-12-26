@@ -201,11 +201,6 @@ begin
         and e.class_code = v_import.source_class_code;
     end if;
 
-    select coalesce(max(e.attempt_number),0) + 1 into v_attempt
-    from public.academic_history_enrollments e
-    where e.academic_student_id = v_student_id
-      and e.class_code = v_import.source_class_code;
-
     if v_shift_update then
       -- Mudança segura de turno: preservar a matrícula e todas as classificações.
       update public.academic_history_enrollments
