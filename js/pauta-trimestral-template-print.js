@@ -136,7 +136,7 @@
         if (!match) return true;
         const startCol = colNumber(match[1]), startRow = Number(match[2]);
         const endCol = colNumber(match[3]), endRow = Number(match[4]);
-        return !(startRow === 7 && endRow === 7 && startCol <= 15 && endCol >= 1);
+        return !(startRow <= 7 && endRow >= 7 && startCol <= 15 && endCol >= 1);
       });
       normalizedMerges.push('A7:O7');
       return { zip, sheetDoc, stylesDoc, rowMap, cols, merges:normalizedMerges, css:styleCss(stylesDoc), shared, images };
@@ -523,6 +523,37 @@
       cell.setAttribute('s',String(styleId));
     }
   }
+  function applyWorksheetMerges(sheetDoc, merges) {
+    let mergeCells=sheetDoc.getElementsByTagName('mergeCells')[0];
+    if(!mergeCells){
+      mergeCells=sheetDoc.createElementNS(NS,'mergeCells');
+      const sheetRoot=sheetDoc.documentElement;
+      const sheetData=sheetDoc.getElementsByTagName('sheetData')[0];
+      if(!sheetRoot||!sheetData)throw new Error('O modelo Excel não contém a estrutura necessária para aplicar as mesclagens.');
+      // mergeCells tem uma posição própria na sequência de elementos da folha:
+      // depois de autoFilter/sortState/customSheetViews e antes de phoneticPr,
+      // conditionalFormatting, hyperlinks, page settings e extLst.
+      const followingElements=new Set([
+        'phoneticPr','conditionalFormatting','dataValidations','hyperlinks',
+        'printOptions','pageMargins','pageSetup','headerFooter','rowBreaks',
+        'colBreaks','customProperties','cellWatches','ignoredErrors','smartTags',
+        'drawing','legacyDrawing','legacyDrawingHF','picture','oleObjects',
+        'controls','webPublishItems','tableParts','extLst'
+      ]);
+      const nextElement=Array.from(sheetRoot.children).find(node=>followingElements.has(node.localName));
+      sheetRoot.insertBefore(mergeCells,nextElement||null);
+    }
+    while(mergeCells.firstChild)mergeCells.removeChild(mergeCells.firstChild);
+    if(merges.filter(ref=>ref==='A7:O7').length!==1)throw new Error('A mesclagem A7:O7 não está definida exactamente uma vez.');
+    for(const ref of merges){
+      const merge=sheetDoc.createElementNS(NS,'mergeCell');
+      merge.setAttribute('ref',ref);
+      mergeCells.appendChild(merge);
+    }
+    mergeCells.setAttribute('count',String(mergeCells.children.length));
+    const savedMerges=Array.from(mergeCells.children).map(node=>node.getAttribute('ref'));
+    if(savedMerges.filter(ref=>ref==='A7:O7').length!==1)throw new Error('Não foi possível gravar correctamente a mesclagem A7:O7.');
+  }
   async function exportSelected(tri) {
     const [students, notes] = await Promise.all([window.getAllAlunosAno(), window.getAllNotasAno()]);
     const groups = makeGroupMap(students);
@@ -553,6 +584,8 @@
     applyNoteCellStyles(template.sheetDoc,template.stylesDoc,negativeRefs,template,styleCache,'FFFF0000',true);
     applyNoteCellStyles(template.sheetDoc,template.stylesDoc,positiveRefs,template,styleCache,'FF0000FF',true);applyNoteCellStyles(template.sheetDoc,template.stylesDoc,statusBlueRefs,template,styleCache,'FF0000FF',true);applyNoteCellStyles(template.sheetDoc,template.stylesDoc,statusRedRefs,template,styleCache,'FFFF0000',true);applyNoteCellStyles(template.sheetDoc,template.stylesDoc,mftBlueRefs,template,styleCache,'FF0000FF',true);applyNoteCellStyles(template.sheetDoc,template.stylesDoc,mftRedRefs,template,styleCache,'FFFF0000',true);
     applyCellHorizontalAlignment(template.sheetDoc,template.stylesDoc,['B'+(80+extraRows)],new Map());
+    applyWorksheetMerges(template.sheetDoc,template.merges);
+    applyCellHorizontalAlignment(template.sheetDoc,template.stylesDoc,['A7'],new Map());
     template.zip.file('xl/styles.xml',new XMLSerializer().serializeToString(template.stylesDoc));
     template.zip.file('xl/worksheets/sheet1.xml',new XMLSerializer().serializeToString(template.sheetDoc));
     const blob = await template.zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
@@ -639,6 +672,8 @@
       applyNoteCellStyles(sheetDoc,template.stylesDoc,negativeRefs,sheetTemplate,styleCache,'FFFF0000',true);
       applyNoteCellStyles(sheetDoc,template.stylesDoc,positiveRefs,sheetTemplate,styleCache,'FF0000FF',true);applyNoteCellStyles(sheetDoc,template.stylesDoc,statusBlueRefs,sheetTemplate,styleCache,'FF0000FF',true);applyNoteCellStyles(sheetDoc,template.stylesDoc,statusRedRefs,sheetTemplate,styleCache,'FFFF0000',true);applyNoteCellStyles(sheetDoc,template.stylesDoc,mftBlueRefs,sheetTemplate,styleCache,'FF0000FF',true);applyNoteCellStyles(sheetDoc,template.stylesDoc,mftRedRefs,sheetTemplate,styleCache,'FFFF0000',true);
       applyCellHorizontalAlignment(sheetDoc,template.stylesDoc,['B'+(80+Math.max(0,group.alunos.length-60))],new Map());
+      applyWorksheetMerges(sheetDoc,template.merges);
+      applyCellHorizontalAlignment(sheetDoc,template.stylesDoc,['A7'],new Map());
       zip.file('xl/worksheets/sheet'+sheetIndex+'.xml',new XMLSerializer().serializeToString(sheetDoc));
 
       const relationshipId='rId'+(++nextRelationshipNumber);

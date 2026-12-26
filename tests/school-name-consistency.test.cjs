@@ -26,7 +26,20 @@ test('Pauta Trimestral separa Administração e Direcção Municipal em linhas d
 
 test('A Direcção Municipal fica mesclada e centrada em A7:O7', () => {
   assert.match(pauta, /normalizedMerges\.push\('A7:O7'\)/);
+  assert.match(pauta, /startRow <= 7 && endRow >= 7 && startCol <= 15 && endCol >= 1/);
   assert.match(pauta, /buildRows\(template,1,17,overrides,\['A7'\]\)/);
+});
+
+test('O Excel exportado grava A7:O7 mesclada e centrada em cada pauta', () => {
+  assert.match(pauta, /function applyWorksheetMerges\(sheetDoc, merges\)/);
+  assert.match(pauta, /followingElements=new Set\(\[/);
+  assert.match(pauta, /sheetRoot\.insertBefore\(mergeCells,nextElement\|\|null\)/);
+  assert.match(pauta, /merges\.filter\(ref=>ref==='A7:O7'\)\.length!==1/);
+  assert.match(pauta, /savedMerges\.filter\(ref=>ref==='A7:O7'\)\.length!==1/);
+  assert.match(pauta, /mergeCells\.setAttribute\('count',String\(mergeCells\.children\.length\)\)/);
+  assert.equal((pauta.match(/applyWorksheetMerges\((?:template\.sheetDoc|sheetDoc),template\.merges\)/g) || []).length, 2);
+  assert.equal((pauta.match(/applyCellHorizontalAlignment\((?:template\.sheetDoc|sheetDoc),template\.stylesDoc,\['A7'\]/g) || []).length, 2);
+  assert.match(pauta, /normalizedMerges\.push\('A7:O7'\)/);
 });
 
 test('O nome da escola vem exclusivamente de Definições → Nome da Escola', () => {
