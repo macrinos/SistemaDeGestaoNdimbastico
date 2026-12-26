@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
-const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type, x-sge-generation","Access-Control-Allow-Methods":"POST, OPTIONS","Content-Type":"application/json"};
+const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type, x-sge-generation","Access-Control-Allow-Methods":"POST, OPTIONS","Access-Control-Max-Age":"600","Content-Type":"application/json"};
 const response=(status:number,data:Record<string,unknown>)=>new Response(JSON.stringify(data),{status,headers:cors});
 const url=Deno.env.get("SUPABASE_URL")!,anon=Deno.env.get("SUPABASE_ANON_KEY")!,service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const admin=createClient(url,service,{auth:{persistSession:false,autoRefreshToken:false}});
@@ -28,13 +28,14 @@ function base64ToBytes(value:string):Uint8Array{
 }
 async function requireVip(req:Request){
  const token=(req.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"");
- if(!token)throw new Error("Sessão não autenticada.");
+ if(!token)throw Object.assign(new Error("Sessão não autenticada."),{status:401});
  const caller=createClient(url,anon,{global:{headers:{Authorization:"Bearer "+token}},auth:{persistSession:false,autoRefreshToken:false}});
  const {data,error}=await caller.auth.getUser(token);
- if(error||!data.user)throw new Error("Sessão inválida ou expirada.");
- if(String(data.user.email||"").trim().toLowerCase()!=="macrinondimba@gmail.com")throw new Error("Operação reservada ao Administrador VIP.");
+ if(error||!data.user)throw Object.assign(new Error("Sessão inválida ou expirada."),{status:401});
+ if(String(data.user.email||"").trim().toLowerCase()!=="macrinondimba@gmail.com")throw Object.assign(new Error("Operação reservada ao Administrador VIP."),{status:403});
  const {data:profile,error:profileError}=await admin.from("profiles").select("id,role,status").eq("id",data.user.id).maybeSingle();
- if(profileError||!profile||profile.role!=="admin"||profile.status!=="active")throw new Error("Apenas o Administrador VIP activo pode executar o backup integral.");
+ if(profileError)throw profileError;
+ if(!profile||profile.role!=="admin"||profile.status!=="active")throw Object.assign(new Error("Apenas o Administrador VIP activo pode executar o backup integral."),{status:403});
  return data.user;
 }
 Deno.serve(async(req:Request)=>{
@@ -85,6 +86,72 @@ Deno.serve(async(req:Request)=>{
    if(error)throw new Error("Falha ao restaurar recurso "+path+": "+error.message);
    return response(200,{restored:true,bucket,path,bytes:bytes.length});
   }
+  if(body.action==="export_batch"){
+   const table=String(body.table||"");
+   const entry=TABLES.find(([name])=>name===table);
+   if(!entry||EXCLUDED.has(table))return response(400,{error:"Tabela não autorizada para exportação."});
+   const cursor=body.cursor&&typeof body.cursor==="object"?body.cursor:null;
+   if(cursor&&String(cursor.table||"")!==table)return response(400,{error:"Cursor não corresponde à tabela solicitada."});
+   let offset=cursor?Number(cursor.offset):0;
+   let total=cursor?Number(cursor.total):null;
+   let pageSize=cursor?Number(cursor.page_size||1000):1000;
+   if(!Number.isSafeInteger(offset)||offset<0||offset>5000000||
+      !Number.isSafeInteger(pageSize)||pageSize<1||pageSize>1000||
+      (cursor&&(!Number.isSafeInteger(total)||total<offset||total>50000000)))
+    return response(400,{error:"Cursor de exportação inválido."});
+   const maxPages=Math.max(1,Math.min(12,Number(body.max_pages)||8));
+   const maxBytes=Math.max(65536,Math.min(8*1024*1024,Number(body.max_bytes)||5*1024*1024));
+   const maxMs=Math.max(1000,Math.min(10000,Number(body.max_ms)||8500));
+   const started=performance.now(),deadline=started+maxMs;
+   const startOffset=offset,rows:unknown[]=[];
+   let usedBytes=0,pages=0;
+   const responseReserve=4096;
+   while(pages<maxPages&&performance.now()<deadline){
+    let pageLimit=pageSize;
+    let pageRows:unknown[]=[];
+    let pageTimedOut=false;
+    let batchBudgetReached=false;
+    while(true){
+     let query=admin.from(table).select("*",{count:total===null&&offset===0?"exact":undefined});
+     for(const key of entry[1])query=query.order(key,{ascending:true});
+     const remainingMs=Math.max(250,deadline-performance.now());
+     const signal=AbortSignal.timeout(Math.max(250,Math.min(5000,remainingMs)));
+     const result=await query.range(offset,offset+pageLimit-1).abortSignal(signal);
+     const {data,error,count}=result;
+     if(error){
+      if(signal.aborted&&pages>0){pageTimedOut=true;break;}
+      throw new Error("Falha ao exportar "+table+": "+error.message);
+     }
+     if(total===null){
+      if(!Number.isSafeInteger(count)||Number(count)<0)throw new Error("A contagem total de "+table+" não foi confirmada.");
+      total=Number(count);
+     }
+     pageRows=scrub(data||[]) as unknown[];
+     const pageBytes=new TextEncoder().encode(JSON.stringify(pageRows)).length;
+     if(pageBytes>maxBytes-responseReserve){
+      if(pageLimit<=1)throw new Error("Uma linha de "+table+" excede o limite de bytes por invocação.");
+      pageLimit=Math.max(1,Math.floor(pageLimit/2));
+      continue;
+     }
+     if(pageBytes>maxBytes-responseReserve-usedBytes){batchBudgetReached=true;break;}
+     usedBytes+=pageBytes;
+     break;
+    }
+    if(pageTimedOut||batchBudgetReached)break;
+    if(!pageRows.length&&offset<Number(total))throw new Error("A exportação de "+table+" terminou antes da contagem total ("+offset+"/"+total+").");
+    rows.push(...pageRows);
+    offset+=pageRows.length;
+    if(pageRows.length<pageLimit&&offset<Number(total))pageSize=pageRows.length;
+    else pageSize=Math.min(pageSize,pageLimit);
+    pages++;
+    if(offset>Number(total))throw new Error("A exportação de "+table+" excedeu a contagem total declarada.");
+    if(offset>=Number(total))break;
+    if(!pageRows.length)throw new Error("A exportação de "+table+" não avançou o cursor.");
+   }
+   const complete=offset===Number(total);
+   return response(200,{table,offset:startOffset,rows,total,returned:rows.length,pages,bytes:usedBytes,
+    complete,next_cursor:complete?null:{table,offset,total,page_size:pageSize}});
+  }
   if(body.action!=="export_page")return response(400,{error:"Acção inválida."});
   const table=String(body.table||"");
   const entry=TABLES.find(([name])=>name===table);
@@ -98,6 +165,7 @@ Deno.serve(async(req:Request)=>{
   return response(200,{table,offset,limit,rows:scrub(data||[]),total:count??null,returned:(data||[]).length,complete:(data||[]).length<limit});
  }catch(error){
   const message=error instanceof Error?error.message:"Erro interno.";
-  return response(/Sessão|VIP|Administrador/i.test(message)?403:400,{error:message});
+  const status=Number((error as any)?.status)||500;
+  return response(status,{error:message});
  }
 });
