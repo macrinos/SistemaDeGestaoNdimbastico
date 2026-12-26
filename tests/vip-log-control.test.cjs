@@ -135,6 +135,11 @@ test('o controlo global reduz chamadas repetidas e o painel usa uma única RPC',
   const sync = read('js/sge-sync.js');
   const panel = read('js/sge-log-controls.js');
   const migration = read('supabase/migrations/20261226100000_reduce_redundant_log_control_requests.sql');
+  const html = read('index.html');
+  const sw = read('sw.js');
+  assert.match(html, /log-refresh-20261226/);
+  assert.match(html, /single-rpc-20261226/);
+  assert.match(sw, /log-ingest-reduction-20261226-v1/);
   assert.match(sync, /_AUTOMATIC_LOGS_CONTROL_REFRESH_MS = 60000/);
   assert.match(sync, /now - _automaticLogsControlCheckedAt < _AUTOMATIC_LOGS_CONTROL_REFRESH_MS/);
   assert.match(migration, /'automaticEnabled', COALESCE\([\s\S]*sge_log_automation_control/);
