@@ -611,6 +611,9 @@
     const legacyMatches = matches(legacy);
 
     if (adaptiveMatches && legacyMatches) {
+      const sameLayout = adaptive.length === legacy.length &&
+        adaptive.every((block, index) => block.length === legacy[index].length);
+      if (sameLayout) return adaptive;
       const indices = existing.map(([key]) => Number(key.slice(table.length + 1))).sort((a, b) => a - b);
       const contiguousPrefix = indices.length > 0 && indices[0] === 0 && indices.every((value, index) => value === index);
       if (!contiguousPrefix) {
