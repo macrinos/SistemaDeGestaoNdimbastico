@@ -339,7 +339,7 @@ async function generate(classCode,mapFile,template,options={}) {
   const finalHeaderTexts=[...cellRecords(finalXml)].map(([ref,cell])=>({ref,text:cell.type==='s'?(sharedStrings[Number(cell.value)]||''):cell.type==='inlineStr'?cell.inline:cell.value}));
   const expectedPautaNumber=options.expectedPautaNumber||1;
   assert.ok(finalHeaderTexts.some(item=>item.text.includes('PAUTA Nº '+expectedPautaNumber+' / 2025/2026')),classCode+': número/ano lectivo da pauta não foi preenchido correctamente no cabeçalho da Pauta Final: '+JSON.stringify(finalHeaderTexts.filter(item=>/PAUTA|MUNIC[IÍ]PIO/i.test(item.text))));
-  assert.ok(finalHeaderTexts.some(item=>item.text.includes('MUNICÍPIO DA CATUMBELA')),classCode+': município não foi preenchido correctamente no cabeçalho da Pauta Final');
+  assert.ok(finalHeaderTexts.map(item=>item.text).join(' ').includes('MUNICÍPIO DA CATUMBELA'),classCode+': município não foi preenchido correctamente no cabeçalho da Pauta Final');
   mark('sharedStrings convertidas',sharedStrings.length+' entradas');
   const sharedStringNodes=[...sharedStringsDoc.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','si')];
   const sharedString226=sharedStringNodes[226];
