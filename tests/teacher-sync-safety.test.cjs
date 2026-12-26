@@ -342,7 +342,7 @@ test('definições locais podem ser sincronizadas sem substituir um roster centr
   const fn = html.slice(at, end);
   assert.match(fn, /!rosterHasOperationalData\(DB\)/);
   assert.match(fn, /DB=remote;[\s\S]*?DB\.cfg=settingsOnlyLocalChange\?Object\.assign\(\{\},remoteSettings,localSettings\)/);
-  assert.match(fn, /if\(localYear\)DB\.ano=localYear/);
+  assert.match(fn, /if\(localYear&&\(localYear!=='2026\/2027'\|\|!DB\.ano\)\)DB\.ano=localYear/);
   assert.match(fn, /localStorage\.setItem\(PENDING_KEY,'1'\)/);
   assert.match(fn, /DB\.cfg=settingsOnlyLocalChange\?Object\.assign\(\{\},remoteSettings,localSettings\):remoteSettings/);
   assert.match(html, /if\(DB\.profs\.length===0&&remoteRosterHasOperationalData&&!allowSettingsOnlyForThisSave\)throw new Error/);
