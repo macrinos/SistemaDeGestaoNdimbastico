@@ -409,7 +409,8 @@ test('uma configuração cfg local pendente prevalece sobre o ZIP até à sincro
     },
     async (store, row) => { applied.push({ store, row }); },
     { _sgeApplyRemoteSettings: () => {} },
-    testScrub
+    testScrub,
+    () => {}
   );
 
   assert.equal(result.mainSettings.v.escola, 'Alteração mais recente na fila');
@@ -439,7 +440,8 @@ test('uma configuração cfg sem fila mas marcada _syncPending também mantém o
     },
     async () => {},
     { _sgeApplyRemoteSettings: () => {} },
-    testScrub
+    testScrub,
+    () => {}
   );
 
   assert.equal(result.mainSettings.v.escola, 'Alteração local sem fila');
@@ -464,7 +466,8 @@ test('uma eliminação local autorizada não é revertida pela linha cfg ainda p
     },
     async () => {},
     {},
-    testScrub
+    testScrub,
+    () => {}
   );
 
   assert.equal(result.cfgByKey.has('main'), false);
@@ -483,7 +486,8 @@ test('o restauro mantém configurações locais que não existem no ZIP', async 
     },
     async (store, row) => { applied.push({ store, row }); },
     {},
-    testScrub
+    testScrub,
+    () => {}
   );
 
   assert.equal(result.cfgByKey.get('local-only').v.custom, true);
