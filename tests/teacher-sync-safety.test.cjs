@@ -343,5 +343,6 @@ test('definições locais podem ser sincronizadas sem substituir um roster centr
   assert.match(fn, /DB=remote;[\s\S]*?DB\.cfg=Object\.assign\(\{\},DB\.cfg/);
   assert.match(fn, /if\(localYear\)DB\.ano=localYear/);
   assert.match(fn, /localStorage\.setItem\(PENDING_KEY,'1'\)/);
+  assert.match(fn, /: \(DB\.cfg&&typeof DB\.cfg==='object'&&!Array\.isArray\(DB\.cfg\)\?DB\.cfg:\{\}\)/);
   assert.match(html, /if\(DB\.profs\.length===0&&remoteRosterHasOperationalData\)throw new Error/);
 });
