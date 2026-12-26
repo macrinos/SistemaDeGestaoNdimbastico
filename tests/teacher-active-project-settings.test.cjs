@@ -46,7 +46,7 @@ test('o Sync envia o roster completo, incluindo cfg, para a base activa', () => 
 });
 
 test('as definições centrais são reaplicadas ao abrir/sincronizar o roster', () => {
-  assert.match(html, /DB\.cfg=settingsOnlyLocalChange[\s\S]*?Object\.assign\(\{\},DB\.cfg&&typeof DB\.cfg==='object'/);
+  assert.match(html, /DB\.cfg=settingsOnlyLocalChange\?Object\.assign\(\{\},remoteSettings,localSettings\)/);
   assert.match(html, /syncI4\(\);/);
 });
 
@@ -75,7 +75,7 @@ test('o Sync manual não provoca dois envios consecutivos quando há alteraçõe
 });
 
 test('alterações apenas às definições preservam o roster remoto quando a lista local está vazia', () => {
-  assert.match(html, /DB\.profs\.length===0&&remoteRosterHasOperationalData/);
+  assert.match(html, /!rosterHasOperationalData\(DB\)/);
   assert.match(html, /settingsOnlyLocalChange[\s\S]*?Object\.assign\(\{\},DB\.cfg/);
   assert.match(html, /if\(localYear\)DB\.ano=localYear/);
 });
@@ -86,4 +86,16 @@ test('ao carregar um roster sem alterações locais, as definições remotas pre
   const fn = html.slice(at, end);
   assert.match(fn, /DB\.cfg=settingsOnlyLocalChange[\s\S]*?:\(DB\.cfg&&typeof DB\.cfg==='object'&&!Array\.isArray\(DB\.cfg\)\?DB\.cfg:\{\}\)/);
   assert.match(fn, /const localSettings=settingsOnlyLocalChange&&/);
+});
+
+test('o merge settings-only não deixa o nome de escola por defeito substituir o nome remoto', () => {
+  assert.match(html, /if\(localSettings\.col==='Colégio Nº 4016 BLA Raúl David - Catumbela'&&remoteSettings\.col\)delete localSettings\.col/);
+  assert.match(html, /localYear!=='2026\/2027'\|\|!DB\.ano/);
+});
+
+test('o detector de dados locais protege horários e metadados operacionais', () => {
+  assert.match(html, /JSON\.stringify\(roster\.hr\)!==JSON\.stringify\(HORARIOS_PADRAO\)/);
+  assert.match(html, /forcaTrabalhoMeta/);
+  assert.match(html, /planificacaoDocenteMeta/);
+  assert.match(html, /mapasComplementaresMeta/);
 });
