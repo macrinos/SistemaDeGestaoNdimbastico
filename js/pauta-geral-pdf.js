@@ -156,7 +156,7 @@
     const map=new Map();
     alunos.forEach(a=>{
       if(!a || a.classe==null || a.turma==null || !String(a.classe).trim() || !String(a.turma).trim()) return;
-      const key=String(a.classe)+'\\u0000'+String(a.turma);
+      const key=String(a.classe)+'\u0000'+String(a.turma);
       if(!map.has(key)) map.set(key,{classe:String(a.classe),turma:String(a.turma),alunos:[]});
       map.get(key).alunos.push(a);
     });
