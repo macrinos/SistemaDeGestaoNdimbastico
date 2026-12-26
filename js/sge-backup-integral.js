@@ -908,9 +908,9 @@
           if(!previous||cfgTimestamp(item.data&&item.data._updatedAt)>=cfgTimestamp(previous.data&&previous.data._updatedAt)) pendingCfgItems.set(key,item);
         }
       }
-      // Num restauro entre projectos, a configuração do ZIP é a fonte autoritativa.
-      // A data mais recente do destino pode pertencer apenas aos valores predefinidos.
-      // Só alterações locais explicitamente pendentes continuam protegidas pela fila.
+      // A fotografia remota do ZIP é a referência para a configuração.
+      // A cópia IndexedDB incluída no ZIP pode estar desactualizada, mesmo com
+      // timestamp posterior; só alterações locais explicitamente pendentes prevalecem.
       for(const row of localCfg) if(row&&(row.k||row.id)) {
         const key=String(row.k||row.id);
         if(cfgDeletedIds.has(key)) continue;
