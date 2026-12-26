@@ -158,43 +158,44 @@
         });
       }
     }
-    // O cabeçalho institucional e a identificação da pauta já vêm de gerarCab()
-    // no próprio #pg-print-area. Não acrescentar um segundo cabeçalho genérico.
-    const content=clone.children[1];
-    if(content){
-      content.style.padding='0';
-      content.style.border='0';
-      content.style.borderRadius='0';
-      content.style.margin='0';
-      const tableWrap=content.querySelector('div[style*="overflow-x"]');
-      const oldSignatures=tableWrap?.nextElementSibling;
-      if(oldSignatures) oldSignatures.remove();
+    // O cabeçalho institucional e a identificação da pauta são produzidos
+    // por gerarCab() como os dois primeiros elementos. A tabela e as assinaturas
+    // pertencem ao contentor seguinte; localizá-lo pela tabela evita depender
+    // de uma posição fixa em clone.children.
+    const tableWrap=table?.parentElement;
+    const content=tableWrap?.parentElement;
+    if(!tableWrap || !content) throw new Error('Não foi possível localizar a área da tabela da Pauta Geral.');
+    content.style.padding='0';
+    content.style.border='0';
+    content.style.borderRadius='0';
+    content.style.margin='0';
+    const oldSignatures=tableWrap.nextElementSibling;
+    if(oldSignatures) oldSignatures.remove();
 
-      const cfg=window.S||{};
-      const local=String(cfg.pautaLocal||'').trim();
-      const dia=String(cfg.pautaDia||'').trim();
-      const mes=String(cfg.pautaMes||'').trim();
-      const data=local&&dia&&mes&&cfg.pautaAno
-        ? local+', aos '+dia+' de '+mes+' de '+String(cfg.pautaAno)
-        : '___________________________, aos _____ de _______________________ de _________';
-      const signatures=document.createElement('div');
-      signatures.style.cssText='display:grid;grid-template-columns:1fr 1.2fr 1fr;align-items:end;gap:18px;width:100%;margin:12px 0 0;padding:0;color:#111;font-family:"Times New Roman",serif;font-size:10pt;break-inside:avoid;page-break-inside:avoid;';
-      const council=document.createElement('div');
-      council.style.cssText='text-align:left;min-width:0;';
-      council.innerHTML='<div style="text-align:center;margin-bottom:5px">O CONSELHO DE NOTAS</div>'+
-        '<div>1. __________________________________</div><div>2. __________________________________</div><div>3. __________________________________</div>';
-      const pedagogical=document.createElement('div');
-      pedagogical.style.cssText='text-align:center;min-width:0;';
-      pedagogical.innerHTML='<div style="margin-bottom:18px;white-space:nowrap">'+esc(data)+'</div>'+
-        '<div style="margin-bottom:18px">O SUB-DIRECTOR PEDAGÓGICO</div>'+
-        '<div style="border-top:1px solid #333;padding-top:3px">'+esc(cfg.sped||'________________________________')+'</div>';
-      const director=document.createElement('div');
-      director.style.cssText='text-align:center;min-width:0;';
-      director.innerHTML='<div style="margin-bottom:18px">O DIRECTOR DO COLÉGIO</div>'+
-        '<div style="border-top:1px solid #333;padding-top:3px">'+esc(cfg.dir||'________________________________')+'</div>';
-      signatures.append(council,pedagogical,director);
-      content.appendChild(signatures);
-    }
+    const cfg=window.S||{};
+    const local=String(cfg.pautaLocal||'').trim();
+    const dia=String(cfg.pautaDia||'').trim();
+    const mes=String(cfg.pautaMes||'').trim();
+    const data=local&&dia&&mes&&cfg.pautaAno
+      ? local+', aos '+dia+' de '+mes+' de '+String(cfg.pautaAno)
+      : '___________________________, aos _____ de _______________________ de _________';
+    const signatures=document.createElement('div');
+    signatures.style.cssText='display:grid;grid-template-columns:1fr 1.2fr 1fr;align-items:end;gap:18px;width:100%;margin:12px 0 0;padding:0;color:#111;font-family:"Times New Roman",serif;font-size:10pt;break-inside:avoid;page-break-inside:avoid;';
+    const council=document.createElement('div');
+    council.style.cssText='text-align:left;min-width:0;';
+    council.innerHTML='<div style="text-align:center;margin-bottom:5px">O CONSELHO DE NOTAS</div>'+
+      '<div>1. __________________________________</div><div>2. __________________________________</div><div>3. __________________________________</div>';
+    const pedagogical=document.createElement('div');
+    pedagogical.style.cssText='text-align:center;min-width:0;';
+    pedagogical.innerHTML='<div style="margin-bottom:18px;white-space:nowrap">'+esc(data)+'</div>'+
+      '<div style="margin-bottom:18px">O SUB-DIRECTOR PEDAGÓGICO</div>'+
+      '<div style="border-top:1px solid #333;padding-top:3px">'+esc(cfg.sped||'________________________________')+'</div>';
+    const director=document.createElement('div');
+    director.style.cssText='text-align:center;min-width:0;';
+    director.innerHTML='<div style="margin-bottom:18px">O DIRECTOR DO COLÉGIO</div>'+
+      '<div style="border-top:1px solid #333;padding-top:3px">'+esc(cfg.dir||'________________________________')+'</div>';
+    signatures.append(council,pedagogical,director);
+    content.appendChild(signatures);
     clone.style.cssText='width:420mm;max-width:none;min-width:420mm;margin:0;padding:0;background:#fff;color:#111;box-sizing:border-box;font-family:Arial,sans-serif;';
     clone.querySelectorAll('table').forEach(t=>{t.style.borderCollapse='collapse';t.style.width='100%';});
     return clone;
