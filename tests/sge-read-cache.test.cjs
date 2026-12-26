@@ -74,9 +74,9 @@ test('Realtime invalida também documentos individuais e escritas locais invalid
   assert.match(init, /_sgeInvalidateSupabaseReadCache\(col, 'local-writeBatch'\)/);
 });
 
-test('uma falha PostgreSQL 42501 bloqueia novas leituras cfg até uma fronteira explícita', () => {
+test('uma recusa explícita de privilégio SELECT em cfg bloqueia novas leituras até uma fronteira explícita', () => {
   assert.match(init, /let _sgeCfgPermissionDenied = false/);
-  assert.match(init, /code !== '42501' && !\/permission denied for table cfg\/i\.test\(message\)/);
+  assert.match(init, /if \(!\/permission denied for table cfg\/i\.test\(message\)\) return false/);
   assert.match(init, /if \(_sgeCfgPermissionDenied\) \{/);
   assert.match(init, /_sgeCfgPermissionDenied = false/);
   assert.match(init, /manual-sync\|auth-\(signed_in\|signed_out\|user_updated\|password_recovery\)\|supabase-client-bootstrap/);
