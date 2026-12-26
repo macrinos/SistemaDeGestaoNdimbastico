@@ -3238,6 +3238,23 @@
       const eliminacoes = await _flushPendingDeletes();
       if (eliminacoes && eliminacoes.falhas) console.warn('[SGE-SYNC] Algumas eliminações continuam pendentes:', eliminacoes.falhas);
 
+      // O Histórico Escolar é gravado directamente pelos RPCs autenticados.
+      // Invalidar após a tentativa de Sync, mesmo que outro lote falhe: uma falha
+      // em notas/configuração não pode manter um turno histórico antigo em cache.
+      if (window.AcademicHistory && typeof window.AcademicHistory.invalidateStudentHistoryCache === 'function') {
+        window.AcademicHistory.invalidateStudentHistoryCache();
+      } else {
+        // O Histórico Escolar é carregado sob pedido. Mesmo que o módulo ainda
+        // não esteja aberto neste dispositivo, invalidar a geração persistida
+        // para impedir que a próxima abertura reutilize um turno antigo.
+        const userId = String((_currentUser() && _currentUser().id) || 'anonymous').replace(/[^a-zA-Z0-9_-]/g, '_');
+        const cacheKey = 'sge:academic-history:sync-generation:' + userId;
+        try {
+          const current = Number(localStorage.getItem(cacheKey) || '0');
+          localStorage.setItem(cacheKey, String(Number.isFinite(current) ? current + 1 : Date.now()));
+        } catch (_) {}
+      }
+
       if (ss) ss.textContent = falhas
         ? '⚠️ ' + enviados + ' enviados; ' + falhas + ' lote(s) pendentes de nova tentativa.'
         : '✅ Sincronização concluída: ' + enviados + ' registo(s) enviados/verificados.';

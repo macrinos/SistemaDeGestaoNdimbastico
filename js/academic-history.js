@@ -24,7 +24,11 @@ function canManageHistory(){
 }
 function invalidateStudentHistoryCacheForCurrentUser(){
  const userId=String(window.currentUser&&window.currentUser.id||'anonymous').replace(/[^a-zA-Z0-9_-]/g,'_');
- try{localStorage.setItem('sge:academic-history:sync-generation:'+userId,String(Date.now()));}catch(_){}
+ try{
+  const key='sge:academic-history:sync-generation:'+userId;
+  const current=Number(localStorage.getItem(key)||'0');
+  localStorage.setItem(key,String(Number.isFinite(current)?current+1:Date.now()));
+ }catch(_){}
  studentHistoryMemoryCache.clear();
 }
 const WRITE_RPCS = new Set([
@@ -1140,17 +1144,20 @@ async function getStudentHistory(currentStudentId,options){
   const memory=studentHistoryMemoryCache.get(context.key);
   if(memory){
    if(memory.generation===context.generation&&!force)return memory.records;
-   if(force&&fallbackToCache)fallbackRecords=memory.records;
+   if(force&&fallbackToCache&&memory.generation===context.generation)fallbackRecords=memory.records;
   }
   try{
    const local=window.dbGet?await window.dbGet('cfg',context.key):null;
    if(local&&Array.isArray(local.records)){
     const generationMatches=String(local.syncGeneration||'0')===context.generation;
-    if(!force&&(generationMatches||navigator.onLine===false)){
+    // Uma geração invalidada significa que a cache pode conter um turno antigo.
+     // Mesmo offline, nunca reutilizar esse snapshot: a próxima leitura deve
+     // obter a versão confirmada no servidor em vez de ressuscitar dados obsoletos.
+     if(!force&&generationMatches){
      studentHistoryMemoryCache.set(context.key,{generation:String(local.syncGeneration||'0'),records:local.records});
      return local.records;
     }
-    if(force&&fallbackToCache)fallbackRecords=local.records;
+    if(force&&fallbackToCache&&generationMatches)fallbackRecords=local.records;
    }
   }catch(error){console.warn('[Histórico Escolar] Não foi possível ler a cache local do aluno:',error);}
  }
