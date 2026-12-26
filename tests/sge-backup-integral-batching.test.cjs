@@ -444,6 +444,30 @@ test('uma configuração cfg sem fila mas marcada _syncPending também mantém o
   assert.equal(result.mainSettings._syncPending, true);
 });
 
+test('uma eliminação local autorizada não é revertida pela linha cfg ainda presente na IndexedDB', async () => {
+  const run = extractCfgRestore();
+  const result = await run(
+    {
+      'dados/cfg.json': [{
+        id: 'main',
+        data: { v: { escola: 'Escola do ZIP', directores: [] }, _updatedAt: 100 }
+      }],
+      'dados/config.json': []
+    },
+    {
+      cfg: [{ id: 'main', k: 'main', v: { escola: 'Configuração eliminada' }, _updatedAt: 200 }],
+      sync_deletions: [{ id: 'cfg/main', store: 'cfg', recordId: 'main', deletedByRole: 'admin' }],
+      sync_queue: []
+    },
+    async () => {},
+    {},
+    testScrub
+  );
+
+  assert.equal(result.cfgByKey.has('main'), false);
+  assert.equal(result.mainSettings, undefined);
+});
+
 test('o restauro mantém configurações locais que não existem no ZIP', async () => {
   const applied = [];
   const run = extractCfgRestore();
