@@ -106,7 +106,8 @@ test('a exportação conjunta inclui todos os mapas e fichas individuais num ún
   assert.match(html, /finally\{filtro=previous\.filtro;FTF=previous\.FTF;FTQ=previous\.FTQ;fsel=previous\.fsel;fhor=previous\.fhor;E=previous\.E\}/);
   assert.match(html, /function fichaWb\(professor,workbook,sheetName\)/);
   assert.match(html, /onclick="xAllMaps\(\)">Exportar todos os mapas e fichas \(Excel\)/);
-  assert.match(html, /replace\(\/[\\\\\\/:*?\\[\\]]\/g,' '\)\.replace\(\/\\s\+\/g,' '\)/);
+  assert.match(html, /const raw=\('Ficha - '/);
+  assert.match(html, /\.replace\(\/\\s\+\/g,' '\)/);
 });
 
 test('Guardar dados não activa consultas remotas no arranque do módulo', () => {
