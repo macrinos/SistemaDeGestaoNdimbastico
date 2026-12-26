@@ -694,6 +694,11 @@ async function _assertAuthenticatedCfgRead(table) {
   }
 }
 
+function _sgeCloneReadRow(row) {
+  try { return structuredClone(row); }
+  catch (_) { return JSON.parse(JSON.stringify(row)); }
+}
+
 function _sgeMakeSnapshot(rows) {
   const docs = rows.map(r => {
     const d = _sbRowToDoc(r);
@@ -724,13 +729,13 @@ async function getDocs(queryOrColRef) {
     const cached = _sgeReadCache.get(key);
     if (cached && cached.expiresAt > now) {
       _sgeTraceRead('getDocs', col, { filters, orderByField, limitN }, 'cache-hit');
-      return _sgeMakeSnapshot(cached.rows.map(row => ({ ...row })));
+      return _sgeMakeSnapshot(cached.rows.map(_sgeCloneReadRow));
     }
     if (cached) _sgeReadCache.delete(key);
     const pending = _sgeReadInflight.get(key);
     if (pending) {
       _sgeTraceRead('getDocs', col, { filters, orderByField, limitN }, 'in-flight-shared');
-      return _sgeMakeSnapshot((await pending).map(row => ({ ...row })));
+      return _sgeMakeSnapshot((await pending).map(_sgeCloneReadRow));
     }
   }
   _sgeTraceRead('getDocs', col, { filters, orderByField, limitN }, 'network');
@@ -739,7 +744,7 @@ async function getDocs(queryOrColRef) {
   if (cacheable) _sgeReadInflight.set(key, request);
   try {
     const rows = await request;
-    if (cacheable && cacheGeneration === _sgeReadCacheGeneration) _sgeReadCache.set(key, { rows, expiresAt: Date.now() + _SGE_READ_CACHE_TTL_MS });
+    if (cacheable && cacheGeneration === _sgeReadCacheGeneration) _sgeReadCache.set(key, { rows: rows.map(_sgeCloneReadRow), expiresAt: Date.now() + _SGE_READ_CACHE_TTL_MS });
     return _sgeMakeSnapshot(rows);
   } finally {
     if (cacheable && _sgeReadInflight.get(key) === request) _sgeReadInflight.delete(key);
@@ -757,7 +762,7 @@ async function getDoc(docRef) {
   const cached = cacheable && _sgeReadCache.get(key);
   if (cached && cached.expiresAt > Date.now()) {
     _sgeTraceRead('getDoc', docRef.col, { id: docRef.id }, 'cache-hit');
-    const d = cached.row ? _sbRowToDoc({ ...cached.row }) : null;
+    const d = cached.row ? _sbRowToDoc(_sgeCloneReadRow(cached.row)) : null;
     return { exists: () => !!d, data: () => d, id: docRef.id };
   }
   if (cacheable && cached) _sgeReadCache.delete(key);
@@ -765,7 +770,7 @@ async function getDoc(docRef) {
   if (pending) {
     _sgeTraceRead('getDoc', docRef.col, { id: docRef.id }, 'in-flight-shared');
     const row = await pending;
-    const d = row ? _sbRowToDoc({ ...row }) : null;
+    const d = row ? _sbRowToDoc(_sgeCloneReadRow(row)) : null;
     return { exists: () => !!d, data: () => d, id: docRef.id };
   }
   _sgeTraceRead('getDoc', docRef.col, { id: docRef.id }, 'network');
@@ -778,7 +783,7 @@ async function getDoc(docRef) {
   if (cacheable) _sgeReadInflight.set(key, request);
   try {
     const row = await request;
-    if (cacheable && cacheGeneration === _sgeReadCacheGeneration) _sgeReadCache.set(key, { row, expiresAt: Date.now() + _SGE_READ_CACHE_TTL_MS });
+    if (cacheable && cacheGeneration === _sgeReadCacheGeneration) _sgeReadCache.set(key, { row: row ? _sgeCloneReadRow(row) : null, expiresAt: Date.now() + _SGE_READ_CACHE_TTL_MS });
     const d = row ? _sbRowToDoc({ ...row }) : null;
     return { exists: () => !!d, data: () => d, id: docRef.id };
   } finally {
