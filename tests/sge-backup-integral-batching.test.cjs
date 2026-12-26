@@ -7,6 +7,7 @@ const path = require('node:path');
 const root = path.join(__dirname, '..');
 const edge = fs.readFileSync(path.join(root, 'supabase/functions/sge-backup-integral/index.ts'), 'utf8');
 const client = fs.readFileSync(path.join(root, 'js/sge-backup-integral.js'), 'utf8');
+const styles = fs.readFileSync(path.join(root, 'css/styles.css'), 'utf8');
 
 test('a exportação em lote pagina até à contagem total mesmo quando PostgREST limita cada resposta', () => {
   const batchAt = edge.indexOf('if(body.action==="export_batch")');
@@ -620,7 +621,11 @@ test('o painel flutuante acompanha exportação e importação sem interceptar a
   assert.ok(panel);
   assert.equal(panel.style.display,'block');
   assert.match(panel.style.cssText,/pointer-events:none/);
-  assert.match(panel.style.cssText,/z-index:10001/); // acima do modal de backup (z-index 10000)
+  const panelZ=Number(panel.style.cssText.match(/z-index:(\\d+)/)?.[1]);
+  const modalZ=Number(styles.match(/\\.mo\\{[^}]*z-index:(\\d+)/)?.[1]);
+  const loginZ=Number(styles.match(/#login-screen\\{[^}]*z-index:(\\d+)/)?.[1]);
+  assert.ok(Number.isFinite(panelZ)&&Number.isFinite(modalZ)&&Number.isFinite(loginZ));
+  assert.ok(panelZ>modalZ&&panelZ>loginZ,'o painel deve ficar acima dos modais e do ecrã de autenticação');
   assert.equal(children['[data-role="title"]'].textContent,'A exportar backup');
   assert.equal(children['[data-role="percent"]'].textContent,'30%');
   assert.equal(children['[data-role="bar"]'].style.width,'30%');
