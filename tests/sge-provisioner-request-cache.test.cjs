@@ -72,3 +72,16 @@ test('o refresh token rotativo fica actualizado na cache logo após a primeira e
   const accessWrite = edge.indexOf('await updateSecret(connection.access_token_secret_id, data.access_token)');
   assert.ok(refreshWrite >= 0 && refreshCache > refreshWrite && accessWrite > refreshCache);
 });
+
+test('a sanitização real remove Basic, Bearer, client secrets e verificadores OAuth', () => {
+  const start = edge.indexOf('function safeErrorDiagnostic(error: unknown)');
+  const end = edge.indexOf('\\n}', start) + 2;
+  assert.ok(start >= 0 && end > start);
+  const source = edge.slice(start, end).replace('function safeErrorDiagnostic(error: unknown)', 'function safeErrorDiagnostic(error)');
+  const sanitize = new Function('error', source + '; return safeErrorDiagnostic(error);');
+  const message = 'Authorization: Basic dXNlcjpzZWNyZXQ Bearer eyJhbGciOi... {"client_secret":"secret-value","code_verifier":"verifier-value","api_key":"api-value"}';
+  const result = sanitize(new Error(message));
+  for (const secret of ['dXNlcjpzZWNyZXQ', 'eyJhbGciOi', 'secret-value', 'verifier-value', 'api-value']) {
+    assert.equal(result.includes(secret), false);
+  }
+});
