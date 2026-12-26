@@ -74,6 +74,9 @@ test('schema installer pins the current incremental migrations and the complete 
   assert.match(functionSource, /previous\.commit !== MIGRATION_SOURCE_COMMIT \|\| previous\.base_commit !== BASE_MIGRATION_SOURCE_COMMIT/);
   assert.match(functionSource, /base_commit: BASE_MIGRATION_SOURCE_COMMIT/);
   assert.match(functionSource, /marker\.source_commit !== \(BASE_MIGRATION_SOURCE_COMMIT \+ ":" \+ MIGRATION_SOURCE_COMMIT\)/);
+  const sourceVersionGuard = functionSource.indexOf('previous.base_commit !== BASE_MIGRATION_SOURCE_COMMIT');
+  const completedShortcut = functionSource.indexOf('health.schema_status === "installed" && MIGRATION_PATHS.every');
+  assert.ok(sourceVersionGuard >= 0 && completedShortcut > sourceVersionGuard, 'A versão das duas fontes deve ser validada antes do atalho de instalação concluída.');
   assert.match(functionSource, /EDGE_FUNCTION_SOURCE_COMMIT = "958f9480f1311331859bf5429dfee102b94821a2"/);
   const manifestBlock = functionSource.match(/const MIGRATION_PATHS = \[([\s\S]*?)\n\];/);
   assert.ok(manifestBlock, 'O manifesto de migrações deve estar declarado.');
