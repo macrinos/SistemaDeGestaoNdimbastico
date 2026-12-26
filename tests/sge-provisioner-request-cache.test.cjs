@@ -50,3 +50,12 @@ test('os estados HTTP 401, 403, 404, 409 e 500 mantêm semântica explícita', (
   assert.match(edge, /Number\(\(error as any\)\?\.status\) \|\| 500/);
   assert.match(edge, /status >= 500 \? "O provisionador encontrou um erro/);
 });
+
+test('erros 5xx ficam diagnosticáveis sem expor tokens ou segredos', () => {
+  assert.match(edge, /function safeErrorDiagnostic\(error: unknown\)/);
+  assert.match(edge, /Bearer\s+\[redacted\]/);
+  assert.match(edge, /client_secret\|secret_key\|password\|authorization/);
+  assert.match(edge, /if \(status >= 500\) \{[\s\S]*console\.error/);
+  assert.match(edge, /OAuth callback failed/);
+  assert.match(edge, /message: safeErrorDiagnostic\(error\)/);
+});
