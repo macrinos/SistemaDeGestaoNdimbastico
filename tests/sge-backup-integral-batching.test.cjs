@@ -16,17 +16,19 @@ test('a exportação em lote pagina até à contagem total mesmo quando PostgRES
   assert.match(batch, /let pageLimit=1000/);
   assert.match(batch, /query\.range\(offset,offset\+pageLimit-1\)/);
   assert.match(batch, /offset\+=pageRows\.length/);
+  assert.match(batch, /pageRows\.length<pageLimit&&offset<Number\(total\)\)pageSize=pageRows\.length/);
   assert.match(batch, /if\(!pageRows\.length&&offset<Number\(total\)\)/);
   assert.match(batch, /offset===Number\(total\)/);
   assert.doesNotMatch(batch, /pageRows\.length\s*<\s*pageLimit\s*\)\s*break/);
 
   // Simula max-rows=350 com bloco pedido de 1000: nenhum offset é saltado.
   const total = 2407, serverMaxRows = 350;
-  let offset = 0, calls = 0;
+  let offset = 0, calls = 0, pageSize = 1000;
   while (offset < total) {
-    const returned = Math.min(serverMaxRows, total - offset);
+    const returned = Math.min(serverMaxRows, pageSize, total - offset);
     assert.ok(returned > 0);
     offset += returned;
+    if (returned < pageSize && offset < total) pageSize = returned;
     calls++;
   }
   assert.equal(offset, total);
@@ -40,7 +42,7 @@ test('cada invocação limita páginas, bytes e tempo e devolve cursor de contin
   assert.match(batch, /Math\.min\(12,Number\(body\.max_pages\)\|\|8\)/);
   assert.match(batch, /Math\.min\(8\*1024\*1024,Number\(body\.max_bytes\)\|\|5\*1024\*1024\)/);
   assert.match(batch, /Math\.min\(10000,Number\(body\.max_ms\)\|\|8500\)/);
-  assert.match(batch, /next_cursor:complete\?null:\{table,offset,total\}/);
+  assert.match(batch, /next_cursor:complete\?null:\{table,offset,total,page_size:pageSize\}/);
   assert.match(batch, /complete,next_cursor/);
 });
 
@@ -49,6 +51,7 @@ test('uma falha a meio ou uma resposta parcial impede a criação do ZIP', () =>
   assert.match(client, /exportação parcial/);
   assert.match(client, /a contagem total mudou durante a exportação/);
   assert.match(client, /cursor de continuação inválido ou sem progresso/);
+  assert.match(client, /data\.next_cursor\.page_size/);
   assert.match(client, /Backup interrompido: não foi possível garantir a recolha integral/);
 });
 
