@@ -13,7 +13,8 @@ test('a exportação em lote pagina até à contagem total mesmo quando PostgRES
   const batchEnd = edge.indexOf('if(body.action!=="export_page")', batchAt);
   assert.ok(batchAt >= 0 && batchEnd > batchAt);
   const batch = edge.slice(batchAt, batchEnd);
-  assert.match(batch, /let pageLimit=1000/);
+  assert.match(batch, /let pageSize=cursor\?Number\(cursor\.page_size\|\|1000\):1000/);
+  assert.match(batch, /let pageLimit=pageSize/);
   assert.match(batch, /query\.range\(offset,offset\+pageLimit-1\)/);
   assert.match(batch, /offset\+=pageRows\.length/);
   assert.match(batch, /pageRows\.length<pageLimit&&offset<Number\(total\)\)pageSize=pageRows\.length/);
@@ -44,6 +45,7 @@ test('cada invocação limita páginas, bytes e tempo e devolve cursor de contin
   assert.match(batch, /Math\.min\(10000,Number\(body\.max_ms\)\|\|8500\)/);
   assert.match(batch, /next_cursor:complete\?null:\{table,offset,total,page_size:pageSize\}/);
   assert.match(batch, /complete,next_cursor/);
+  assert.match(client, /max_pages:12/);
 });
 
 test('uma falha a meio ou uma resposta parcial impede a criação do ZIP', () => {
