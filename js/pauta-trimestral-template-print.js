@@ -527,17 +527,32 @@
     let mergeCells=sheetDoc.getElementsByTagName('mergeCells')[0];
     if(!mergeCells){
       mergeCells=sheetDoc.createElementNS(NS,'mergeCells');
+      const sheetRoot=sheetDoc.documentElement;
       const sheetData=sheetDoc.getElementsByTagName('sheetData')[0];
-      if(!sheetData)throw new Error('O modelo Excel não contém dados de folha para aplicar as mesclagens.');
-      sheetData.parentNode.insertBefore(mergeCells,sheetData.nextSibling);
+      if(!sheetRoot||!sheetData)throw new Error('O modelo Excel não contém a estrutura necessária para aplicar as mesclagens.');
+      // mergeCells tem uma posição própria na sequência de elementos da folha:
+      // depois de autoFilter/sortState/customSheetViews e antes de phoneticPr,
+      // conditionalFormatting, hyperlinks, page settings e extLst.
+      const followingElements=new Set([
+        'phoneticPr','conditionalFormatting','dataValidations','hyperlinks',
+        'printOptions','pageMargins','pageSetup','headerFooter','rowBreaks',
+        'colBreaks','customProperties','cellWatches','ignoredErrors','smartTags',
+        'drawing','legacyDrawing','legacyDrawingHF','picture','oleObjects',
+        'controls','webPublishItems','tableParts','extLst'
+      ]);
+      const nextElement=Array.from(sheetRoot.children).find(node=>followingElements.has(node.localName));
+      sheetRoot.insertBefore(mergeCells,nextElement||null);
     }
     while(mergeCells.firstChild)mergeCells.removeChild(mergeCells.firstChild);
+    if(merges.filter(ref=>ref==='A7:O7').length!==1)throw new Error('A mesclagem A7:O7 não está definida exactamente uma vez.');
     for(const ref of merges){
       const merge=sheetDoc.createElementNS(NS,'mergeCell');
       merge.setAttribute('ref',ref);
       mergeCells.appendChild(merge);
     }
     mergeCells.setAttribute('count',String(mergeCells.children.length));
+    const savedMerges=Array.from(mergeCells.children).map(node=>node.getAttribute('ref'));
+    if(savedMerges.filter(ref=>ref==='A7:O7').length!==1)throw new Error('Não foi possível gravar correctamente a mesclagem A7:O7.');
   }
   async function exportSelected(tri) {
     const [students, notes] = await Promise.all([window.getAllAlunosAno(), window.getAllNotasAno()]);
