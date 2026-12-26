@@ -26,6 +26,7 @@ test('Pauta Trimestral separa Administração e Direcção Municipal em linhas d
 
 test('A Direcção Municipal fica mesclada e centrada em A7:O7', () => {
   assert.match(pauta, /normalizedMerges\.push\('A7:O7'\)/);
+  assert.match(pauta, /startRow <= 7 && endRow >= 7 && startCol <= 15 && endCol >= 1/);
   assert.match(pauta, /buildRows\(template,1,17,overrides,\['A7'\]\)/);
 });
 
