@@ -336,6 +336,17 @@ async function autoReviewImport(importId,parsedRows,currentIndex){
  catch(error){commitError=String(error.message||error);}
  return {autoReviewed:decisions.length,pendingRows,commit,commitError,contextRows};
 }
+function formatCommitOutcome(outcome){
+ const created=Number(outcome?.enrollments_created||0);
+ const updated=Number(outcome?.enrollments_updated||0);
+ const grades=Number(outcome?.grades_created||0);
+ const parts=[];
+ if(created)parts.push(created+' aluno(s) copiados');
+ if(updated)parts.push(updated+' matrícula(s) actualizadas');
+ if(!created&&!updated)parts.push('Nenhuma matrícula gravada');
+ parts.push(grades+' classificações copiadas');
+ return parts.join('; ')+'.';
+}
 function rowStatusLabel(row){
  return ({candidate:'Por rever',pending:'Por rever',confirmed_existing:'Identidade confirmada',create_new:'Nova identidade confirmada',rejected:'Rejeitada',duplicate:'Duplicado assinalado'})[row.match_status]||row.match_status;
 }
@@ -535,7 +546,7 @@ async function renderImport(id){
   try{
    const outcome=await rpc('commit_academic_history_import_ready_rows',{p_import_id:id});
    if(Number(outcome.pending_rows||0)>0)throw new Error('Ainda existem '+outcome.pending_rows+' linha(s) por rever.');
-   const msg=Number(outcome.enrollments_created||0)+' aluno(s) e '+Number(outcome.grades_created||0)+' classificações copiados.';
+   const msg=formatCommitOutcome(outcome);
    host.innerHTML='<div class="card"><strong>✓ Histórico escolar copiado</strong><p>'+esc(msg)+'</p></div>';
    toast(msg,'success',9000);
   }catch(error){btn.disabled=false;btn.textContent='Tentar copiar novamente';toast(error.message||'Falha ao copiar.','error');}
@@ -603,7 +614,7 @@ async function renderImport(id){
      // deixa de ser uma tarefa pendente, mesmo que continue a existir histórico gravado.
      await restorePendingImports({open:false});
      const host=$('ah-review');
-     const msg=Number(outcome.enrollments_created||0)+' aluno(s) e '+Number(outcome.grades_created||0)+' classificações copiados.';
+     const msg=formatCommitOutcome(outcome);
      if(pendingImportQueue.length){
       toast('Ficheiro concluído. '+msg,'success',9000);
       await openImport(pendingImportQueue.shift());
@@ -1009,10 +1020,11 @@ async function onImportClick(){
   const alreadyImported=result.filter(x=>x.alreadyImported);
   const resumedImports=result.filter(x=>x.resumed);
   const committedRows=committed.reduce((n,x)=>n+Number(x.commit?.enrollments_created||0),0);
+  const updatedRows=committed.reduce((n,x)=>n+Number(x.commit?.enrollments_updated||0),0);
   const committedGrades=committed.reduce((n,x)=>n+Number(x.commit?.grades_created||0),0);
   const repairedRows=resumedImports.reduce((n,x)=>n+Number(x.repairedRows||0),0);
   const repairedGrades=resumedImports.reduce((n,x)=>n+Number(x.repairedGrades||0),0);
-  const message=committedRows+' aluno(s) e '+committedGrades+' classificações copiadas para o Histórico Escolar.'+
+  const message=(committedRows?committedRows+' aluno(s) copiados. ':'')+(updatedRows?updatedRows+' matrícula(s) actualizadas. ':'')+committedGrades+' classificações copiadas para o Histórico Escolar.'+
    (repairedGrades?' '+repairedGrades+' classificações recuperadas em '+repairedRows+' matrícula(s) histórica(s), sem duplicar alunos.':'')+
    (alreadyImported.length?' '+alreadyImported.length+' ficheiro(s) já estavam integralmente importados.':'')+
    (resumedImports.length?' '+resumedImports.length+' importação(ões) anterior(es) foram reprocessadas.':'');
