@@ -21,16 +21,29 @@ body{display:flex;flex-direction:column;height:100vh}header{display:grid;grid-te
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script>
 const HORARIOS_PADRAO=['7:30/8:15','8:20/9:05','9:10/9:55','10:05/10:50','10:55/11:40','11:45/12:30'];
-const KEY='rh_prof_v2_rqmkhnzuovpcgrsbbcdm',PENDING_KEY='rh_prof_v2_pending_rqmkhnzuovpcgrsbbcdm',GENERATION_KEY='sge_system_reset_generation_rqmkhnzuovpcgrsbbcdm',TRUST_KEY='sge_teachers_admin_session_rqmkhnzuovpcgrsbbcdm',TU=['MANHÃ','TARDE','NOITE'],TT={MANHÃ:'Manhã',TARDE:'Tarde',NOITE:'Noite'};
+function readActiveTeacherProject(){
+ const activeId=String(localStorage.getItem('sge_active_database_project_id')||localStorage.getItem('sge_school_id')||'').trim();
+ let registry=[];try{registry=JSON.parse(localStorage.getItem('sge_database_projects_v1')||'[]')}catch(_){}
+ let cfg=Array.isArray(registry)?registry.find(x=>x&&String(x.projectId)===activeId):null;
+ if(!cfg){try{cfg=JSON.parse(localStorage.getItem('sge_supabase_config')||'null')}catch(_){}}
+ if(!activeId||!cfg||String(cfg.projectId||'')!==activeId||cfg.status!=='ready'||!cfg.supabaseUrl||!cfg.supabaseAnonKey)return null;
+ try{const url=new URL(cfg.supabaseUrl);if(url.protocol!=='https:'||url.hostname.split('.')[0]!==activeId||url.hostname.split('.').slice(-2).join('.')!=='supabase.co')return null;}catch(_){return null}
+ return cfg;
+}
+const ACTIVE_PROJECT_CONFIG=readActiveTeacherProject();
+const ACTIVE_PROJECT_ID=ACTIVE_PROJECT_CONFIG?String(ACTIVE_PROJECT_CONFIG.projectId):'';
+const PROJECT_STORAGE_SUFFIX=ACTIVE_PROJECT_ID?'_'+ACTIVE_PROJECT_ID:'_unconfigured';
+const projectStorageKey=base=>String(base)+PROJECT_STORAGE_SUFFIX;
+const KEY=projectStorageKey('rh_prof_v2'),PENDING_KEY=projectStorageKey('rh_prof_v2_pending'),GENERATION_KEY=projectStorageKey('sge_system_reset_generation'),TRUST_KEY=projectStorageKey('sge_teachers_admin_session'),TU=['MANHÃ','TARDE','NOITE'],TT={MANHÃ:'Manhã',TARDE:'Tarde',NOITE:'Noite'};
 const DISC=['L. Portuguesa','Língua Inglesa','L. Francesa','Matemática','Biologia','Física','Química','Geografia','História','E.M.C','Ed. Física','E.V.P.','Ed. Laboral'];
 const HAB=['Téc. Médio/a','Bacharel','Licenciado/a','Mestre','Doutor'],CAT=Array.from({length:13},(_,i)=>`PEPES ${i+1}º Grau`);
 const DIAS=['2ª Feira','3ª Feira','4ª Feira','5ª Feira','6ª Feira'],LH=['REPÚBLICA DE ANGOLA','ADMINISTRAÇÃO MUNICIPAL DA CATUMBELA','DIRECÇÃO MUNICIPAL DA EDUCAÇÃO','COLÉGIO Nº 4016 BLA RAUL DAVID - CATUMBELA'];
 let DB,tab=0,filtro='TODOS',hsel=1,E=[],cloudRosterReady=false;
 try{DB=JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){}
 DB=DB||{ano:'2026/2027',cfg:{},profs:[],hs:[],extra:[],dtm:{},hr:HORARIOS_PADRAO.slice()};
-let dirty=false;const LOCAL_DIRTY_KEY='rh_prof_v2_local_dirty_rqmkhnzuovpcgrsbbcdm';const save=c=>{try{DB._localUpdatedAt=new Date().toISOString();localStorage.setItem(KEY,JSON.stringify(DB));if(cloudRosterReady){localStorage.setItem(PENDING_KEY,'1');localStorage.removeItem(LOCAL_DIRTY_KEY)}else if(!c){localStorage.setItem(LOCAL_DIRTY_KEY,'1')}}catch(e){}if(!c)dirty=true;if(cloudRosterReady)try{if(window.__SGE_TEACHERS_QUEUE_SYNC)window.__SGE_TEACHERS_QUEUE_SYNC()}catch(e){}};
+let dirty=false;const LOCAL_DIRTY_KEY=projectStorageKey('rh_prof_v2_local_dirty');const save=c=>{try{DB._localUpdatedAt=new Date().toISOString();localStorage.setItem(KEY,JSON.stringify(DB));if(cloudRosterReady){localStorage.setItem(PENDING_KEY,'1');localStorage.removeItem(LOCAL_DIRTY_KEY)}else if(!c){localStorage.setItem(LOCAL_DIRTY_KEY,'1')}}catch(e){}if(!c)dirty=true;if(cloudRosterReady)try{if(window.__SGE_TEACHERS_QUEUE_SYNC)window.__SGE_TEACHERS_QUEUE_SYNC()}catch(e){}};
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-DB.cfg.col=DB.cfg.col||'Colégio Nº 4016 BLA Raúl David - Catumbela';DB.hs=Array.isArray(DB.hs)?DB.hs:[];DB.forcaTrabalho=Array.isArray(DB.forcaTrabalho)?DB.forcaTrabalho:[];
+DB.cfg=DB.cfg&&typeof DB.cfg==='object'&&!Array.isArray(DB.cfg)?DB.cfg:{};DB.cfg.col=DB.cfg.col||'Colégio Nº 4016 BLA Raúl David - Catumbela';DB.hs=Array.isArray(DB.hs)?DB.hs:[];DB.forcaTrabalho=Array.isArray(DB.forcaTrabalho)?DB.forcaTrabalho:[];
 const AL=()=>DB.ano.replace('/','-'),cl=(a,b)=>a.localeCompare(b,'pt',{numeric:true});
 const cd=s=>{const n=(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\./g,' ').replace(/\s+/g,' ').trim();
  for(const [k,v] of [[/fis.*mot|educ.*fis|^ed fis/,'Ed. Física'],[/laboral/,'Ed. Laboral'],[/\bevp\b|e v p|visual/,'E.V.P.'],[/\bemc\b|e m c|\bm c\b|moral/,'E.M.C'],[/port/,'L. Portuguesa'],[/ingl/,'Língua Inglesa'],[/franc/,'L. Francesa'],[/mat/,'Matemática'],[/biolog/,'Biologia'],[/quim/,'Química'],[/fisic/,'Física'],[/geo/,'Geografia'],[/hist/,'História']])if(k.test(n))return v;return s||''};
@@ -760,7 +773,7 @@ function dash(){
 function defs(){const c=DB.cfg,i=(l,v,f)=>`<p>${l}<br><input style="width:460px" value="${esc(v)}" data-e=${E.push(f)-1}></p>`;
  return `<div class=bx><h3>Definições</h3>${i('Ano Lectivo (ex.: 2026/2027)',DB.ano,v=>DB.ano=v)}${i('Nome do Colégio (cabeçalhos dos mapas)',c.col,v=>c.col=v)}${i('Director da Escola',c.dir,v=>c.dir=v)}${i('Subdirector Pedagógico',c.sub,v=>c.sub=v)}<p><b>Rodapé dos mapas (dados do Colégio)</b></p>${i('Linha 1',c.i1,v=>{c.i1=v;syncI4()})}${i('Linha 2',c.i2,v=>{c.i2=v;syncI4()})}${i('Linha 3',c.i3,v=>{c.i3=v;syncI4()})}${i('Linha 4 (telefones)',c.i4,v=>{c.i4=v;syncI4()})}${i('Linha de data — Lista/Planificação/Distribuição/Docentes',c.dp,v=>c.dp=v)}${i('Linha de data — Coordenadores',c.dc,v=>c.dc=v)}${i('Linha de data — Frente ao Aluno',c.df,v=>c.df=v)}${i('Linha de data — Directores de Turma',c.dd,v=>c.dd=v)}
  <p class=bar><button onclick="save();alert('Dados guardados neste navegador. Faça também um backup (JSON).')">Guardar dados</button><button onclick="bkp()">Backup / Exportar (JSON)</button><label class=btn>Importar / Restaurar (JSON)<input type=file accept=.json hidden onchange="imp(this)"></label><button class=g onclick="xAllMaps()">Exportar todos os mapas (Excel)</button><button class=r onclick="if(confirm('Repor os dados originais do modelo?')){localStorage.removeItem(KEY);location.reload()}">Repor modelo original</button></p><p>Os dados são guardados automaticamente neste navegador.</p></div>`}
-function imp(i){const f=i.files[0];if(!f)return;f.text().then(t=>{try{const imported=JSON.parse(t);if(!imported||typeof imported!=='object'||!Array.isArray(imported.profs))throw new Error('O backup não contém uma lista válida de professores.');if(cloudRosterReady&&!confirm('Restaurar este backup irá substituir a lista local e preparar o envio da lista completa para a MCN. Pretende continuar?'))return;DB=imported;save();show()}catch(e){alert('Não foi possível restaurar o backup: '+(e.message||String(e)))}})}
+function imp(i){const f=i.files[0];if(!f)return;f.text().then(t=>{try{const imported=JSON.parse(t);if(!imported||typeof imported!=='object'||!Array.isArray(imported.profs))throw new Error('O backup não contém uma lista válida de professores.');if(cloudRosterReady&&!confirm('Restaurar este backup irá substituir a lista local e preparar o envio da lista completa para a base activa do SGE ('+(ACTIVE_PROJECT_CONFIG?ACTIVE_PROJECT_CONFIG.label:ACTIVE_PROJECT_ID)+'). Pretende continuar?'))return;DB=imported;save();show()}catch(e){alert('Não foi possível restaurar o backup: '+(e.message||String(e)))}})}
 function dl(b,n){const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=n;a.click()}
 const MAPK=s=>s.key;
 function mk(wb,s,C){if(s.key==='dt')return composeDT(TPLW,wb,C,s.rows);if(s.key==='hor')return composeH(TPLW,wb,s.list,C);if(s.key)return compose(TPLW,wb,s.key,(s.tr||s.rows).filter(r=>r.sep||!r.x),C,null,s.ex);fill(wb,s,s.name)}
@@ -1238,14 +1251,22 @@ show();
 <script>
 (function(){
  'use strict';
- const URL='https://rqmkhnzuovpcgrsbbcdm.supabase.co';
- const KEY='sb_publishable_aXz9XD6Q-1yOeqgmMhKR4w_Q4jRiAGo';
- const client=window.supabase.createClient(URL,KEY,{
-  auth:{storageKey:'sb-rqmkhnzuovpcgrsbbcdm-auth-token',persistSession:true,autoRefreshToken:false,detectSessionInUrl:false}
- });
- let timer=null,booted=false,loading=false,syncing=false,lastRemoteAt=0,remoteGeneration=0,activeUserId='',remoteRosterExists=false,remoteRosterKnown=false;
- const ROSTER_STATE_KEY='rh_prof_v2_ready_rqmkhnzuovpcgrsbbcdm';
- const LOCAL_DIRTY_KEY='rh_prof_v2_local_dirty_rqmkhnzuovpcgrsbbcdm';
+ const SUPABASE_URL=ACTIVE_PROJECT_CONFIG&&ACTIVE_PROJECT_CONFIG.supabaseUrl;
+ const SUPABASE_ANON_KEY=ACTIVE_PROJECT_CONFIG&&ACTIVE_PROJECT_CONFIG.supabaseAnonKey;
+ const client=SUPABASE_URL&&SUPABASE_ANON_KEY&&window.supabase&&window.supabase.createClient
+  ?window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY,{
+    auth:{storageKey:'sb-'+ACTIVE_PROJECT_ID+'-auth-token',persistSession:true,autoRefreshToken:false,detectSessionInUrl:false}
+   })
+  :null;
+ function assertActiveProject(){
+  const currentId=String(localStorage.getItem('sge_active_database_project_id')||localStorage.getItem('sge_school_id')||'').trim();
+  const currentConfig=readActiveTeacherProject();
+  if(!ACTIVE_PROJECT_ID||!client)throw new Error('Não existe uma base Supabase activa e validada no SGE. Seleccione e valide uma base antes de sincronizar.');
+  if(currentId!==ACTIVE_PROJECT_ID||!currentConfig||currentConfig.supabaseUrl!==ACTIVE_PROJECT_CONFIG.supabaseUrl||currentConfig.supabaseAnonKey!==ACTIVE_PROJECT_CONFIG.supabaseAnonKey)throw new Error('A base de dados activa do SGE foi alterada. Feche e volte a abrir o Sistema de Gestão de Professores para ligar à nova base.');
+ }
+ let timer=null,booted=false,loading=false,syncing=false,lastRemoteAt=0,remoteGeneration=0,activeUserId='',remoteRosterExists=false,remoteRosterKnown=false,remoteRosterHasOperationalData=false,settingsOnlySyncAllowed=false;
+ const ROSTER_STATE_KEY=projectStorageKey('rh_prof_v2_ready');
+ const LOCAL_DIRTY_KEY=projectStorageKey('rh_prof_v2_local_dirty');
  const btn=()=>document.getElementById('btn-cloud-sync');
  function autoSyncInterval(){
   const allowed=[300000,1800000,3600000,86400000,0];
@@ -1269,6 +1290,7 @@ show();
   if(v)v.innerHTML='<div style="background:#fff;padding:24px;border-radius:10px;max-width:680px;margin:24px auto;box-shadow:0 2px 10px #0002"><h2 style="color:#14365d">🔐 Acesso reservado à Direcção</h2><p>'+String(message).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))+'</p><p>Abra este módulo através do botão <b>Gerir Professores</b> no sistema principal, depois de iniciar sessão como Administrador.</p><a class="btn" href="index.html" style="display:inline-block;text-decoration:none">Voltar ao sistema principal</a></div>';
  }
  async function invoke(action,payload){
+  assertActiveProject();
   const result=await client.functions.invoke('manage-users',{body:Object.assign({action},payload||{}),headers:{'x-client-info':'supabase-js/2.120.1; platform=browser sge-generation='+remoteGeneration,'x-sge-generation':String(remoteGeneration)}});
   if(result.error)throw new Error(result.error.message||'Falha na comunicação com o servidor.');
   if(result.data&&result.data.error)throw new Error(result.data.error);
@@ -1286,7 +1308,7 @@ show();
   if(pending||localDirty)throw new Error('Existem alterações locais por sincronizar. Sincronize-as antes de executar esta operação.');
   const result=await invoke(action,{expectedUpdatedAt:DB._cloudUpdatedAt,...(action==='delete_teacher'?{teacherId:String(teacherId)}:{})});
   if(!result.roster||!Array.isArray(result.roster.profs))throw new Error('O servidor não devolveu uma lista válida. Actualize o módulo antes de continuar.');
-  DB=result.roster;DB._cloudUpdatedAt=result.updated_at||new Date().toISOString();DB._localUpdatedAt=DB._cloudUpdatedAt;
+  DB=result.roster;DB.cfg=DB.cfg&&typeof DB.cfg==='object'&&!Array.isArray(DB.cfg)?DB.cfg:{};DB._cloudUpdatedAt=result.updated_at||new Date().toISOString();DB._localUpdatedAt=DB._cloudUpdatedAt;
   try{
    localStorage.setItem(KEY,JSON.stringify(DB));
    localStorage.setItem(ROSTER_STATE_KEY,JSON.stringify({userId:activeUserId,generation:remoteGeneration,updatedAt:DB._cloudUpdatedAt}));
@@ -1297,18 +1319,29 @@ show();
  }
  window.__SGE_DELETE_TEACHER=async teacherId=>applyRosterAdminAction('delete_teacher',teacherId);
  window.__SGE_CLEAR_TEACHER_SCHEDULES=async()=>applyRosterAdminAction('clear_teacher_schedules');
+ function rosterHasOperationalData(roster){
+  if(!roster||typeof roster!=='object')return false;
+  const hasContent=value=>Array.isArray(value)?value.length>0:value&&typeof value==='object'?Object.keys(value).length>0:value!==null&&value!==undefined&&String(value).trim()!=='';
+  const metadata=['forcaTrabalhoMeta','forcaModeloVersion','formacaoAcademicaVersion','planificacaoDocenteAno','planificacaoDocenteMeta','mapasComplementaresMeta'];
+  return (Array.isArray(roster.profs)&&roster.profs.length>0)||(Array.isArray(roster.forcaTrabalho)&&roster.forcaTrabalho.length>0)||(Array.isArray(roster.hs)&&roster.hs.length>0)||(Array.isArray(roster.planificacaoDocente)&&roster.planificacaoDocente.length>0)||(Array.isArray(roster.extra)&&roster.extra.length>0)||(roster.dtm&&typeof roster.dtm==='object'&&!Array.isArray(roster.dtm)&&Object.keys(roster.dtm).length>0)||(Array.isArray(roster.hr)&&JSON.stringify(roster.hr)!==JSON.stringify(HORARIOS_PADRAO))||metadata.some(key=>hasContent(roster[key]));
+ }
  async function saveRemote(options){
   if(!booted)throw new Error('A ligação ainda não foi autorizada.');
+  const allowSettingsOnlyForThisSave=settingsOnlySyncAllowed;
+  settingsOnlySyncAllowed=false;
   if(navigator.onLine===false)throw new Error('Sem ligação à Internet. As alterações permanecem guardadas neste dispositivo e serão sincronizadas quando a ligação regressar.');
-  if(!Array.isArray(DB.profs)||DB.profs.length===0)throw new Error('A lista local de professores está vazia ou inválida. O envio foi bloqueado para proteger a lista central do Supabase.');
+  if(!Array.isArray(DB.profs))throw new Error('A lista local de professores é inválida. O envio foi bloqueado para proteger a lista central do Supabase.');
+  if(DB.profs.length===0&&remoteRosterHasOperationalData&&!allowSettingsOnlyForThisSave)throw new Error('A lista local está vazia, mas a base activa contém dados de professores, horários ou atribuições. Carregue primeiro a lista central com o botão Sync, sem alterações locais pendentes, para evitar substituir dados existentes.');
+  DB.cfg=DB.cfg&&typeof DB.cfg==='object'&&!Array.isArray(DB.cfg)?DB.cfg:{};
   const manual=!!(options&&options.manual);
   if(!cloudRosterReady){
    if(!manual)throw new Error('O roster ainda não foi validado. A sincronização automática está bloqueada.');
+   const projectLabel=String(ACTIVE_PROJECT_CONFIG.label||ACTIVE_PROJECT_ID);
    const message=!remoteRosterKnown
-    ?'Ainda não foi possível confirmar se a MCN já tem uma lista central. O envio poderá substituir dados existentes. Confirma que pretende enviar a lista LOCAL completa?'
+    ?'Ainda não foi possível confirmar se a base '+projectLabel+' já tem uma lista central. O envio poderá substituir dados existentes. Confirma que pretende enviar a lista LOCAL completa?'
     :remoteRosterExists
-     ?'A lista local ainda não foi validada nesta instalação. Enviar agora irá substituir a lista central de professores da MCN. Confirma que pretende enviar a lista LOCAL completa?'
-     :'A MCN ainda não tem uma lista central de professores. Confirma que pretende criar a lista central a partir dos dados guardados LOCALMENTE neste dispositivo?';
+     ?'A lista local ainda não foi validada nesta instalação. Enviar agora irá substituir a lista central de professores da base '+projectLabel+'. Confirma que pretende enviar a lista LOCAL completa?'
+     :'A base '+projectLabel+' ainda não tem uma lista central de professores. Confirma que pretende criar a lista central a partir dos dados guardados LOCALMENTE neste dispositivo?';
    if(!window.confirm(message))throw new Error('Envio inicial cancelado. Os dados continuam guardados neste dispositivo.');
   }
   if(syncing)return;
@@ -1327,7 +1360,9 @@ show();
    }catch(_){}
    lastRemoteAt=Date.now();
    remoteRosterExists=true;
-   status('✓ '+Number(result.teachers||DB.profs.length)+' registos sincronizados. Perfis actualizados: '+Number(result.synced||0)+'. Contas removidas: '+Number(result.removed||0)+'.');
+   remoteRosterHasOperationalData=rosterHasOperationalData(DB);
+   settingsOnlySyncAllowed=false;
+   status('✓ '+Number(result.teachers||DB.profs.length)+' registos e definições sincronizados. Perfis actualizados: '+Number(result.synced||0)+'. Contas removidas: '+Number(result.removed||0)+'.');
    return result;
   }catch(e){
    status('Falha na sincronização: '+(e.message||String(e)),true);
@@ -1337,7 +1372,7 @@ show();
    if(b){b.disabled=false;b.textContent='☁️ Sync';}
   }
  }
- async function refreshRemote(){
+ async function refreshRemote(options){
   if(!booted||loading)return false;
   if(navigator.onLine===false){show();status('Offline — os dados e alterações permanecem guardados neste dispositivo.');return false;}
   loading=true;
@@ -1350,8 +1385,10 @@ show();
    try{pending=localStorage.getItem(PENDING_KEY)==='1';localDirty=localStorage.getItem(LOCAL_DIRTY_KEY)==='1';}catch(_){}
    if(remote&&Array.isArray(remote.profs)){
     remoteRosterExists=true;
+    remoteRosterHasOperationalData=rosterHasOperationalData(remote);
+    const settingsOnlyLocalChange=!cloudRosterReady&&(pending||localDirty)&&!rosterHasOperationalData(DB);
     if(cloudRosterReady&&pending){
-     if(autoSyncEnabled()){
+     if(!(options&&options.manual)&&autoSyncEnabled()){
       status('Foram encontradas alterações locais de uma instalação já validada. A enviar…');
       await saveRemote();
      }else{
@@ -1359,12 +1396,25 @@ show();
       show();
       status('Existem alterações locais pendentes. A sincronização automática está desligada; nada foi enviado. Use ☁️ Sync para sincronizar manualmente.');
      }
-    }else if(!cloudRosterReady&&(pending||localDirty)){
+    }else if(!cloudRosterReady&&(pending||localDirty)&&!settingsOnlyLocalChange){
      lastRemoteAt=Date.now();
      show();
      status('A lista central existe, mas há alterações locais ainda não validadas. Nada foi enviado nem substituído. Use ☁️ Sync para decidir explicitamente se pretende enviar a lista local.');
     }else{
+     const localSettings=settingsOnlyLocalChange&&DB.cfg&&typeof DB.cfg==='object'&&!Array.isArray(DB.cfg)?Object.assign({},DB.cfg):{};
+     const localYear=settingsOnlyLocalChange?String(DB.ano||'').trim():'';
      DB=remote;
+     const remoteSettings=DB.cfg&&typeof DB.cfg==='object'&&!Array.isArray(DB.cfg)?DB.cfg:{};
+     if(localSettings.col==='Colégio Nº 4016 BLA Raúl David - Catumbela'&&remoteSettings.col)delete localSettings.col;
+     DB.cfg=settingsOnlyLocalChange?Object.assign({},remoteSettings,localSettings):remoteSettings;
+     DB.cfg.col=DB.cfg.col||'Colégio Nº 4016 BLA Raúl David - Catumbela';
+     if(localYear&&(localYear!=='2026/2027'||!DB.ano))DB.ano=localYear;
+     syncI4();
+     if(settingsOnlyLocalChange){
+      cloudRosterReady=true;
+      settingsOnlySyncAllowed=true;
+      try{localStorage.setItem(KEY,JSON.stringify(DB));localStorage.setItem(PENDING_KEY,'1');localStorage.removeItem(LOCAL_DIRTY_KEY);}catch(_){}
+     }
      DB._cloudUpdatedAt=result.updated_at||'';
      DB._localUpdatedAt=result.updated_at||'';
      cloudRosterReady=true;
@@ -1380,11 +1430,12 @@ show();
     }
    }else if(remote===null||remote===undefined){
     remoteRosterExists=false;
+    remoteRosterHasOperationalData=false;
     cloudRosterReady=false;
     try{localStorage.removeItem(ROSTER_STATE_KEY);}catch(_){}
     show();
     lastRemoteAt=Date.now();
-    status('A MCN ainda não tem um roster central. Os dados locais foram preservados. A primeira publicação exige confirmação no botão ☁️ Sync.');
+    status('A base activa ainda não tem um roster central. Os dados locais foram preservados. A primeira publicação exige confirmação no botão ☁️ Sync.');
    }else{
     throw new Error('O servidor devolveu um roster num formato inválido. Nenhum dado local foi enviado ou substituído.');
    }
@@ -1399,6 +1450,7 @@ show();
  }
  window.__SGE_TEACHERS_QUEUE_SYNC=function(){};
  async function validateRemoteAccess(){
+  assertActiveProject();
   if(navigator.onLine===false)throw new Error('Sem ligação à Internet. Os dados locais permanecem disponíveis; ligue-se à Internet para validar e sincronizar.');
   const authResult=await client.auth.getSession(),session=authResult&&authResult.data&&authResult.data.session||null;
   if(authResult&&authResult.error)throw authResult.error;
@@ -1435,8 +1487,9 @@ show();
   remoteRosterKnown=false;remoteRosterExists=false;booted=true;
  }
  async function start(){
+  if(!ACTIVE_PROJECT_CONFIG){gate('Não foi possível identificar uma base Supabase activa e validada no SGE. Seleccione e valide a base no sistema principal e volte a abrir este módulo.');return;}
   if(!window.supabase||!window.supabase.createClient){gate('A biblioteca Supabase não carregou. Actualize o módulo e tente novamente.');return;}
-  let stored=null;try{stored=JSON.parse(localStorage.getItem('sb-rqmkhnzuovpcgrsbbcdm-auth-token')||'null');}catch(_){}
+  let stored=null;try{stored=JSON.parse(localStorage.getItem('sb-'+ACTIVE_PROJECT_ID+'-auth-token')||'null');}catch(_){}
   const session=stored&&stored.session?stored.session:stored;
   if(!session||!session.user||!session.user.id){gate('Não foi encontrada uma sessão local nesta origem. Entre primeiro no sistema principal e abra novamente este módulo.');return;}
   activeUserId=session.user.id;booted=true;show();
@@ -1446,13 +1499,19 @@ show();
  if(syncButton)syncButton.addEventListener('click',async function(){
   if(!booted){status('A ligação ainda não está autorizada.',true);return;}
   try{
-   status('A validar a sessão e a segurança no Supabase…');
+   status('A validar a base activa, a sessão e a segurança no Supabase…');
    await validateRemoteAccess();
-   const refreshed=await refreshRemote();
+   const refreshed=await refreshRemote({manual:true});
    if(!refreshed)throw new Error('Não foi possível consultar e validar a lista central. Nenhum dado foi enviado.');
    await saveRemote({manual:true});
    alert('Sincronização concluída com sucesso.');
   }catch(e){alert('Não foi possível sincronizar os professores.\n\n'+(e.message||String(e)));}
+ });
+ window.addEventListener('storage',event=>{
+  if(['sge_active_database_project_id','sge_school_id','sge_database_projects_v1','sge_supabase_config'].includes(event.key)){
+   const nextConfig=readActiveTeacherProject();
+   if(!nextConfig||String(nextConfig.projectId)!==ACTIVE_PROJECT_ID||nextConfig.supabaseUrl!==ACTIVE_PROJECT_CONFIG.supabaseUrl||nextConfig.supabaseAnonKey!==ACTIVE_PROJECT_CONFIG.supabaseAnonKey)location.reload();
+  }
  });
  start().catch(e=>gate(e.message||String(e)));
 })();
