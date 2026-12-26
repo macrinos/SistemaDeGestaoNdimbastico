@@ -2159,14 +2159,14 @@
   function setFinalPautaHeader(pkg, map, allStudents, classCode, group, year, selectedShift) {
     const doc = pkg.docs[map.sheets.finalGrade];
     if (!doc) throw new Error('A folha Pauta Final não está disponível para preencher o cabeçalho.');
-    const pauta = findFinalHeaderCell(doc, pkg.sharedStrings, /PAUTA\\s*N[º°o]/i, 'PAUTA Nº');
-    const municipality = findFinalHeaderCell(doc, pkg.sharedStrings, /MUNIC[IÍ]PIO\\s+D/i, 'MUNICÍPIO');
+    const pauta = findFinalHeaderCell(doc, pkg.sharedStrings, /PAUTA\s*N[º°o]/i, 'PAUTA Nº');
+    const municipality = findFinalHeaderCell(doc, pkg.sharedStrings, /MUNIC[IÍ]PIO\s+D/i, 'MUNICÍPIO');
     const number = getPautaNumber(allStudents, classCode, group, selectedShift);
     const pautaText = 'PAUTA Nº ' + number + ' / ' + String(year || '');
     const municipalityText = 'MUNICÍPIO DA CATUMBELA';
     if (pauta.ref === municipality.ref) {
-      const pautaMatch = /PAUTA\\s*N[º°o][\\s\\S]*?(?=MUNIC[IÍ]PIO\\s+D)/i.exec(pauta.value);
-      const municipalityMatch = /MUNIC[IÍ]PIO\\s+D[\\s\\S]*$/i.exec(pauta.value);
+      const pautaMatch = /PAUTA\s*N[º°o][\s\S]*?(?=MUNIC[IÍ]PIO\s+D)/i.exec(pauta.value);
+      const municipalityMatch = /MUNIC[IÍ]PIO\s+D[\s\S]*$/i.exec(pauta.value);
       if (!pautaMatch || !municipalityMatch) {
         throw new Error('O cabeçalho da Pauta Final não permite separar o número da pauta do município.');
       }
