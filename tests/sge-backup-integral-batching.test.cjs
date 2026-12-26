@@ -214,6 +214,9 @@ function createMockAdmin(rows, serverMaxRows, options = {}) {
           if (options.errorAt === start) {
             return Promise.resolve({ data: null, error: { message: 'database unavailable', code: '08006' }, count: null });
           }
+          if (options.emptyAt === start) {
+            return Promise.resolve({ data: [], error: null, count: countRequested ? rows.length : null });
+          }
           const stop = Math.min(end + 1, start + serverMaxRows, rows.length);
           return Promise.resolve({
             data: rows.slice(start, stop),
@@ -292,5 +295,30 @@ test('uma falha real da Data API não é convertida em exportação completa', a
   await assert.rejects(
     () => runBatch(runner, rows, 100, null, { errorAt: 200 }),
     /Falha ao exportar records: database unavailable/
+  );
+});
+
+
+test('o limite de bytes reduz o tamanho das páginas e mantém o cursor sem perda', async () => {
+  const runner = createBatchRunner();
+  const rows = Array.from({ length: 300 }, (_, id) => ({ id, payload: 'x'.repeat(20000) }));
+  const first = await runBatch(runner, rows, 1000);
+  assert.equal(first.status, 200);
+  assert.ok(first.data.bytes < 5 * 1024 * 1024);
+  assert.ok(first.data.returned > 0 && first.data.returned < rows.length);
+  assert.equal(first.data.next_cursor.offset, first.data.returned);
+  const second = await runBatch(runner, rows, 1000, first.data.next_cursor);
+  const exported = [...first.data.rows, ...second.data.rows];
+  assert.equal(second.data.complete, true);
+  assert.equal(exported.length, rows.length);
+  for (let i = 0; i < exported.length; i++) assert.equal(exported[i].id, i);
+});
+
+test('uma página vazia antes da contagem total falha em vez de declarar completude', async () => {
+  const runner = createBatchRunner();
+  const rows = Array.from({ length: 1200 }, (_, id) => ({ id }));
+  await assert.rejects(
+    () => runBatch(runner, rows, 100, null, { emptyAt: 0 }),
+    /terminou antes da contagem total/
   );
 });
