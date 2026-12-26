@@ -1625,6 +1625,10 @@ show();
    await validateRemoteAccess();
    const settings={ano:String(DB.ano||''),cfg:DB.cfg&&typeof DB.cfg==='object'&&!Array.isArray(DB.cfg)?DB.cfg:{}};
    const result=await invoke('save_teacher_settings',{settings});
+   if(result.settings&&typeof result.settings==='object'){
+    if(result.settings.ano)DB.ano=result.settings.ano;
+    if(result.settings.cfg&&typeof result.settings.cfg==='object'&&!Array.isArray(result.settings.cfg))DB.cfg=result.settings.cfg;
+   }
    const updatedAt=result.updated_at||new Date().toISOString();
    DB._cloudUpdatedAt=updatedAt;
    DB._localUpdatedAt=updatedAt;
