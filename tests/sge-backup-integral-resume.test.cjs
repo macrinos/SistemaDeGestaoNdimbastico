@@ -1,0 +1,98 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const root = path.join(__dirname, '..');
+const app = fs.readFileSync(path.join(root, 'js/app.js'), 'utf8');
+const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+
+function extractFunction(source, name) {
+  const marker = 'async function ' + name + '(){';
+  const start = source.indexOf(marker);
+  assert.ok(start >= 0, 'A função ' + name + ' deve existir.');
+  let depth = 0;
+  for (let index = source.indexOf('{', start); index < source.length; index += 1) {
+    if (source[index] === '{') depth += 1;
+    else if (source[index] === '}') {
+      depth -= 1;
+      if (depth === 0) return source.slice(start, index + 1);
+    }
+  }
+  throw new Error('A função ' + name + ' não foi fechada.');
+}
+
+function createResumeAction(archives, resume, confirmResult, messages) {
+  const api = {
+    async listRecoveryArchives() { return archives; },
+    async resumeRemoteRestore(archiveId, restoreId) { return resume(archiveId, restoreId); }
+  };
+  const actionSource = extractFunction(app, 'retomarRestauroPendente');
+  return new Function('window', 'toast', 'confirm',
+    actionSource + '; return retomarRestauroPendente;'
+  )(
+    { SGEIntegralBackup: api },
+    (message, type) => messages.push({ message, type }),
+    () => confirmResult
+  );
+}
+
+test('a interface disponibiliza a retoma e liga o botão à acção', () => {
+  assert.match(html, /id="btn-resume-restore"/);
+  assert.match(app, /getElementById\('btn-resume-restore'\)/);
+  assert.match(app, /addEventListener\('click',retomarRestauroPendente\)/);
+});
+
+test('retoma o processo pendente mais recente e ignora arquivos concluídos ou cancelados', async () => {
+  const archives = [
+    { id: 'done', restoreId: 'restore-done', remoteRestore: 'committed', createdAt: '2026-12-25T10:00:00Z' },
+    { id: 'pending-old', restoreId: 'restore-old', remoteRestore: 'staging', createdAt: '2026-12-25T11:00:00Z' },
+    { id: 'pending-new', restoreId: 'restore-new', remoteRestore: 'ready_to_commit', createdAt: '2026-12-26T17:00:00Z' },
+    { id: 'aborted', restoreId: 'restore-aborted', remoteRestore: 'aborted', createdAt: '2026-12-27T10:00:00Z' }
+  ];
+  const calls = [];
+  const messages = [];
+  const action = createResumeAction(archives, async (archiveId, restoreId) => {
+    calls.push([archiveId, restoreId]);
+    return { status: 'committed' };
+  }, true, messages);
+
+  const result = await action();
+
+  assert.deepEqual(calls, [['pending-new', 'restore-new']]);
+  assert.equal(result.status, 'committed');
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0].type, 'success');
+  assert.match(messages[0].message, /Restauro remoto concluído/);
+});
+
+test('não tenta retomar quando não existem processos pendentes', async () => {
+  const messages = [];
+  let resumeCalled = false;
+  const action = createResumeAction([
+    { id: 'done', restoreId: 'restore-done', remoteRestore: 'committed', createdAt: '2026-12-25T10:00:00Z' }
+  ], async () => { resumeCalled = true; }, true, messages);
+
+  const result = await action();
+
+  assert.equal(result, false);
+  assert.equal(resumeCalled, false);
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0].type, 'info');
+  assert.match(messages[0].message, /Não existe nenhum restauro remoto pendente/);
+});
+
+test('respeita o cancelamento antes de retomar o processo remoto', async () => {
+  const messages = [];
+  let resumeCalled = false;
+  const action = createResumeAction([
+    { id: 'pending', restoreId: 'restore-pending', remoteRestore: 'staging', createdAt: '2026-12-26T17:00:00Z' }
+  ], async () => { resumeCalled = true; }, false, messages);
+
+  const result = await action();
+
+  assert.equal(result, false);
+  assert.equal(resumeCalled, false);
+  assert.equal(messages.length, 0);
+});
