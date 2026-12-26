@@ -327,7 +327,7 @@
       const seenKeys = new Set();
       while (true) {
         const {data,error} = await sb.functions.invoke('sge-backup-integral', {
-          body: { action:'export_batch', table, cursor, max_pages:8, max_bytes:5*1024*1024, max_ms:8500 }
+          body: { action:'export_batch', table, cursor, max_pages:12, max_bytes:5*1024*1024, max_ms:8500 }
         });
         if (error || !data || data.error) {
           errors.push(table + ': ' + (data && data.error || error && error.message || 'resposta inválida do serviço de backup'));
@@ -370,7 +370,9 @@
           break;
         }
         if (!data.next_cursor || data.next_cursor.table !== table ||
-            Number(data.next_cursor.offset) !== offset || Number(data.next_cursor.total) !== expectedCount) {
+            Number(data.next_cursor.offset) !== offset || Number(data.next_cursor.total) !== expectedCount ||
+            !Number.isSafeInteger(Number(data.next_cursor.page_size)) ||
+            Number(data.next_cursor.page_size) < 1 || Number(data.next_cursor.page_size) > 1000) {
           errors.push(table + ': cursor de continuação inválido ou sem progresso.');
           break;
         }
