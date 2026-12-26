@@ -117,7 +117,7 @@ Deno.serve(async(req:Request)=>{
      const result=await query.range(offset,offset+pageLimit-1).abortSignal(signal);
      const {data,error,count}=result;
      if(error){
-      if((error as any).name==="AbortError"&&pages>0){pageTimedOut=true;break;}
+      if(signal.aborted&&pages>0){pageTimedOut=true;break;}
       throw new Error("Falha ao exportar "+table+": "+error.message);
      }
      if(total===null){
