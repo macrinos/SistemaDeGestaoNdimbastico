@@ -305,20 +305,12 @@
       if (!client || typeof client.from !== 'function') {
         throw new Error('Cliente Supabase indisponível para sincronização incremental.');
       }
-      if (typeof window._sgeAssertAuthenticatedCfgRead !== 'function') {
-        throw new Error('A validação de sessão para leituras cfg ainda não está disponível.');
+      if (typeof window._sgeGetCachedSupabaseDoc !== 'function') {
+        throw new Error('O leitor autenticado e cacheado de cfg ainda não está disponível.');
       }
-      await window._sgeAssertAuthenticatedCfgRead('cfg');
-      if (typeof window._sgeTraceSupabaseRead === 'function') window._sgeTraceSupabaseRead('direct-select', 'cfg', { id: 'main', purpose: 'remote-school-year' }, 'network');
-      const { data: remoteMainRows, error: remoteMainError } = await client.from('cfg')
-        .select('id,data')
-        .eq('id', 'main')
-        .limit(1);
-      if (remoteMainError) {
-        throw new Error('Não foi possível confirmar o ano lectivo remoto: ' + remoteMainError.message);
-      }
-      const remoteYear = remoteMainRows && remoteMainRows[0] && remoteMainRows[0].data &&
-        remoteMainRows[0].data.v && remoteMainRows[0].data.v.ano;
+      const remoteMainDoc = await window._sgeGetCachedSupabaseDoc({ col: 'cfg', id: 'main' });
+      const remoteMainData = remoteMainDoc && remoteMainDoc.exists() ? remoteMainDoc.data() : null;
+      const remoteYear = remoteMainData && remoteMainData.v && remoteMainData.v.ano;
       const cursorKey = _syncChangeCursorKey();
       const cursorRaw = localStorage.getItem(cursorKey);
       const anoActivo = String(remoteYear || (window.S && window.S.ano) || '');
