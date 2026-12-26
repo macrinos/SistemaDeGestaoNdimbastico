@@ -24,6 +24,11 @@ test('Pauta Trimestral separa Administração e Direcção Municipal em linhas d
   assert.match(schoolInfo, /education:s\.cab4/);
 });
 
+test('A Direcção Municipal fica mesclada e centrada em A7:O7', () => {
+  assert.match(pauta, /normalizedMerges\.push\('A7:O7'\)/);
+  assert.match(pauta, /buildRows\(template,1,17,overrides,\['A7'\]\)/);
+});
+
 test('O nome da escola vem exclusivamente de Definições → Nome da Escola', () => {
   assert.match(pauta, /name:s\.escola\s*\|\|\s*''/);
   assert.match(documents, /Sv\.escola/);
