@@ -241,8 +241,10 @@
     heading.style.fontFamily='Arial,sans-serif';
     heading.style.fontSize='14pt';
     heading.style.fontWeight='bold';
-    if(!String(heading.textContent||'').includes(String(sequence)))
-      throw new Error('O cabeçalho oficial não recebeu o número sequencial '+sequence+'.');
+    const headingPrefix=String(heading.textContent||'').split(/NÚMERO/i)[0];
+    heading.textContent=headingPrefix+'NÚMERO '+String(sequence)+' / '+String(year);
+    if(!String(heading.textContent||'').includes('NÚMERO '+String(sequence)+' / '+String(year)))
+      throw new Error('Não foi possível aplicar o número sequencial '+sequence+' ao cabeçalho oficial.');
 
     clone.style.cssText='width:420mm;max-width:none;margin:0;padding:0;background:#fff;color:#111;box-sizing:border-box;font-family:Arial,sans-serif;';
     clone.querySelectorAll('table').forEach(t=>{
