@@ -523,6 +523,22 @@
       cell.setAttribute('s',String(styleId));
     }
   }
+  function applyWorksheetMerges(sheetDoc, merges) {
+    let mergeCells=sheetDoc.getElementsByTagName('mergeCells')[0];
+    if(!mergeCells){
+      mergeCells=sheetDoc.createElementNS(NS,'mergeCells');
+      const sheetData=sheetDoc.getElementsByTagName('sheetData')[0];
+      if(!sheetData)throw new Error('O modelo Excel não contém dados de folha para aplicar as mesclagens.');
+      sheetData.parentNode.insertBefore(mergeCells,sheetData.nextSibling);
+    }
+    while(mergeCells.firstChild)mergeCells.removeChild(mergeCells.firstChild);
+    for(const ref of merges){
+      const merge=sheetDoc.createElementNS(NS,'mergeCell');
+      merge.setAttribute('ref',ref);
+      mergeCells.appendChild(merge);
+    }
+    mergeCells.setAttribute('count',String(mergeCells.children.length));
+  }
   async function exportSelected(tri) {
     const [students, notes] = await Promise.all([window.getAllAlunosAno(), window.getAllNotasAno()]);
     const groups = makeGroupMap(students);
@@ -553,6 +569,8 @@
     applyNoteCellStyles(template.sheetDoc,template.stylesDoc,negativeRefs,template,styleCache,'FFFF0000',true);
     applyNoteCellStyles(template.sheetDoc,template.stylesDoc,positiveRefs,template,styleCache,'FF0000FF',true);applyNoteCellStyles(template.sheetDoc,template.stylesDoc,statusBlueRefs,template,styleCache,'FF0000FF',true);applyNoteCellStyles(template.sheetDoc,template.stylesDoc,statusRedRefs,template,styleCache,'FFFF0000',true);applyNoteCellStyles(template.sheetDoc,template.stylesDoc,mftBlueRefs,template,styleCache,'FF0000FF',true);applyNoteCellStyles(template.sheetDoc,template.stylesDoc,mftRedRefs,template,styleCache,'FFFF0000',true);
     applyCellHorizontalAlignment(template.sheetDoc,template.stylesDoc,['B'+(80+extraRows)],new Map());
+    applyWorksheetMerges(template.sheetDoc,template.merges);
+    applyCellHorizontalAlignment(template.sheetDoc,template.stylesDoc,['A7'],new Map());
     template.zip.file('xl/styles.xml',new XMLSerializer().serializeToString(template.stylesDoc));
     template.zip.file('xl/worksheets/sheet1.xml',new XMLSerializer().serializeToString(template.sheetDoc));
     const blob = await template.zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
@@ -639,6 +657,8 @@
       applyNoteCellStyles(sheetDoc,template.stylesDoc,negativeRefs,sheetTemplate,styleCache,'FFFF0000',true);
       applyNoteCellStyles(sheetDoc,template.stylesDoc,positiveRefs,sheetTemplate,styleCache,'FF0000FF',true);applyNoteCellStyles(sheetDoc,template.stylesDoc,statusBlueRefs,sheetTemplate,styleCache,'FF0000FF',true);applyNoteCellStyles(sheetDoc,template.stylesDoc,statusRedRefs,sheetTemplate,styleCache,'FFFF0000',true);applyNoteCellStyles(sheetDoc,template.stylesDoc,mftBlueRefs,sheetTemplate,styleCache,'FF0000FF',true);applyNoteCellStyles(sheetDoc,template.stylesDoc,mftRedRefs,sheetTemplate,styleCache,'FFFF0000',true);
       applyCellHorizontalAlignment(sheetDoc,template.stylesDoc,['B'+(80+Math.max(0,group.alunos.length-60))],new Map());
+      applyWorksheetMerges(sheetDoc,template.merges);
+      applyCellHorizontalAlignment(sheetDoc,template.stylesDoc,['A7'],new Map());
       zip.file('xl/worksheets/sheet'+sheetIndex+'.xml',new XMLSerializer().serializeToString(sheetDoc));
 
       const relationshipId='rId'+(++nextRelationshipNumber);
