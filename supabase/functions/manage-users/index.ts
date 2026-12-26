@@ -369,8 +369,13 @@ Deno.serve(async(req:Request)=>{
     if(typeof old.data!=="object"||Array.isArray(old.data))return response(409,{error:"Os dados centrais dos professores têm um formato inválido. As definições não foram alteradas."});
     next=JSON.parse(JSON.stringify(old.data));
    }else next={profs:[]};
-   next.ano=ano;
-   next.cfg=cfg;
+   const currentCfg=old?.data?.cfg&&typeof old.data.cfg==="object"&&!Array.isArray(old.data.cfg)?old.data.cfg:{};
+   const nextCfg=Object.assign({},currentCfg,cfg);
+   if(cfg.col==="Colégio Nº 4016 BLA Raúl David - Catumbela"&&currentCfg.col)nextCfg.col=currentCfg.col;
+   const currentYear=str(old?.data?.ano,30);
+   const nextYear=ano==="2026/2027"&&currentYear?currentYear:ano;
+   next.ano=nextYear;
+   next.cfg=nextCfg;
    const updatedAt=new Date().toISOString();
    if(old){
     let updateQuery=db.from("teachers").update({data:next,updated_at:updatedAt}).eq("id","main");
@@ -378,7 +383,7 @@ Deno.serve(async(req:Request)=>{
     const {data:saved,error:saveError}=await updateQuery.select("updated_at").maybeSingle();
     if(saveError)throw saveError;
     if(!saved)return response(409,{error:"A lista central foi alterada noutro dispositivo enquanto guardava as definições. Actualize a lista e tente novamente. Nenhum dado foi substituído."});
-    return response(200,{saved:true,settings_only:true,updated_at:saved.updated_at||updatedAt});
+    return response(200,{saved:true,settings_only:true,settings:{ano:next.ano,cfg:next.cfg},updated_at:saved.updated_at||updatedAt});
    }
    const {data:saved,error:saveError}=await db.from("teachers").insert({id:"main",data:next,updated_at:updatedAt}).select("updated_at").maybeSingle();
    if(saveError){if(saveError.code==="23505")return response(409,{error:"Outro dispositivo criou a lista central enquanto guardava as definições. Tente novamente."});throw saveError;}
