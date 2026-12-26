@@ -93,7 +93,9 @@ Deno.serve(async(req:Request)=>{
    if(cursor&&String(cursor.table||"")!==table)return response(400,{error:"Cursor não corresponde à tabela solicitada."});
    let offset=cursor?Number(cursor.offset):0;
    let total=cursor?Number(cursor.total):null;
+   let pageSize=cursor?Number(cursor.page_size||1000):1000;
    if(!Number.isSafeInteger(offset)||offset<0||offset>5000000||
+      !Number.isSafeInteger(pageSize)||pageSize<1||pageSize>1000||
       (cursor&&(!Number.isSafeInteger(total)||total<offset||total>50000000)))
     return response(400,{error:"Cursor de exportação inválido."});
    const maxPages=Math.max(1,Math.min(12,Number(body.max_pages)||8));
@@ -135,6 +137,8 @@ Deno.serve(async(req:Request)=>{
     if(!pageRows.length&&offset<Number(total))throw new Error("A exportação de "+table+" terminou antes da contagem total ("+offset+"/"+total+").");
     rows.push(...pageRows);
     offset+=pageRows.length;
+    if(pageRows.length<pageLimit&&offset<Number(total))pageSize=pageRows.length;
+    else pageSize=Math.min(pageSize,pageLimit);
     pages++;
     if(offset>Number(total))throw new Error("A exportação de "+table+" excedeu a contagem total declarada.");
     if(offset>=Number(total))break;
@@ -142,7 +146,7 @@ Deno.serve(async(req:Request)=>{
    }
    const complete=offset===Number(total);
    return response(200,{table,offset:startOffset,rows,total,returned:rows.length,pages,bytes:usedBytes,
-    complete,next_cursor:complete?null:{table,offset,total}});
+    complete,next_cursor:complete?null:{table,offset,total,page_size:pageSize}});
   }
   if(body.action!=="export_page")return response(400,{error:"Acção inválida."});
   const table=String(body.table||"");
