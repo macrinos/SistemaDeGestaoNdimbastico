@@ -71,7 +71,8 @@
         const row = Number(rowText);
         if (row < at) return all;
         const mappedRow = row <= end ? at - 1 : row - count;
-        return col + absRow + String(mappedRow);
+        const sheetPrefix = hasSheet ? all.slice(0, all.indexOf('!') + 1) : '';
+        return sheetPrefix + col + absRow + String(mappedRow);
       }
     ));
   }
