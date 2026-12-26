@@ -106,11 +106,18 @@
     if(!c||!t) throw new Error('Filtros da Pauta Geral não encontrados.');
     c.value=group.classe;
     c.dispatchEvent(new Event('change',{bubbles:true}));
-    await wait(80);
+    const deadline=Date.now()+5000;
+    while(!Array.from(t.options||[]).some(o=>String(o.value)===String(group.turma)) && Date.now()<deadline){
+      await wait(50);
+    }
+    if(!Array.from(t.options||[]).some(o=>String(o.value)===String(group.turma))){
+      throw new Error('A turma '+group.turma+' não ficou disponível para a classe '+group.classe+'.');
+    }
     t.value=group.turma;
     if(typeof window.loadPG==='function') await window.loadPG();
     else throw new Error('A função de carregamento da Pauta Geral não está disponível.');
-    await wait(40);
+    const area=$('pg-print-area');
+    if(!area || !area.querySelector('tbody tr')) throw new Error('A pauta de '+group.classe+' / '+group.turma+' não carregou alunos.');
   }
   async function currentGroup(){
     const alunos=await window.getAllAlunosAno();
