@@ -553,6 +553,10 @@ Deno.serve(async(req:Request)=>{
     if(destinationHasTeacherData)return response(409,{error:"A base de destino já contém professores, horários ou atribuições. A recuperação automática foi bloqueada para preservar esses dados."});
     roster.removedTeacherAccountIds=Array.isArray(existing?.removedTeacherAccountIds)?existing.removedTeacherAccountIds:[];
     roster.removedTeacherIds=Array.isArray(existing?.removedTeacherIds)?existing.removedTeacherIds:[];
+    const destinationCfg=existing?.cfg&&typeof existing.cfg==="object"&&!Array.isArray(existing.cfg)?JSON.parse(JSON.stringify(existing.cfg)):null;
+    const destinationYear=str(existing?.ano,30);
+    if(destinationCfg)roster.cfg=Object.assign({},roster.cfg&&typeof roster.cfg==="object"&&!Array.isArray(roster.cfg)?roster.cfg:{},destinationCfg);
+    if(destinationYear)roster.ano=destinationYear;
     const updatedAt=new Date().toISOString();
     if(old){
      let updateQuery=db.from("teachers").update({data:roster,updated_at:updatedAt}).eq("id","main");
