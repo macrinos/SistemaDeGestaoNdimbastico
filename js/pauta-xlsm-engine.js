@@ -559,12 +559,15 @@
     for (const [name, doc] of Object.entries(pkg.docs)) {
       if (name !== sheetName) shiftFormulaInWorkbookForDeletion(doc, sheetName, name, at, excess);
     }
+    const workbookSheets = childrenByName(pkg.workbookDoc, 'sheet');
     const names = childrenByName(pkg.workbookDoc, 'definedName');
     for (const name of names) {
-      if (name.textContent) {
-        const shifted = shiftFormulaForSheetDeletion(name.textContent, sheetName, '', at, excess);
-        if (shifted !== name.textContent) name.textContent = shifted;
-      }
+      if (!name.textContent) continue;
+      const localSheetId = name.getAttribute('localSheetId');
+      const localSheet = localSheetId !== null && workbookSheets[Number(localSheetId)]
+        ? workbookSheets[Number(localSheetId)].getAttribute('name') : '';
+      const shifted = shiftFormulaForSheetDeletion(name.textContent, sheetName, localSheet, at, excess);
+      if (shifted !== name.textContent) name.textContent = shifted;
     }
     return excess;
   }
