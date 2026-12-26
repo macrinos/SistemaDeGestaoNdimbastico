@@ -1419,7 +1419,7 @@ show();
    });
    delete imported.removedTeacherAccountIds;
    delete imported.removedTeacherIds;
-   const saved=await invoke('save_teacher_roster',{roster:imported,restore_from_mcn:true});
+   const saved=await invoke('restore_mcn_teacher_roster',{roster:imported});
    if(!saved||saved.restoredFromMcn!==true)throw new Error('O servidor não confirmou a recuperação inicial da MCN.');
    DB=imported;
    DB._cloudUpdatedAt=saved.updated_at||new Date().toISOString();
