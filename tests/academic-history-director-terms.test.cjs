@@ -44,7 +44,7 @@ test('consulta histórica obtém o Director a partir do resultado do encerrament
  assert.match(migration,/to_jsonb\(e\) \|\| jsonb_build_object\(/);
  assert.match(migration,/'director_name'/);
  assert.match(migration,/r\.result_data->>'director_name'/);
- assert.match(migration,/e\.source_record_key =/);
+ assert.match(migration,/p_source_record_key =/);
  assert.match(migration,/'academic-year-closure:'/);
 });
 
