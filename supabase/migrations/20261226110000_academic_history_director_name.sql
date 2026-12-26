@@ -1,6 +1,36 @@
--- Preserva o Director de Turma por matrícula histórica sem alterar a estrutura
--- de tabelas protegidas pelo diagnóstico de compatibilidade do backup integral.
--- O nome é lido da fotografia imutável do encerramento anual em result_data.
+-- Obtém o Director de Turma da fotografia do encerramento anual.
+-- A função auxiliar é SECURITY DEFINER apenas para ultrapassar a política de
+-- leitura de academic_year_results, que é mais restrita do que a Secretaria.
+-- A autorização continua a exigir um perfil activo autorizado no Histórico.
+create or replace function private.academic_history_director_name(p_source_record_key text)
+returns text
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if auth.uid() is null or not private.can_manage_academic_history() then
+    raise exception 'Apenas a Administração ou a Secretaria podem consultar históricos escolares.';
+  end if;
+
+  return (
+    select nullif(btrim(r.result_data->>'director_name'),'')
+    from public.academic_year_results r
+    where p_source_record_key =
+      'academic-year-closure:' || r.closure_id::text || ':' || r.current_student_id
+    limit 1
+  );
+end;
+$$;
+
+alter function private.academic_history_director_name(text) owner to postgres;
+revoke all on function private.academic_history_director_name(text) from public, anon;
+grant execute on function private.academic_history_director_name(text) to authenticated;
+
+-- Mantém a RPC original SECURITY INVOKER e as verificações de RLS do Histórico.
+-- O campo director_name é acrescentado apenas à representação JSON da matrícula,
+-- sem coluna nem trigger nas tabelas abrangidas pelo backup integral.
 create or replace function public.get_student_academic_history(p_current_student_id text)
 returns jsonb
 language plpgsql
@@ -19,13 +49,7 @@ begin
     jsonb_build_object(
       'enrollment',
         to_jsonb(e) || jsonb_build_object(
-          'director_name', (
-            select nullif(btrim(r.result_data->>'director_name'),'')
-            from public.academic_year_results r
-            where e.source_record_key =
-              'academic-year-closure:' || r.closure_id::text || ':' || r.current_student_id
-            limit 1
-          )
+          'director_name', private.academic_history_director_name(e.source_record_key)
         ),
       'curriculum', jsonb_build_object('key',c.curriculum_key,'name',c.curriculum_name),
       'grades', coalesce((
