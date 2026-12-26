@@ -76,6 +76,14 @@ test('o Sync manual não provoca dois envios consecutivos quando há alteraçõe
 
 test('alterações apenas às definições preservam o roster remoto quando a lista local está vazia', () => {
   assert.match(html, /DB\.profs\.length===0&&remoteRosterHasOperationalData/);
-  assert.match(html, /DB=remote;[\s\S]*?DB\.cfg=Object\.assign\(\{\},DB\.cfg/);
+  assert.match(html, /settingsOnlyLocalChange[\s\S]*?Object\.assign\(\{\},DB\.cfg/);
   assert.match(html, /if\(localYear\)DB\.ano=localYear/);
+});
+
+test('ao carregar um roster sem alterações locais, as definições remotas prevalecem sobre defaults locais', () => {
+  const at = html.indexOf('async function refreshRemote(options){');
+  const end = html.indexOf('window.__SGE_TEACHERS_QUEUE_SYNC', at);
+  const fn = html.slice(at, end);
+  assert.match(fn, /DB\.cfg=settingsOnlyLocalChange[\s\S]*?:\(DB\.cfg&&typeof DB\.cfg==='object'&&!Array\.isArray\(DB\.cfg\)\?DB\.cfg:\{\}\)/);
+  assert.match(fn, /const localSettings=settingsOnlyLocalChange&&/);
 });
