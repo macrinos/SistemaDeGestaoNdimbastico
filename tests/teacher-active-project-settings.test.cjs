@@ -68,6 +68,31 @@ test('o arranque continua sem consultas remotas e a validação ocorre apenas no
   assert.match(handler, /await saveRemote\(\{manual:true\}\)/);
 });
 
+test('Guardar dados persiste apenas ano lectivo e definições no Supabase, sem substituir o roster', () => {
+  assert.match(html, /onclick="window\.__SGE_SAVE_TEACHER_SETTINGS\(\)">Guardar dados/);
+  assert.match(html, /invoke\('save_teacher_settings',\{settings\}\)/);
+  assert.match(html, /await validateRemoteAccess\(\)/);
+  assert.match(html, /As definições continuam guardadas neste navegador, mas não foi possível persistir na base de dados/);
+  const edge = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts'), 'utf8');
+  const at = edge.indexOf('if(action==="save_teacher_settings"){');
+  const end = edge.indexOf('if(action==="reconcile_deleted_teacher"){', at);
+  assert.ok(at >= 0 && end > at, 'Acção save_teacher_settings não encontrada.');
+  const action = edge.slice(at, end);
+  assert.match(action, /next\.ano=ano/);
+  assert.match(action, /next\.cfg=cfg/);
+  assert.match(action, /JSON\.parse\(JSON\.stringify\(old\.data\)\)/);
+  assert.match(action, /\.eq\("updated_at",old\.updated_at\)/);
+  assert.doesNotMatch(action, /syncTeacherRoster|next\.profs\s*=/);
+});
+
+test('Guardar dados não activa consultas remotas no arranque do módulo', () => {
+  const startAt = html.indexOf('async function start(){');
+  const endAt = html.indexOf('const syncButton=btn();', startAt);
+  assert.ok(startAt >= 0 && endAt > startAt);
+  const start = html.slice(startAt, endAt);
+  assert.doesNotMatch(start, /client\.from\(|client\.functions\.invoke\(|client\.auth\.getSession\(/);
+});
+
 test('o Sync manual não provoca dois envios consecutivos quando há alterações pendentes', () => {
   assert.match(html, /async function refreshRemote\(options\)/);
   assert.match(html, /if\(!\(options&&options\.manual\)&&autoSyncEnabled\(\)\)/);
