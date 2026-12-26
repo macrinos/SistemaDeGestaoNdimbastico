@@ -95,6 +95,8 @@ test('leituras e escritas directas de cfg na aplicação são autenticadas e ins
   assert.match(app, /direct-upsert', 'cfg'/);
   assert.match(app, /_sgeReportCfgPermissionDenied\(error\)/);
   assert.match(app, /if \(!denied\) scheduleAutoSync\(\)/);
+  assert.doesNotMatch(app, /const denied = code === '42501' \|\|/);
+  assert.match(app, /const denied = code === 'SGE_AUTH_REQUIRED' \|\| code === 'SGE_CFG_PERMISSION_DENIED'/);
   assert.match(app, /if \(!supabaseClient \|\| typeof supabaseClient\.from !== 'function'\) \{\s*return false;/);
 });
 
