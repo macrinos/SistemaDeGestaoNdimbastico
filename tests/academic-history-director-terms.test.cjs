@@ -31,11 +31,20 @@ test('consultas e materialização mantêm o campo da matrícula histórica',()=
  assert.match(history,/function invalidateStudentHistoryCache\(\)/);
 });
 
-test('migração aditiva preenche a matrícula pelo resultado do encerramento sem apagar nomes existentes',()=>{
- assert.match(migration,/add column if not exists director_name text/i);
+test('consulta histórica obtém o Director a partir do resultado do encerramento',()=>{
+ assert.match(migration,/create or replace function public\.get_student_academic_history\(p_current_student_id text\)/i);
+ assert.match(migration,/security invoker/i);
+ assert.match(migration,/private\.can_manage_academic_history\(\)/);
+ assert.match(migration,/to_jsonb\(e\) \|\| jsonb_build_object\(/);
+ assert.match(migration,/'director_name'/);
  assert.match(migration,/r\.result_data->>'director_name'/);
- assert.match(migration,/new\.source_record_key =/);
- assert.match(migration,/if v_director_name is not null then\s+new\.director_name := v_director_name;/);
- assert.match(migration,/before insert or update of source_record_key/i);
- assert.match(migration,/grant execute on function public\.set_academic_history_enrollment_director_name\(\) to authenticated/i);
+ assert.match(migration,/e\.source_record_key =/);
+ assert.match(migration,/'academic-year-closure:'/);
+});
+
+test('correcção mantém compatibilidade com restauros integrais antigos',()=>{
+ assert.doesNotMatch(migration,/alter table public\.academic_history_enrollments/i);
+ assert.doesNotMatch(migration,/create trigger/i);
+ assert.doesNotMatch(migration,/drop trigger/i);
+ assert.doesNotMatch(history,/foreign_language,director_name,attempt_number/);
 });
