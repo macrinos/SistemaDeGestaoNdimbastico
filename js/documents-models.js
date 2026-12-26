@@ -425,7 +425,7 @@
       + '<div style="font-size:' + _fs + ';line-height:1.6;font-weight:600;color:#333">'    + (Sv.cab2 || '') + '</div>'
       + '<div style="font-size:' + _fs + ';line-height:1.6;font-weight:600;color:#333">'    + (Sv.cab3 || '') + '</div>'
       + '<div style="font-size:' + _fs + ';line-height:1.6;font-weight:600;color:#333">'    + (Sv.cab4 || '') + '</div>'
-      + '<div style="font-size:' + _fst + ';font-weight:bold;margin-top:3px;letter-spacing:.5px;color:#111;border-bottom:1px solid #ccc;padding-bottom:3px">' + (Sv.cab5 || '') + '</div>'
+      + '<div style="font-size:' + _fst + ';font-weight:bold;margin-top:3px;letter-spacing:.5px;color:#111;border-bottom:1px solid #ccc;padding-bottom:3px">' + (Sv.escola || '') + '</div>'
       + '</div>';
 
     // ── Cabeçalho especial Pauta Geral ──────────────────────────
@@ -447,7 +447,7 @@
           + tipoPauta + ' NÚMERO &nbsp; ' + numPauta + ' &nbsp;/ &nbsp;' + anoLect
         + '</div>'
         + '<div style="text-align:center;font-weight:700;font-size:11px;letter-spacing:.4px;color:#111;margin-bottom:4px;border-bottom:1px solid #ccc;padding-bottom:4px;text-transform:uppercase">'
-          + (Sv.cab5 || '').toUpperCase()
+          + (Sv.escola || '').toUpperCase()
         + '</div>'
         + '<div style="display:flex;justify-content:space-between;align-items:center;font-size:' + _fsInfo + ';font-weight:600;color:#111;padding:3px 0;flex-wrap:nowrap;gap:4px;text-transform:uppercase">'
           + '<span>ANO LECTIVO: <strong>' + anoLect + '</strong></span>'
@@ -660,7 +660,7 @@
 
     return '<div style="border:1.5px solid #333;border-radius:2mm;padding:2mm;background:white;color:#111;box-sizing:border-box;overflow:hidden;font-family:' + _ff + ';display:flex;flex-direction:column;">'
       + '<div style="text-align:center;border-bottom:1px solid #bbb;padding-bottom:1mm;margin-bottom:1mm;flex-shrink:0;">'
-      + '<div style="font-weight:bold;font-size:7px;color:#111;line-height:1.2">' + (Sv.cab5 || Sv.cab1 || 'SGE') + '</div>'
+      + '<div style="font-weight:bold;font-size:7px;color:#111;line-height:1.2">' + (Sv.escola || '') + '</div>'
       + '<div style="font-size:6.5px;font-weight:bold;color:#1e40af;letter-spacing:.3px">BOLETIM — ' + tri + 'º TRIMESTRE</div>'
       + '</div>'
       + '<div style="font-size:7px;border-bottom:1px solid #ddd;padding-bottom:1mm;margin-bottom:1mm;flex-shrink:0;line-height:1.4">'
