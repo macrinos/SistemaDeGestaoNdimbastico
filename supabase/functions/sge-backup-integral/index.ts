@@ -109,8 +109,7 @@ Deno.serve(async(req:Request)=>{
      let query=admin.from(table).select("*",{count:total===null&&offset===0?"exact":undefined});
      for(const key of entry[1])query=query.order(key,{ascending:true});
      const remainingMs=Math.max(250,deadline-performance.now());
-     const signal=typeof AbortSignal.timeout==="function"
-      ?AbortSignal.timeout(Math.max(250,Math.min(5000,remainingMs))):undefined;
+     const signal=AbortSignal.timeout(Math.max(250,Math.min(5000,remainingMs)));
      const result=await query.range(offset,offset+pageLimit-1).abortSignal(signal);
      const {data,error,count}=result;
      if(error){
