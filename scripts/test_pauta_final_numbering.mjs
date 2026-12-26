@@ -6,7 +6,8 @@ const start = source.indexOf('  function pautaShiftKey');
 const end = source.indexOf('  function writeFinalPautaHeader', start);
 assert.ok(start >= 0 && end > start, 'Funções de numeração não encontradas no motor.');
 const norm = value => String(value || '').normalize('NFD')
-  .replace(/[\\u0300-\\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  .split('').filter(char => char.charCodeAt(0) < 768 || char.charCodeAt(0) > 879)
+  .join('').toLowerCase().replace(/[^a-z0-9]/g, '');
 const calculatePautaNumber = new Function('norm', source.slice(start, end) + '; return calculatePautaNumber;')(norm);
 
 const students = [];
@@ -44,6 +45,6 @@ const separateShifts = [
 assert.equal(calculatePautaNumber(separateShifts, '7', 'B', 'Tarde'), 1);
 assert.equal(calculatePautaNumber(separateShifts, '8', 'A', 'Tarde'), 2);
 
-assert.match(source, /MUNICÍPIO DA CATUMBELA/);
-assert.match(source, /writeFinalPautaHeader\\(pkg, map, pautaNumber, window\\.S\\.ano\\)/);
+assert.ok(source.includes('MUNICÍPIO DA CATUMBELA'));
+assert.ok(source.includes('writeFinalPautaHeader(pkg, map, pautaNumber, window.S.ano)'));
 console.log('PASS: ' + cases.length + ' sequências de turno/turma, separação de turnos e cabeçalho municipal.');
