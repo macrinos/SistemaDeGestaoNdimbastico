@@ -697,7 +697,6 @@ function _sgeSetReadCache(key, value) {
 }
 
 function _sgeMarkCfgPermissionDenied(error) {
-  const code = String(error && error.code || '');
   const message = String(error && error.message || error || '');
   if (!/permission denied for table cfg/i.test(message)) return false;
   _sgeCfgPermissionDenied = true;
