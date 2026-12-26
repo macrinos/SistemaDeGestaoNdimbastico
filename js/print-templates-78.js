@@ -33,7 +33,7 @@ function termOrderNumber(student,allStudents){
 }
 function header(title,meta,compact){
  const st=S();
- const lines=[st.cab1||'REPÚBLICA DE ANGOLA',st.cab2||'GOVERNO PROVINCIAL DE BENGUELA',st.cab3||'GABINETE PROVINCIAL DA EDUCAÇÃO',st.cab4||'DIRECÇÃO MUNICIPAL DA EDUCAÇÃO',st.cab5||st.escola||''];
+ const lines=[st.cab1||'REPÚBLICA DE ANGOLA',st.cab2||'GOVERNO PROVINCIAL DE BENGUELA',st.cab3||'GABINETE PROVINCIAL DA EDUCAÇÃO',st.cab4||'DIRECÇÃO MUNICIPAL DA EDUCAÇÃO',st.escola||''];
  const insignia=st.insignia?'<div class="official-insignia"><img src="'+esc(st.insignia)+'" alt="Insígnia da República de Angola"></div>':'';
  return '<header class="official '+(compact?'compact':'')+'">'+insignia+'<div class="school-lines">'+lines.map((x,i)=>'<div class="sl s'+i+'">'+esc(x)+'</div>').join('')+'</div><div class="doc-title">'+esc(title)+'</div>'+(meta?'<div class="doc-meta">'+meta+'</div>':'')+'</header>';
 }
