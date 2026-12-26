@@ -44,6 +44,8 @@
   // de foco/visibilidade. As alterações VIP propagam-se aos outros dispositivos
   // no máximo após este intervalo, sem polling contínuo.
   let _automaticLogsControlCheckedAt = 0;
+  let _automaticLogsControlClient = null;
+  let _automaticLogsControlUserId = '';
   const _AUTOMATIC_LOGS_CONTROL_REFRESH_MS = 60000;
 
   function _debounce(key, fn, delay) {
@@ -89,16 +91,29 @@
   async function _loadAutomaticLogsControl(options) {
     if (window.__SGE_AUTO_LOGS_ENABLED === undefined) _setAutomaticLogsEnabled(false);
     const force = options === true || !!(options && options.force === true);
+    const fb = _SB();
+    const client = fb && fb.db && fb.db._supabaseClient;
+    const user = _currentUser();
+    if (!client || typeof client.rpc !== 'function' || !user) {
+      _automaticLogsControlCheckedAt = 0;
+      _automaticLogsControlClient = null;
+      _automaticLogsControlUserId = '';
+      _setAutomaticLogsEnabled(false);
+      return false;
+    }
+    const userId = String(user.id || user.uid || user.email || '');
+    // O estado remoto é específico da instância Supabase e da sessão.
+    // Nunca reutilizar o throttle/estado de outro projecto ou utilizador.
+    if (_automaticLogsControlClient !== client || _automaticLogsControlUserId !== userId) {
+      _automaticLogsControlClient = client;
+      _automaticLogsControlUserId = userId;
+      _automaticLogsControlCheckedAt = 0;
+      _setAutomaticLogsEnabled(false);
+    }
     const now = Date.now();
     if (!force && _automaticLogsControlCheckedAt &&
         now - _automaticLogsControlCheckedAt < _AUTOMATIC_LOGS_CONTROL_REFRESH_MS) {
       return _automaticLogsEnabled();
-    }
-    const fb = _SB();
-    const client = fb && fb.db && fb.db._supabaseClient;
-    if (!client || typeof client.rpc !== 'function' || !_currentUser()) {
-      _setAutomaticLogsEnabled(false);
-      return false;
     }
     // Marcar a tentativa antes do pedido: uma falha de rede não deve originar
     // uma chamada RPC em cada evento visibilitychange.
@@ -3300,6 +3315,9 @@
       _inicializado = false; _prevCountPendentes = -1;
       // Logout também fecha a autorização local da automação e cancela retries pendentes.
       _setAutomaticLogsEnabled(false);
+      _automaticLogsControlCheckedAt = 0;
+      _automaticLogsControlClient = null;
+      _automaticLogsControlUserId = '';
       if (_priorityNotesRetryTimer) clearTimeout(_priorityNotesRetryTimer);
       _priorityNotesRetryTimer = null;
       if (_localWriteTimer) clearTimeout(_localWriteTimer);
