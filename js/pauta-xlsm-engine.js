@@ -1168,25 +1168,25 @@
       overlay.style.cssText='position:fixed;inset:0;z-index:100000;display:flex;align-items:center;justify-content:center;padding:12px;background:rgba(0,0,0,.62);overflow:auto;';
       const dialog=doc.createElement('section');
       dialog.setAttribute('role','dialog');dialog.setAttribute('aria-modal','true');dialog.setAttribute('aria-labelledby','sge-pauta-config-title');
-      dialog.style.cssText='width:min(900px,100%);max-height:calc(100vh - 24px);overflow:auto;box-sizing:border-box;padding:22px;border-radius:14px;background:var(--card-bg,#fff);color:var(--text-color,#20242b);box-shadow:0 18px 60px rgba(0,0,0,.3);font:inherit;';
+      dialog.style.cssText='width:min(900px,100%);max-height:calc(100vh - 24px);overflow:auto;box-sizing:border-box;padding:22px;border-radius:14px;background:#fff;color:#20242b;color-scheme:light;box-shadow:0 18px 60px rgba(0,0,0,.3);font:inherit;';
       const title=doc.createElement('h2');title.id='sge-pauta-config-title';title.textContent='Confirmar língua da turma e dados da pauta';title.style.cssText='margin:0 0 8px;font-size:1.2rem;';
       const intro=doc.createElement('p');intro.textContent='Confirme os dados gerais e os professores antes de gerar o ficheiro XLSM.';intro.style.cssText='margin:0 0 14px;line-height:1.45;';
       const summary=doc.createElement('div');summary.style.cssText='display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;';
-      const info=(label,value)=>{const item=doc.createElement('span');item.style.cssText='padding:7px 10px;border-radius:7px;background:rgba(127,127,127,.12);font-size:.9rem;';item.textContent=label+': '+value;summary.appendChild(item);};
+      const info=(label,value)=>{const item=doc.createElement('span');item.style.cssText='padding:7px 10px;border-radius:7px;background:#f1f3f5;color:#20242b;font-size:.9rem;';item.textContent=label+': '+value;summary.appendChild(item);};
       info('Classe',context.classLabel);info('Turma',context.group);info('Ano lectivo',context.year);info('Alunos',context.students.length);
       dialog.append(title,intro,summary);
       const section=label=>{const h=doc.createElement('h3');h.textContent=label;h.style.cssText='font-size:1rem;margin:16px 0 8px;';dialog.appendChild(h);};
       section('Dados gerais');
       const fields=doc.createElement('div');fields.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;';
       const controls={};
-      const addField=(key,label,value)=>{const wrap=doc.createElement('label');wrap.style.cssText='display:flex;flex-direction:column;gap:5px;font-size:.9rem;font-weight:600;';const span=doc.createElement('span');span.textContent=label;const input=doc.createElement('input');input.type='text';input.value=value||'';input.dataset.field=key;input.style.cssText='width:100%;box-sizing:border-box;padding:9px;border:1px solid #9aa4b2;border-radius:7px;background:transparent;color:inherit;font:inherit;font-weight:400;';wrap.append(span,input);fields.appendChild(wrap);controls[key]=input;};
+      const addField=(key,label,value)=>{const wrap=doc.createElement('label');wrap.style.cssText='display:flex;flex-direction:column;gap:5px;font-size:.9rem;font-weight:600;';const span=doc.createElement('span');span.textContent=label;const input=doc.createElement('input');input.type='text';input.value=value||'';input.dataset.field=key;input.style.cssText='width:100%;box-sizing:border-box;padding:9px;border:1px solid #9aa4b2;border-radius:7px;background:#fff;color:#20242b;font:inherit;font-weight:400;';wrap.append(span,input);fields.appendChild(wrap);controls[key]=input;};
       addField('shift','Turno',context.metadata.shift);addField('room','Sala',context.metadata.room);addField('director','Director de Turma',context.metadata.director);
       dialog.appendChild(fields);
       section('Língua estrangeira');
-      const langSummary=doc.createElement('p');langSummary.style.cssText='margin:0 0 8px;padding:10px;border-radius:7px;background:rgba(127,127,127,.10);';
+      const langSummary=doc.createElement('p');langSummary.style.cssText='margin:0 0 8px;padding:10px;border-radius:7px;background:#f1f3f5;color:#20242b;';
       const updateLangSummary=kind=>{langSummary.textContent='Inglês: '+counts.en+' aluno(s) · Francês: '+counts.fr+' aluno(s)'+(choice.tie?' · Empate detectado':' · Predominante: '+languageLabel(choice.kind))+' · Seleccionada: '+languageLabel(kind);};
       updateLangSummary(defaultKind);dialog.appendChild(langSummary);
-      const langSelect=doc.createElement('select');langSelect.setAttribute('aria-label','Língua estrangeira da turma');langSelect.style.cssText='padding:9px;border:1px solid #9aa4b2;border-radius:7px;background:transparent;color:inherit;font:inherit;';
+      const langSelect=doc.createElement('select');langSelect.setAttribute('aria-label','Língua estrangeira da turma');langSelect.style.cssText='padding:9px;border:1px solid #9aa4b2;border-radius:7px;background:#fff;color:#20242b;font:inherit;opacity:1;color-scheme:light;';
       [['en','Inglês'],['fr','Francês']].forEach(([value,label])=>{const o=doc.createElement('option');o.value=value;o.textContent=label;langSelect.appendChild(o);});
       langSelect.value=defaultKind;dialog.appendChild(langSelect);
       const warnings=doc.createElement('ul');warnings.style.cssText='margin:10px 0;padding-left:20px;font-size:.9rem;';
@@ -1209,7 +1209,7 @@
       section('Disciplinas, professores e notas');
       const table=doc.createElement('table');table.style.cssText='width:100%;border-collapse:collapse;font-size:.88rem;';
       const thead=doc.createElement('thead');const hr=doc.createElement('tr');
-      ['Disciplina','Professor','Alunos com notas'].forEach(label=>{const th=doc.createElement('th');th.textContent=label;th.style.cssText='text-align:left;padding:8px;border-bottom:1px solid #9aa4b2;';hr.appendChild(th);});
+      ['Disciplina','Professor','Alunos com notas'].forEach(label=>{const th=doc.createElement('th');th.textContent=label;th.style.cssText='text-align:left;padding:8px;border-bottom:1px solid #9aa4b2;background:#344256;color:#fff;';hr.appendChild(th);});
       thead.appendChild(hr);table.appendChild(thead);const tbody=doc.createElement('tbody');table.appendChild(tbody);
       const selects=[];
       const noteCount=(index,discipline,kind)=>context.students.filter(student=>{
@@ -1230,9 +1230,9 @@
       const buildRows=kind=>{
         tbody.replaceChildren();selects.length=0;
         context.getDisciplines(kind).forEach((discipline,index)=>{
-          const tr=doc.createElement('tr');const td1=doc.createElement('td');td1.textContent=discipline;td1.style.cssText='padding:7px;border-bottom:1px solid rgba(127,127,127,.25);';
+          const tr=doc.createElement('tr');const td1=doc.createElement('td');td1.textContent=discipline;td1.style.cssText='padding:7px;border-bottom:1px solid #d7dce2;color:#20242b;';
           const td2=doc.createElement('td');const select=doc.createElement('select');select.setAttribute('aria-label','Professor de '+discipline);select.style.cssText='width:100%;min-width:180px;padding:7px;border:1px solid #9aa4b2;border-radius:6px;background:transparent;color:inherit;font:inherit;';fillTeacherOptions(select,discipline);td2.appendChild(select);
-          const td3=doc.createElement('td');td3.textContent=noteCount(index,discipline,kind)+'/'+context.students.length;td3.style.cssText='padding:7px;white-space:nowrap;border-bottom:1px solid rgba(127,127,127,.25);';
+          const td3=doc.createElement('td');td3.textContent=noteCount(index,discipline,kind)+'/'+context.students.length;td3.style.cssText='padding:7px;white-space:nowrap;border-bottom:1px solid #d7dce2;color:#20242b;';
           tr.append(td1,td2,td3);tbody.appendChild(tr);selects.push(select);
         });
       };
