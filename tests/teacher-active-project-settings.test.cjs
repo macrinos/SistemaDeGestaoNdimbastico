@@ -79,7 +79,11 @@ test('Guardar dados persiste apenas ano lectivo e definições no Supabase, sem 
   assert.ok(at >= 0 && end > at, 'Acção save_teacher_settings não encontrada.');
   const action = edge.slice(at, end);
   assert.match(action, /next\.ano=ano/);
-  assert.match(action, /next\.cfg=cfg/);
+  assert.match(action, /next\.cfg=nextCfg/);
+  assert.match(action, /if\(cfg\.col==="Colégio Nº 4016 BLA Raúl David - Catumbela"&&currentCfg\.col\)nextCfg\.col=currentCfg\.col/);
+  assert.match(action, /ano==="2026\/2027"&&currentYear\?currentYear:ano/);
+  assert.match(action, /settings:\{ano:next\.ano,cfg:next\.cfg\}/);
+  assert.match(html, /if\(result\.settings\.cfg&&typeof result\.settings\.cfg==='object'/);
   assert.match(action, /JSON\.parse\(JSON\.stringify\(old\.data\)\)/);
   assert.match(action, /\.eq\("updated_at",old\.updated_at\)/);
   assert.doesNotMatch(action, /syncTeacherRoster|next\.profs\s*=/);
