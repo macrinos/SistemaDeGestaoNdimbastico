@@ -95,7 +95,7 @@
   function sequenceGroups(groups){
     const counters=new Map(),result=new Map();
     groups.forEach(g=>{
-      const period=norm(periodOf(g));
+      const period=(g.classe==='EJA1'||g.classe==='EJA2')?'noite':norm(periodOf(g));
       const next=(counters.get(period)||0)+1;counters.set(period,next);
       result.set(String(g.classe)+'\u0000'+String(g.turma),next);
     });
