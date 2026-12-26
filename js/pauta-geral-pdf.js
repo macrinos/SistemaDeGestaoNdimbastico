@@ -436,8 +436,10 @@
     const expected=group.classe==='EJA1'?11:12;
     if(disciplines.length!==expected)throw new Error('O SGE disponibilizou '+disciplines.length+' disciplinas para '+group.classe+'; eram esperadas '+expected+'.');
     if(subjects.length!==12)throw new Error('O modelo Excel oficial deve conter 12 grupos disciplinares; foram encontrados '+subjects.length+'.');
+    const averageDisciplines=new Set((group.classe==='EJA1'||group.classe==='EJA2')
+      ?disciplines.filter(d=>norm(d)!=='ed fisica'):disciplines);
     group.alunos.forEach((student,index)=>{
-      let neg=0,sem=0;
+      let neg=0,sem=0,averageTotal=0;
       const row=firstDataRow+index;
       cellValue(ws.getCell(row,1),index+1);
       cellValue(ws.getCell(row,2),student.processo||'');
@@ -446,29 +448,33 @@
         if(!disc)return;
         const n=window.getN_map(notesMap,student.id,disc,year);
         const mfd=window.calcMFD(n.mt1,n.mt2,n.mt3);
+        let official=null;
         if(model.kind==='transition'){
-          const official=window._sgeNotaFinalOficial(student,disc,n,year,mfd,false);
+          official=window._sgeNotaFinalOficial(student,disc,n,year,mfd,false);
           const vals=[n.mt1,n.mt2,n.mt3,official];
           vals.forEach((v,i)=>cellValue(ws.getCell(row,col+i),v==null?'':v));
-          if(official==null)sem++;else if(Number(official)<10)neg++;
         }else{
           const mfed=window.calcNotaFinalEJA({...n,rec:null},mfd);
-          const official=window._sgeNotaFinalOficial(student,disc,n,year,mfd,true);
+          official=window._sgeNotaFinalOficial(student,disc,n,year,mfd,true);
           const vals=[mfd,n.ne,mfed,n.rec,official];
           vals.forEach((v,i)=>cellValue(ws.getCell(row,col+i),v==null?'':v));
-          if(official==null)sem++;else if(Number(official)<10)neg++;
         }
+        if(official==null)sem++;else if(Number(official)<10)neg++;
+        if(averageDisciplines.has(disc))averageTotal+=official==null?0:Number(official);
       });
       const isExam=model.kind==='exam';
       const situation=sem>=5?'Desistido/a':(neg>0?(isExam?'Não Apto/a':'Não Transita'):(isExam?'Apto/a':'Transita'));
-      const average=window.calcMediaGeral(student,notesMap,year);
+      const divisor=group.classe==='EJA1'||group.classe==='EJA2'?11:disciplines.length;
+      const rawAverage=divisor?averageTotal/divisor:0;
+      const average=isExam?Math.round(rawAverage):Math.round(rawAverage*100)/100;
       const avgHeaderCol=(()=>{for(let c=1;c<=ws.columnCount;c++)if(norm(htmlCellText(ws.getCell(15,c).value))==='media')return c;return null;})();
       const honourCol=(()=>{for(let c=1;c<=ws.columnCount;c++)if(norm(htmlCellText(ws.getCell(15,c).value)).includes('quadro de honra'))return c;return null;})();
       const obsCol=(()=>{for(let c=1;c<=ws.columnCount;c++)if(norm(htmlCellText(ws.getCell(15,c).value))==='observacao')return c;return null;})();
-      if(avgHeaderCol)cellValue(ws.getCell(row,avgHeaderCol),average==null?'':average);
+      if(avgHeaderCol)cellValue(ws.getCell(row,avgHeaderCol),average);
       if(obsCol)cellValue(ws.getCell(row,obsCol),situation);
       if(honourCol)cellValue(ws.getCell(row,honourCol),'');
     });
+
     // Remove do PDF todas as linhas de alunos vazias; mantém integralmente o rodapé original.
     const keepRows=[];
     for(let r=1;r<firstDataRow+group.alunos.length;r++)keepRows.push(r);
