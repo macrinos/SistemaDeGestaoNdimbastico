@@ -287,8 +287,16 @@ async function autoReviewImport(importId,parsedRows,currentIndex){
    return;
   }
   if(row.parser_duplicate||nameCounts.get(name)>1)return;
-  if((ctx.duplicates||[]).length){
-   decisions.push({row_id:ctx.row_id,action:'duplicate',note:'Matrícula histórica desta classe/ano já existente.'});
+  const existingEnrollments=ctx.duplicates||[];
+  const sourceGroup=String(context?.import?.source_group||'').trim().toUpperCase();
+  const sourceShift=String(context?.import?.source_shift||'').trim().toLocaleLowerCase('pt-PT');
+  const canUpdateShift=existingEnrollments.length===1
+   &&String(existingEnrollments[0].group_name||'').trim().toUpperCase()===sourceGroup
+   &&String(existingEnrollments[0].shift||'').trim().toLocaleLowerCase('pt-PT')!==sourceShift
+   &&currentMatch.decision==='auto_link';
+  if(existingEnrollments.length&&!canUpdateShift){
+   decisions.push({row_id:ctx.row_id,action:'duplicate',
+    note:'Matrícula histórica já existente. A substituição só é automática quando a identidade actual é única, a turma coincide e apenas o turno é diferente.'});
    return;
   }
   const historyCandidates=(ctx.candidates||[]).map(x=>({id:x.id,name:x.full_name,process_number:x.process_number||''}));
