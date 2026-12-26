@@ -165,7 +165,7 @@
     }
   }
   function init(){
-    const actions=$('.eval-actions');
+    const actions=document.querySelector('.eval-actions');
     if(!actions||$('btn-pg-pdf')) return;
     const single=document.createElement('button');
     single.type='button';single.id='btn-pg-pdf';single.className='btn btn-p btn-sm';single.textContent='📄 PDF';
