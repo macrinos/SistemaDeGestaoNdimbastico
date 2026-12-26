@@ -1116,16 +1116,19 @@ async function getStudentHistory(currentStudentId,options){
  let fallbackRecords=null;
  if(!force||fallbackToCache){
   const memory=studentHistoryMemoryCache.get(context.key);
-  if(memory&&memory.generation===context.generation){
-   if(!force)return memory.records;
-   fallbackRecords=memory.records;
+  if(memory){
+   if(memory.generation===context.generation&&!force)return memory.records;
+   if(force&&fallbackToCache)fallbackRecords=memory.records;
   }
   try{
    const local=window.dbGet?await window.dbGet('cfg',context.key):null;
-   if(local&&Array.isArray(local.records)&&(String(local.syncGeneration||'0')===context.generation||navigator.onLine===false)){
-    studentHistoryMemoryCache.set(context.key,{generation:String(local.syncGeneration||'0'),records:local.records});
-    if(!force)return local.records;
-    fallbackRecords=local.records;
+   if(local&&Array.isArray(local.records)){
+    const generationMatches=String(local.syncGeneration||'0')===context.generation;
+    if(!force&&(generationMatches||navigator.onLine===false)){
+     studentHistoryMemoryCache.set(context.key,{generation:String(local.syncGeneration||'0'),records:local.records});
+     return local.records;
+    }
+    if(force&&fallbackToCache)fallbackRecords=local.records;
    }
   }catch(error){console.warn('[Histórico Escolar] Não foi possível ler a cache local do aluno:',error);}
  }
