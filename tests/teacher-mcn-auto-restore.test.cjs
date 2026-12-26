@@ -47,20 +47,20 @@ test('a importação mantém os dados operacionais e remove apenas vínculos Aut
   assert.match(restore, /delete copy\.authUserId/);
   assert.match(restore, /delete imported\.removedTeacherAccountIds/);
   assert.match(restore, /delete imported\.removedTeacherIds/);
-  assert.match(restore, /roster:imported,restore_from_mcn:true/);
+  assert.match(restore, /roster:imported/);
   assert.match(restore, /saved\.restoredFromMcn!==true/);
 });
 
 test('o servidor só aceita o bootstrap MCN do Administrador VIP e com professores', () => {
-  const save = section(edge, 'if(action==="save_teacher_roster")', 'if(action==="sync_teachers")');
-  assert.match(save, /if\(b\.restore_from_mcn===true\)/);
+  const save = section(edge, 'if(action==="restore_mcn_teacher_roster"||action==="save_teacher_roster")', 'if(action==="sync_teachers")');
+  assert.match(save, /if\(action==="restore_mcn_teacher_roster"\)/);
   assert.match(save, /if\(!isVip\)return response\(403/);
   assert.match(save, /if\(!roster\.profs\.length\)return response\(400/);
   assert.match(save, /t\.authUserId/);
 });
 
 test('o servidor recusa substituir qualquer dado operacional já existente no destino', () => {
-  const save = section(edge, 'if(action==="save_teacher_roster")', 'if(action==="sync_teachers")');
+  const save = section(edge, 'if(action==="restore_mcn_teacher_roster"||action==="save_teacher_roster")', 'if(action==="sync_teachers")');
   assert.match(save, /destinationHasTeacherData/);
   assert.match(save, /if\(destinationHasTeacherData\)return response\(409/);
   assert.match(save, /unknownData/);
@@ -71,7 +71,7 @@ test('o servidor recusa substituir qualquer dado operacional já existente no de
 });
 
 test('o bootstrap usa escrita condicional e não sincroniza contas Auth entre projectos', () => {
-  const save = section(edge, 'if(action==="save_teacher_roster")', 'if(action==="sync_teachers")');
+  const save = section(edge, 'if(action==="restore_mcn_teacher_roster"||action==="save_teacher_roster")', 'if(action==="sync_teachers")');
   assert.match(save, /\.eq\("updated_at",old\.updated_at\)/);
   assert.match(save, /\.insert\(\{id:"main",data:roster,updated_at:updatedAt\}\)/);
   assert.match(save, /restoredFromMcn:true/);
