@@ -151,7 +151,7 @@
     Array.from(body.rows).forEach(row=>{
       const cells=Array.from(row.cells);
       for(let d=subjectHeads.length-1;d>=0;d--){
-        const mfed=cells[2+d*4+2],resource=cells[2+d*4+3];
+        const mfed=cells[3+d*4+2],resource=cells[3+d*4+3];
         if(!mfed||!resource)throw new Error('Uma linha de aluno não contém as quatro classificações da disciplina '+(d+1)+'.');
         const official=String(mfed.getAttribute('data-final-oficial')||'').trim();
         const note=document.createElement('td');
@@ -215,7 +215,7 @@
 
     // Cabeçalho institucional original do SGE: não acrescentar um segundo título.
     const heading=Array.from(clone.querySelectorAll('div')).find(el=>
-      el.children.length===1&&String(el.textContent||'').includes('NÚMERO'));
+      el.children.length===0&&String(el.textContent||'').includes('NÚMERO'));
     if(!heading)throw new Error('O cabeçalho oficial da Pauta Geral não foi encontrado.');
     if(!String(heading.textContent||'').includes(String(sequence)))
       throw new Error('O cabeçalho oficial não recebeu o número sequencial '+sequence+'.');
@@ -256,15 +256,21 @@
         if(index===0)cell.style.width='12mm';
         else if(index===1)cell.style.width='18mm';
         else if(index===2)cell.style.width='88mm';
-        else cell.style.width=subjectWidth.toFixed(3)+'mm';
+        else if(index<3+subjectCols)cell.style.width=subjectWidth.toFixed(3)+'mm';
+        else cell.style.width=(group.classe==='9'||group.classe==='EJA2'?'21mm':'17mm');
       });
     });
-    Array.from(head.rows).forEach(row=>Array.from(row.cells).forEach((cell,index)=>{
-      if(index===0)cell.style.width='12mm';
-      else if(index===1)cell.style.width='18mm';
-      else if(index===2)cell.style.width='88mm';
-      else cell.style.width=subjectWidth.toFixed(3)+'mm';
-    }));
+    const firstHeaderRow=head.rows[0];
+    if(firstHeaderRow){
+      Array.from(firstHeaderRow.cells).forEach((cell,index)=>{
+        if(index===0)cell.style.width='12mm';
+        else if(index===1)cell.style.width='18mm';
+        else if(index===2)cell.style.width='88mm';
+        else if(index<3+subjectCount)cell.style.width=(subjectWidth*model.subjectColumns).toFixed(3)+'mm';
+        else cell.style.width=(group.classe==='9'||group.classe==='EJA2'?'21mm':'17mm');
+      });
+    }
+    if(head.rows[1])Array.from(head.rows[1].cells).forEach(cell=>cell.style.width=subjectWidth.toFixed(3)+'mm');
     // O cabeçalho institucional e o título da pauta mantêm Arial e 14 pt.
     clone.querySelectorAll(':scope > div').forEach(el=>{
       el.style.maxWidth='none';
@@ -313,7 +319,7 @@
       document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
       window.toast?.('Pauta PDF gerada: '+group.alunos.length+' alunos.','success');
     }catch(error){window.toast?.('Erro ao gerar PDF: '+(error.message||error),'error');}
-    finally{if(window.S)window.S.pautaNumero=oldNumber||'';if(btn)btn.disabled=false;}
+    finally{if(window.S)window.S.pautaNumero=oldNumber||'';try{if(typeof window.loadPG==='function')await window.loadPG();}catch(restoreError){window.toast?.('Não foi possível restaurar o cabeçalho da pauta: '+(restoreError.message||restoreError),'error');}if(btn)btn.disabled=false;}
   }
   async function exportAll(){
     const btn=$('btn-pg-pdf-all'),c=$('pg-cls'),t=$('pg-trm');
@@ -340,6 +346,7 @@
       window.toast?.(groups.length+' pautas exportadas para ZIP.','success');
     }catch(error){window.toast?.('Erro ao gerar pautas: '+(error.message||error),'error');}
     finally{
+      if(window.S)window.S.pautaNumero=oldNumber||'';
       try{
         if(c&&t&&oldC){
           c.value=oldC;c.dispatchEvent(new Event('change',{bubbles:true}));
@@ -349,7 +356,6 @@
           if(typeof window.loadPG==='function')await window.loadPG();
         }
       }catch(restoreError){window.toast?.('Não foi possível restaurar a pauta seleccionada: '+(restoreError.message||restoreError),'error');}
-      if(window.S)window.S.pautaNumero=oldNumber||'';
       if(btn)btn.disabled=false;
     }
   }
