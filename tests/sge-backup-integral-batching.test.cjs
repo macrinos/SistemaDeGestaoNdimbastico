@@ -487,3 +487,71 @@ test('o restauro mantém configurações locais que não existem no ZIP', async 
   assert.equal(applied.length, 1);
   assert.equal(applied[0].row.v.custom, true);
 });
+
+
+function extractRestoreStageBatchers() {
+  const start = client.indexOf('const RESTORE_STAGE_MAX_ROWS = 500;');
+  const end = client.indexOf('async function restoreRemote', start);
+  assert.ok(start >= 0 && end > start, 'As funções de divisão dos blocos de restauro devem existir.');
+  const source = client.slice(start, end);
+  return new Function('TextEncoder', source +
+    ' return { buildRestoreStageBatches, buildLegacyRestoreStageBatches, selectRestoreStageBatches };'
+  )(TextEncoder);
+}
+
+test('o staging remoto limita os blocos por bytes sem perder linhas nem exceder 500 registos', () => {
+  const { buildRestoreStageBatches } = extractRestoreStageBatchers();
+  const rows = Array.from({ length: 896 }, (_, id) => ({
+    id: String(id),
+    raw_student_data: { full_name: 'Aluno '.repeat(4) + 'x'.repeat(18000) }
+  }));
+  const batches = buildRestoreStageBatches(rows);
+  assert.ok(batches.length > 2);
+  assert.equal(batches.reduce((total, block) => total + block.length, 0), rows.length);
+  assert.ok(batches.every(block => block.length > 0 && block.length <= 500));
+  for (const block of batches) {
+    const bytes = new TextEncoder().encode(JSON.stringify(block)).length;
+    assert.ok(bytes <= 768 * 1024, 'Um bloco excedeu 768 KiB: ' + bytes);
+  }
+  const restored = batches.flat();
+  for (let index = 0; index < rows.length; index++) assert.equal(restored[index].id, rows[index].id);
+});
+
+test('tabelas pequenas mantêm blocos de 500 linhas e são compatíveis com restauros anteriores', () => {
+  const { buildRestoreStageBatches, selectRestoreStageBatches } = extractRestoreStageBatchers();
+  const rows = Array.from({ length: 1201 }, (_, id) => ({ id }));
+  const batches = buildRestoreStageBatches(rows);
+  assert.equal(batches.length, 3);
+  assert.equal(batches[0].length, 500);
+  assert.equal(batches[1].length, 500);
+  assert.equal(batches[2].length, 201);
+
+  // Um worker pode concluir o bloco 1 antes do bloco 0. Como a divisão
+  // adaptativa e a antiga são idênticas, a retoma continua determinística.
+  const staged = new Map([['small:1', 500]]);
+  const resumed = selectRestoreStageBatches(rows, staged, 'small');
+  assert.equal(resumed[0].length, 500);
+  assert.equal(resumed[1].length, 500);
+  assert.equal(resumed[2].length, 201);
+});
+
+test('a retoma reconhece blocos antigos de 500 linhas e blocos adaptativos por bytes', () => {
+  const { buildRestoreStageBatches, selectRestoreStageBatches } = extractRestoreStageBatchers();
+  const rows = Array.from({ length: 896 }, (_, id) => ({
+    id: String(id),
+    raw_student_data: { full_name: 'x'.repeat(18000) }
+  }));
+  const adaptive = buildRestoreStageBatches(rows);
+  const legacyStaged = new Map([['archive:0', 500], ['archive:1', 396]]);
+  const legacyResume = selectRestoreStageBatches(rows, legacyStaged, 'archive');
+  assert.equal(legacyResume.length, 2);
+  assert.equal(legacyResume[0].length, 500);
+  assert.equal(legacyResume[1].length, 396);
+
+  const adaptiveStaged = new Map(adaptive.slice(0, 3).map((block, index) => ['archive:' + index, block.length]));
+  const adaptiveResume = selectRestoreStageBatches(rows, adaptiveStaged, 'archive');
+  assert.equal(adaptiveResume.length, adaptive.length);
+  for (let index = 0; index < adaptive.length; index++) {
+    assert.equal(adaptiveResume[index].length, adaptive[index].length);
+  }
+});
