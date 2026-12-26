@@ -261,7 +261,8 @@
     } catch(error) { console.debug('[SGE] Painel de progresso indisponível:',error); }
   }
   function finishProgress(title, detail, failed) {
-    updateProgress(title,detail,failed?0:100);
+    const currentPercent=_progressPanel?parseFloat(_progressPanel.querySelector('[data-role="percent"]').textContent)||0:0;
+    updateProgress(title,detail,failed?currentPercent:100);
     if(_progressPanel) { const bar=_progressPanel.querySelector('[data-role="bar"]'); if(bar) bar.style.background=failed?'#dc6b6b':'#16a36a'; }
     _progressHideTimer=setTimeout(()=>{if(_progressPanel)_progressPanel.style.display='none';_progressHideTimer=null;},failed?9000:4500);
   }
