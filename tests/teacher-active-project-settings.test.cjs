@@ -84,7 +84,7 @@ test('ao carregar um roster sem alterações locais, as definições remotas pre
   const at = html.indexOf('async function refreshRemote(options){');
   const end = html.indexOf('window.__SGE_TEACHERS_QUEUE_SYNC', at);
   const fn = html.slice(at, end);
-  assert.match(fn, /DB\.cfg=settingsOnlyLocalChange[\s\S]*?:\(DB\.cfg&&typeof DB\.cfg==='object'&&!Array\.isArray\(DB\.cfg\)\?DB\.cfg:\{\}\)/);
+  assert.match(fn, /DB\.cfg=settingsOnlyLocalChange\?Object\.assign\(\{\},remoteSettings,localSettings\):remoteSettings/);
   assert.match(fn, /const localSettings=settingsOnlyLocalChange&&/);
 });
 
