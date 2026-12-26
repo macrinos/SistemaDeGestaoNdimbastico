@@ -446,8 +446,8 @@
         + '<div style="text-align:center;font-weight:800;font-size:12px;letter-spacing:.6px;color:#111;margin-bottom:2px;text-transform:uppercase">'
           + tipoPauta + ' NÚMERO &nbsp; ' + numPauta + ' &nbsp;/ &nbsp;' + anoLect
         + '</div>'
-        + '<div style="text-align:center;font-weight:700;font-size:11px;letter-spacing:.4px;color:#111;margin-bottom:4px;border-bottom:1px solid #ccc;padding-bottom:4px;text-transform:uppercase">'
-          + (Sv.escola || '').toUpperCase()
+        + '<div style="text-align:center;font-weight:700;font-size:11px;letter-spacing:.4px;color:#111;margin-bottom:4px;border-bottom:1px solid #ccc;padding-bottom:4px;">'
+          + (Sv.escola || '')
         + '</div>'
         + '<div style="display:flex;justify-content:space-between;align-items:center;font-size:' + _fsInfo + ';font-weight:600;color:#111;padding:3px 0;flex-wrap:nowrap;gap:4px;text-transform:uppercase">'
           + '<span>ANO LECTIVO: <strong>' + anoLect + '</strong></span>'
