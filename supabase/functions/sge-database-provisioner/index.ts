@@ -900,7 +900,7 @@ async function installSchema(connection: Json, userId: string, projectId: string
   if (health.schema_status === "installed" && applied.length === 0) {
     fail("O estado indica esquema instalado, mas não contém o manifesto aplicado. É necessária revisão antes de continuar.", 409);
   }
-  if (previous.commit && previous.commit !== MIGRATION_SOURCE_COMMIT && Array.isArray(previous.applied) && previous.applied.length) {
+  if (Array.isArray(previous.applied) && previous.applied.length && (previous.commit !== MIGRATION_SOURCE_COMMIT || previous.base_commit !== BASE_MIGRATION_SOURCE_COMMIT)) {
     fail("A versão do manifesto mudou depois do início da instalação. É necessária revisão antes de continuar.", 409);
   }
   if (applied.some(path => !MIGRATION_PATHS.includes(path))) fail("O progresso de migração contém referências inválidas.", 409);
@@ -926,6 +926,7 @@ async function installSchema(connection: Json, userId: string, projectId: string
 
   const install: Json = {
     commit: MIGRATION_SOURCE_COMMIT,
+    base_commit: BASE_MIGRATION_SOURCE_COMMIT,
     total: MIGRATION_PATHS.length,
     applied,
     status: "running",
@@ -1168,7 +1169,7 @@ ALTER TABLE public.sge_manual_installation_marker ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.sge_manual_installation_marker FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON TABLE public.sge_manual_installation_marker TO service_role;
 INSERT INTO public.sge_manual_installation_marker (id, source_commit, migration_count)
-VALUES (true, '${MIGRATION_SOURCE_COMMIT}', ${MIGRATION_PATHS.length});
+VALUES (true, '${BASE_MIGRATION_SOURCE_COMMIT}:${MIGRATION_SOURCE_COMMIT}', ${MIGRATION_PATHS.length});
 
 -- A instalação SQL terminou. No gestor SGE, utiliza "Verificar SQL manual"
 -- para registar o estado no Control Plane e continuar com Edge Functions/Auth.
@@ -1538,7 +1539,7 @@ async function verifyManualSchema(connection: Json, userId: string, projectId: s
     "/sge_manual_installation_marker?select=source_commit,migration_count&id=eq.true&limit=1"
   );
   const marker = Array.isArray(markerRows) ? markerRows[0] : null;
-  if (!marker || marker.source_commit !== MIGRATION_SOURCE_COMMIT ||
+  if (!marker || marker.source_commit !== (BASE_MIGRATION_SOURCE_COMMIT + ":" + MIGRATION_SOURCE_COMMIT) ||
       Number(marker.migration_count) !== MIGRATION_PATHS.length) {
     fail("Não encontrei um marcador válido da instalação SQL manual. Confirma que executaste o ficheiro completo e da versão oficial.", 409);
   }
@@ -1546,6 +1547,7 @@ async function verifyManualSchema(connection: Json, userId: string, projectId: s
   const health: Json = record.health && typeof record.health === "object" ? { ...record.health } : {};
   health.schema_install = {
     commit: MIGRATION_SOURCE_COMMIT,
+    base_commit: BASE_MIGRATION_SOURCE_COMMIT,
     total: MIGRATION_PATHS.length,
     applied: [...MIGRATION_PATHS],
     status: "completed",
@@ -1561,7 +1563,7 @@ async function verifyManualSchema(connection: Json, userId: string, projectId: s
     action: "manual_schema_verified",
     resource_type: "project",
     resource_id: record.project_ref,
-    metadata: { source_commit: MIGRATION_SOURCE_COMMIT, migration_count: MIGRATION_PATHS.length }
+    metadata: { source_commit: MIGRATION_SOURCE_COMMIT, base_source_commit: BASE_MIGRATION_SOURCE_COMMIT, migration_count: MIGRATION_PATHS.length }
   });
   return { verified: true, migration_count: MIGRATION_PATHS.length, source_commit: MIGRATION_SOURCE_COMMIT };
 }
