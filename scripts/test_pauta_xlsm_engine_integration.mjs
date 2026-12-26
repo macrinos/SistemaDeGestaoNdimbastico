@@ -833,11 +833,11 @@ if (!coreModelsOnly) {
   await generate('7','7a-transicao.json','modelos/pauta-7.xlsm',{tie:true,languageOverride:'fr',realDialog:true,dialogChoice:'Gerar e descarregar'});
   await generate('7','7a-transicao.json','modelos/pauta-7.xlsm',{cancelLanguage:true,realDialog:true,dialogChoice:'Cancelar'});
   const morningGroups=Array.from('ABCDEFGHIJKLMNOPQ',letter=>['7',letter,'Manhã']);
-  await generate('7','7a-transicao.json','modelos/pauta-7.xlsm',{group:'R',extraTurmas:morningGroups,expectedPautaNumber:18});
+  await generate('7','7a-transicao.json','modelos/pauta-7.xlsm',{extraTurmas:morningGroups,expectedPautaNumber:18});
   const afternoonGroups=[];
   for(const letter of 'ABCDEFGHIJ') afternoonGroups.push(['8',letter,'Tarde']);
   for(const letter of 'ABCDEFG') afternoonGroups.push(['9',letter,'Tarde']);
   await generate('9','9a-exame.json','modelos/pauta-9.xlsm',{group:'H',extraTurmas:afternoonGroups,expectedPautaNumber:18,realDialog:true,dialogChoice:'Gerar e descarregar',changeMetadata:true,shiftOverride:'Tarde'});
-  await generate('EJA2','eja2-exame.json','modelos/pauta-eja2.xlsm',{group:'A',extraTurmas:[['EJA1','A','Noite']],expectedPautaNumber:2,realDialog:true,dialogChoice:'Gerar e descarregar',changeMetadata:true,shiftOverride:'Noite'});
+  await generate('EJA2','eja2-exame.json','modelos/pauta-eja2.xlsm',{extraTurmas:[['EJA1','H','Noite']],expectedPautaNumber:2,realDialog:true,dialogChoice:'Gerar e descarregar',changeMetadata:true,shiftOverride:'Noite'});
   console.log('PASS Confirmação de língua: predominância confirmada, empate resolvido por escolha explícita e cancelamento sem gerar ficheiro.');
 }
