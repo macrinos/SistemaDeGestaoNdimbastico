@@ -131,6 +131,18 @@ test('as operações da Força de Trabalho são verificadas no servidor Edge', (
 });
 
 
+test('o controlo global reduz chamadas repetidas e o painel usa uma única RPC', () => {
+  const sync = read('js/sge-sync.js');
+  const panel = read('js/sge-log-controls.js');
+  const migration = read('supabase/migrations/20261226100000_reduce_redundant_log_control_requests.sql');
+  assert.match(sync, /_AUTOMATIC_LOGS_CONTROL_REFRESH_MS = 60000/);
+  assert.match(sync, /now - _automaticLogsControlCheckedAt < _AUTOMATIC_LOGS_CONTROL_REFRESH_MS/);
+  assert.match(migration, /'automaticEnabled', COALESCE\([\s\S]*sge_log_automation_control/);
+  assert.match(panel, /rpc\('sge_get_log_controls'\)/);
+  assert.doesNotMatch(panel, /rpc\('sge_get_automatic_log_control'\)/);
+  assert.match(panel, /não desliga os registos de infraestrutura gerados pelo próprio Supabase/i);
+});
+
 test('o controlo global de automação é exclusivo do VIP e auditado no servidor', () => {
   const sql = read('supabase/migrations/20261224180000_sge_vip_log_consumption_control.sql');
   const panel = read('js/sge-log-controls.js');
@@ -143,8 +155,10 @@ test('o controlo global de automação é exclusivo do VIP e auditado no servido
   assert.match(panel, /sge_get_automatic_log_control/);
   assert.match(panel, /sge_set_automatic_log_control/);
   assert.match(panel, /data-log-automation/);
-  assert.match(panel, /const automaticEnabled = automationResult\.data === true/,
-    'o painel não interpreta resposta nula como automação activa');
+  assert.match(panel, /const automaticEnabled = !!\(controlsResult\.data && controlsResult\.data\.automaticEnabled === true\)/,
+    'o painel falha fechado se o estado global não vier confirmado');
+  assert.doesNotMatch(panel, /rpc\('sge_get_automatic_log_control'\)/,
+    'o painel não faz uma segunda chamada para obter o mesmo estado');
   assert.match(panel, /if \(previousAutomaticEnabled !== automaticEnabled\)/,
     'o painel propaga também a primeira leitura do estado global');
 });
