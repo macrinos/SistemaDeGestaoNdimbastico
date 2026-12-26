@@ -274,6 +274,7 @@
     const status=result&&result.status;
     if(status==='committed') finishProgress(operation+' concluída','Restauro remoto confirmado',false);
     else if(status==='committed_with_asset_errors') finishProgress(operation+' concluída com avisos','Dados confirmados; alguns ficheiros falharam','warning',true);
+    else if(status==='not_performed') finishProgress(operation+' concluída (local)','Este ZIP não inclui restauro remoto','warning',true);
     else if(status) {
       const details={
         blocked:'Diagnóstico bloqueou o restauro remoto',
