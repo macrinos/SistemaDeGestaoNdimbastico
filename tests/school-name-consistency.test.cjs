@@ -40,9 +40,9 @@ test('O nome da escola vem exclusivamente de Definições → Nome da Escola', (
 });
 
 test('O nome da escola mantém a capitalização definida nas configurações', () => {
-  assert.doesNotMatch(app, /\.escola[^;\\n]*toUpperCase\(\)|toUpperCase\(\)[^;\\n]*\.escola/);
-  assert.doesNotMatch(documents, /\.escola[^;\\n]*toUpperCase\(\)|toUpperCase\(\)[^;\\n]*\.escola/);
-  assert.doesNotMatch(terms78, /\.s4\\{[^}]*text-transform:uppercase/);
+  assert.doesNotMatch(app, /\.escola[^;\n]*toUpperCase\(\)|toUpperCase\(\)[^;\n]*\.escola/);
+  assert.doesNotMatch(documents, /\.escola[^;\n]*toUpperCase\(\)|toUpperCase\(\)[^;\n]*\.escola/);
+  assert.doesNotMatch(terms78, /\.s4\{[^}]*text-transform:uppercase/);
 });
 
 test('A assinatura do Director de Turma fica centrada na impressão e no Excel oficial', () => {
