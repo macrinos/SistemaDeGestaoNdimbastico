@@ -2101,6 +2101,94 @@
     return counts;
   }
 
+  const PAUTA_CLASS_ORDER = ['7', '8', '9', 'EJA1', 'EJA2'];
+  function pautaClassIndex(classCode) {
+    const index = PAUTA_CLASS_ORDER.indexOf(String(classCode || '').trim());
+    return index < 0 ? PAUTA_CLASS_ORDER.length : index;
+  }
+  function getPautaNumber(allStudents, classCode, group, selectedShift) {
+    const groups = new Map();
+    for (const student of Array.isArray(allStudents) ? allStudents : []) {
+      const cls = String(student.classe || '').trim();
+      const turma = String(student.turma || '').trim();
+      if (!cls || !turma || pautaClassIndex(cls) >= PAUTA_CLASS_ORDER.length) continue;
+      const key = cls + '\\u0000' + turma;
+      if (!groups.has(key)) groups.set(key, { classCode: cls, group: turma, students: [] });
+      groups.get(key).students.push(student);
+    }
+    const currentKey = String(classCode || '').trim() + '\\u0000' + String(group || '').trim();
+    if (!groups.has(currentKey)) {
+      throw new Error('Não foi possível determinar a numeração da pauta: a turma actual não consta da lista de alunos do ano lectivo.');
+    }
+    const ordered = [...groups.values()].map(item => ({
+      ...item,
+      shift: norm(getMetadataDefaults(item.students, item.classCode, item.group).shift)
+    }));
+    const current = ordered.find(item => item.classCode + '\\u0000' + item.group === currentKey);
+    const turn = norm(selectedShift || current.shift);
+    if (!turn) throw new Error('Não foi possível determinar o turno da turma para numerar a pauta.');
+    current.shift = turn;
+    const inTurn = ordered.filter(item => item.shift === turn).sort((a, b) =>
+      pautaClassIndex(a.classCode) - pautaClassIndex(b.classCode) ||
+      String(a.group).localeCompare(String(b.group), 'pt', { numeric: true, sensitivity: 'base' })
+    );
+    const position = inTurn.findIndex(item => item.classCode + '\\u0000' + item.group === currentKey);
+    if (position < 0) throw new Error('A turma actual não foi encontrada na sequência do turno seleccionado.');
+    return position + 1;
+  }
+  function findFinalHeaderCell(doc, sharedStrings, pattern, label) {
+    const data = firstByName(doc, 'sheetData');
+    const matches = [];
+    for (const row of getRows(data)) {
+      for (const cell of Array.from(row.children).filter(node => node.localName === 'c')) {
+        const ref = cell.getAttribute('r');
+        const type = cell.getAttribute('t');
+        const value = type === 's'
+          ? (sharedStrings[Number(nodeText(cell))] || '')
+          : type === 'inlineStr'
+            ? Array.from(cell.getElementsByTagNameNS(MAIN_NS, 't')).map(node => node.textContent || '').join('')
+            : nodeText(cell);
+        if (pattern.test(value)) matches.push({ ref, value, row });
+      }
+    }
+    if (matches.length !== 1) {
+      throw new Error('Não foi possível identificar de forma inequívoca a célula «' + label + '» no cabeçalho da Pauta Final (encontradas: ' + matches.length + ').');
+    }
+    return matches[0];
+  }
+  function setFinalPautaHeader(pkg, map, allStudents, classCode, group, year, selectedShift) {
+    const doc = pkg.docs[map.sheets.finalGrade];
+    if (!doc) throw new Error('A folha Pauta Final não está disponível para preencher o cabeçalho.');
+    const pauta = findFinalHeaderCell(doc, pkg.sharedStrings, /PAUTA\s*N[º°o]/i, 'PAUTA Nº');
+    const municipality = findFinalHeaderCell(doc, pkg.sharedStrings, /MUNIC[IÍ]PIO\s+D/i, 'MUNICÍPIO');
+    const number = getPautaNumber(allStudents, classCode, group, selectedShift);
+    const pautaText = 'PAUTA Nº ' + number + ' / ' + String(year || '');
+    const municipalityText = 'MUNICÍPIO DA CATUMBELA';
+    if (pauta.ref === municipality.ref) {
+      const pautaMatch = /PAUTA\s*N[º°o][\s\S]*?(?=MUNIC[IÍ]PIO\s+D)/i.exec(pauta.value);
+      const municipalityMatch = /MUNIC[IÍ]PIO\s+D[\s\S]*$/i.exec(pauta.value);
+      if (!pautaMatch || !municipalityMatch) {
+        throw new Error('O cabeçalho da Pauta Final não permite separar o número da pauta do município.');
+      }
+      const separator = pauta.value.slice(pautaMatch.index + pautaMatch[0].length, municipalityMatch.index);
+      const combined = pauta.value.slice(0, pautaMatch.index) + pautaText + separator + municipalityText;
+      if (setCellValue(doc, pauta.ref, combined, 'text') === false) throw new Error('A célula do cabeçalho da Pauta Final contém uma fórmula e não pode ser substituída com segurança.');
+    } else {
+      if (setCellValue(doc, pauta.ref, pautaText, 'text') === false) throw new Error('A célula do número da pauta contém uma fórmula e não pode ser substituída com segurança.');
+      const municipalityHasCity = /CATUMBELA|CARUMBELA/i.test(municipality.value);
+      const sameRowCityCells = Array.from(municipality.row.children)
+        .filter(node => node.localName === 'c' && node.getAttribute('r') !== municipality.ref)
+        .map(node => ({ ref: node.getAttribute('r'), value: cellText(doc, node.getAttribute('r'), pkg.sharedStrings) }))
+        .filter(item => /^(?:DA\s*)?(?:CATUMBELA|CARUMBELA)$/i.test(item.value.trim()) || /CATUMBELA|CARUMBELA/i.test(item.value));
+      if (!municipalityHasCity && sameRowCityCells.length === 1) {
+        if (setCellValue(doc, municipality.ref, 'MUNICÍPIO DA', 'text') === false) throw new Error('A célula do município contém uma fórmula e não pode ser substituída com segurança.');
+        if (setCellValue(doc, sameRowCityCells[0].ref, 'CATUMBELA', 'text') === false) throw new Error('A célula do nome do município contém uma fórmula e não pode ser substituída com segurança.');
+      } else if (setCellValue(doc, municipality.ref, municipalityText, 'text') === false) {
+        throw new Error('A célula do município contém uma fórmula e não pode ser substituída com segurança.');
+      }
+    }
+    return { number, shift: selectedShift || '' };
+  }
   function getMetadataDefaults(students, classCode, group) {
     const directors = window.S && window.S.directores;
     const dt = Array.isArray(directors)
@@ -2386,6 +2474,8 @@
       const teachers = await resolveTeachers(pkg, map, classCode, group, disciplines, users, configuration.teachers);
       reportProgress('professores resolvidos');
       setMeta(pkg, map, classCode, group, students, disciplines, classLanguageKind, configuration.metadata);
+      const pautaHeader = setFinalPautaHeader(pkg, map, allStudents, classCode, group, window.S.ano, configuration.metadata.shift);
+      reportProgress('cabeçalho da Pauta Final preenchido', 'Pauta Nº ' + pautaHeader.number + ' · Município da Catumbela');
       reportProgress('metadados escritos');
       const growth = await expandForRoster(pkg, map, students.length);
       reportProgress('estrutura expandida', JSON.stringify(growth));

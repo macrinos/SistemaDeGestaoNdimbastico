@@ -143,7 +143,7 @@ async function generate(classCode,mapFile,template,options={}) {
   const started = Date.now();
   const mark = (stage, extra='') => console.log(`[XLSM ${classCode}] ${stage} +${Date.now()-started}ms ${extra}`);
   mark('INÍCIO');
-  const group='H';
+  const group=String(options.group||'H');
   const templateBytes=fs.readFileSync(path.join(root,template));
   const templateZip=await JSZip.loadAsync(templateBytes,{checkCRC32:true});
   const templateTermsXml=await sheetXml(templateZip,'Termos de Frequência');
@@ -153,6 +153,8 @@ async function generate(classCode,mapFile,template,options={}) {
   const templateMerges=new Set(Array.from(templateTermsXml.matchAll(/<mergeCell\b[^>]*\bref="([^"]+)"/g),match=>match[1]));
   console.log('[XLSM '+classCode+'] mesclagens no modelo original',templateMerges.size);
   const students=fixture(classCode,group,!!options.tie);
+  const extraTurmas=(options.extraTurmas||[]).map(([classe,turma,periodo])=>({classe,turma,periodo}));
+  const allStudents=[...students,...extraTurmas];
   const notes=notesFor(students);
   const html='<!doctype html><html><body><select id="pg-cls"><option value="'+classCode+'" selected>'+classCode+'</option></select><select id="pg-trm"><option value="H" selected>H</option></select><button id="btn-gerar-pauta-xlsm">Gerar</button></body></html>';
   const dom=new JSDOM(html,{url:'https://sge.test/',runScripts:'outside-only',pretendToBeVisual:true});
@@ -181,7 +183,7 @@ async function generate(classCode,mapFile,template,options={}) {
       const language=dialog.querySelector('[aria-label="Língua estrangeira da turma"]');
       if(language && options.languageOverride) language.value=options.languageOverride;
       if(options.changeMetadata){
-        for(const [field,value] of Object.entries({room:'Sala Confirmada',shift:'Tarde',director:'Director Confirmado'})){
+        for(const [field,value] of Object.entries({room:'Sala Confirmada',shift:options.shiftOverride||'Tarde',director:'Director Confirmado'})){
           const input=dialog.querySelector('[data-field="'+field+'"]');
           if(input)input.value=value;
         }
@@ -224,7 +226,7 @@ async function generate(classCode,mapFile,template,options={}) {
   w.cls=code=>code==='EJA1'?'1º Ano EJA':code==='EJA2'?'2º Ano EJA':code+'ª Classe';
   w.discs=student=>{const list=disciplines.slice();list[1]=student.lingua==='Francês'?'Língua Francesa':'Língua Inglesa';return list;};
   w.ensureDB=async()=>{};
-  w.getAllAlunosAno=async()=>students;
+  w.getAllAlunosAno=async()=>allStudents;
   const currentNotes=students.flatMap(student=>Object.entries(notes[student.id]||{}).map(([disc,note])=>({
     ...note,id:student.id+'__'+disc+'__2025_2026',alunoId:student.id,disciplina:disc,anoLectivo:'2025/2026'
   })));
@@ -333,6 +335,11 @@ async function generate(classCode,mapFile,template,options={}) {
   const sharedStringsDoc=readXml(await zip.file('xl/sharedStrings.xml').async('text')); mark('sharedStrings analisadas');
   const sharedStrings=[...sharedStringsDoc.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','si')]
     .map(si=>[...si.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','t')].map(t=>t.textContent||'').join(''));
+  const finalXml=await sheetXml(zip,map.sheets.finalGrade);
+  const finalHeaderTexts=[...cellRecords(finalXml)].map(([ref,cell])=>({ref,text:cell.type==='s'?(sharedStrings[Number(cell.value)]||''):cell.type==='inlineStr'?cell.inline:cell.value}));
+  const expectedPautaNumber=options.expectedPautaNumber||1;
+  assert.ok(finalHeaderTexts.some(item=>item.text.includes('PAUTA Nº '+expectedPautaNumber+' / 2025/2026')),classCode+': número/ano lectivo da pauta não foi preenchido correctamente no cabeçalho da Pauta Final: '+JSON.stringify(finalHeaderTexts.filter(item=>/PAUTA|MUNIC[IÍ]PIO/i.test(item.text))));
+  assert.ok(finalHeaderTexts.map(item=>item.text).join(' ').includes('MUNICÍPIO DA CATUMBELA'),classCode+': município não foi preenchido correctamente no cabeçalho da Pauta Final');
   mark('sharedStrings convertidas',sharedStrings.length+' entradas');
   const sharedStringNodes=[...sharedStringsDoc.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','si')];
   const sharedString226=sharedStringNodes[226];
@@ -825,5 +832,12 @@ if (!coreModelsOnly) {
   console.log('\n========== TESTE DE EMPATE ENTRE LÍNGUAS ==========');
   await generate('7','7a-transicao.json','modelos/pauta-7.xlsm',{tie:true,languageOverride:'fr',realDialog:true,dialogChoice:'Gerar e descarregar'});
   await generate('7','7a-transicao.json','modelos/pauta-7.xlsm',{cancelLanguage:true,realDialog:true,dialogChoice:'Cancelar'});
+  const morningGroups=Array.from('ABCDEFGHIJKLMNOPQ',letter=>['7',letter,'Manhã']);
+  await generate('7','7a-transicao.json','modelos/pauta-7.xlsm',{extraTurmas:morningGroups,expectedPautaNumber:18});
+  const afternoonGroups=[];
+  for(const letter of 'ABCDEFGHIJ') afternoonGroups.push(['8',letter,'Tarde']);
+  for(const letter of 'ABCDEFG') afternoonGroups.push(['9',letter,'Tarde']);
+  await generate('9','9a-exame.json','modelos/pauta-9.xlsm',{group:'H',extraTurmas:afternoonGroups,expectedPautaNumber:18,realDialog:true,dialogChoice:'Gerar e descarregar',changeMetadata:true,shiftOverride:'Tarde'});
+  await generate('EJA2','eja2-exame.json','modelos/pauta-eja2.xlsm',{extraTurmas:[['EJA1','H','Noite']],expectedPautaNumber:2,realDialog:true,dialogChoice:'Gerar e descarregar',changeMetadata:true,shiftOverride:'Noite'});
   console.log('PASS Confirmação de língua: predominância confirmada, empate resolvido por escolha explícita e cancelamento sem gerar ficheiro.');
 }
