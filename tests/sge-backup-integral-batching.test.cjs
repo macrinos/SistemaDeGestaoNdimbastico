@@ -621,9 +621,9 @@ test('o painel flutuante acompanha exportação e importação sem interceptar a
   assert.ok(panel);
   assert.equal(panel.style.display,'block');
   assert.match(panel.style.cssText,/pointer-events:none/);
-  const panelZ=Number(panel.style.cssText.match(/z-index:(\\d+)/)?.[1]);
-  const modalZ=Number(styles.match(/\\.mo\\{[^}]*z-index:(\\d+)/)?.[1]);
-  const loginZ=Number(styles.match(/#login-screen\\{[^}]*z-index:(\\d+)/)?.[1]);
+  const panelZ=Number(panel.style.cssText.match(/z-index:(\d+)/)?.[1]);
+  const modalZ=Number(styles.match(/\.mo\{[^}]*z-index:(\d+)/)?.[1]);
+  const loginZ=Number(styles.match(/#login-screen\{[^}]*z-index:(\d+)/)?.[1]);
   assert.ok(Number.isFinite(panelZ)&&Number.isFinite(modalZ)&&Number.isFinite(loginZ));
   assert.ok(panelZ>modalZ&&panelZ>loginZ,'o painel deve ficar acima dos modais e do ecrã de autenticação');
   assert.equal(children['[data-role="title"]'].textContent,'A exportar backup');
