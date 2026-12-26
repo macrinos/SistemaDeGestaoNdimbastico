@@ -102,6 +102,26 @@ test('um ID inválido entre vários processos pendentes não inicia qualquer res
   assert.match(messages[0].message, /ID indicado não corresponde/);
 });
 
+test('um restauro bloqueado pelo diagnóstico continua disponível para nova validação', async () => {
+  const calls = [];
+  const messages = [];
+  const action = createResumeAction([
+    { id: 'blocked', restoreId: 'restore-blocked', remoteRestore: 'blocked', createdAt: '2026-12-26T17:00:00Z' }
+  ], async (archiveId, restoreId) => {
+    calls.push([archiveId, restoreId]);
+    return { status: 'blocked', diagnostic: { compatible: false, issues: [{ code: 'trigger_mismatch', table: 'academic_history_enrollments' }] } };
+  }, true, messages);
+
+  const result = await action();
+
+  assert.deepEqual(calls, [['blocked', 'restore-blocked']]);
+  assert.equal(result.status, 'blocked');
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0].type, 'warning');
+  assert.match(messages[0].message, /Nenhum dado remoto foi aplicado/);
+  assert.match(messages[0].message, /trigger_mismatch/);
+});
+
 test('não tenta retomar quando não existem processos pendentes', async () => {
   const messages = [];
   let resumeCalled = false;
