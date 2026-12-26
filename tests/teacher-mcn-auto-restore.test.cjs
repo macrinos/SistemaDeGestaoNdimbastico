@@ -45,6 +45,8 @@ test('a versão interna e a data do backup não bloqueiam um roster vazio', () =
   assert.equal(detector({ano:'2026/2027',ver:4,lastBackup:Date.now(),cfg:{},profs:[],forcaTrabalho:[],hs:[],extra:[],dtm:{},hr:[
     '7:30/8:15','8:20/9:05','9:10/9:55','10:05/10:50','10:55/11:40','11:45/12:30'
   ]}), false);
+  assert.equal(detector({profs:[],dtm:['referência inesperada']}), true);
+  assert.equal(detector({profs:[],hr:{manha:['08:00/08:45']}}), true);
 });
 
 test('a recuperação não substitui dados locais, pendentes ou um roster de destino preenchido', () => {
