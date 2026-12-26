@@ -16,6 +16,8 @@ test('encerramento guarda apenas um Director de Turma exacto por classe e turma'
  assert.match(lifecycle,/String\(matches\[0\]\?\.nome\?\?''\)\.trim\(\)\|\|null/);
  assert.match(lifecycle,/directors:Array\.isArray\(window\.S\?\.directores\)/);
  assert.match(lifecycle,/director_name:directorName\|\|null/);
+ assert.match(lifecycle,/function invalidateAcademicHistoryCache\(\)/);
+ assert.equal((lifecycle.match(/invalidateAcademicHistoryCache\(\);/g)||[]).length,2);
 });
 
 test('Termos históricos usam o nome guardado e não recorrem à lista actual como fallback',()=>{
@@ -26,6 +28,7 @@ test('Termos históricos usam o nome guardado e não recorrem à lista actual co
 test('consultas e materialização mantêm o campo da matrícula histórica',()=>{
  assert.match(history,/director_name,attempt_number/);
  assert.match(history,/_historicoEnrollment:e/);
+ assert.match(history,/function invalidateStudentHistoryCache\(\)/);
 });
 
 test('migração aditiva preenche a matrícula pelo resultado do encerramento sem apagar nomes existentes',()=>{
