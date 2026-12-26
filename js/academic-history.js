@@ -1112,23 +1112,26 @@ function invalidateStudentHistoryCache(){
  }catch(_){}
 }
 async function getStudentHistory(currentStudentId,options){
- const force=!!(options&&options.force),context=studentHistoryCacheContext(currentStudentId);
- if(!force){
+ const force=!!(options&&options.force),fallbackToCache=force&&!!(options&&options.fallbackToCache),context=studentHistoryCacheContext(currentStudentId);
+ let fallbackRecords=null;
+ if(!force||fallbackToCache){
   const memory=studentHistoryMemoryCache.get(context.key);
-  if(memory){
-   if(memory.generation===context.generation)return memory.records;
+  if(memory&&memory.generation===context.generation){
+   if(!force)return memory.records;
+   fallbackRecords=memory.records;
   }
   try{
    const local=window.dbGet?await window.dbGet('cfg',context.key):null;
-   if(local&&Array.isArray(local.records)){
-    if(String(local.syncGeneration||'0')===context.generation||navigator.onLine===false){
-     studentHistoryMemoryCache.set(context.key,{generation:String(local.syncGeneration||'0'),records:local.records});
-     return local.records;
-    }
+   if(local&&Array.isArray(local.records)&&(String(local.syncGeneration||'0')===context.generation||navigator.onLine===false)){
+    studentHistoryMemoryCache.set(context.key,{generation:String(local.syncGeneration||'0'),records:local.records});
+    if(!force)return local.records;
+    fallbackRecords=local.records;
    }
   }catch(error){console.warn('[Histórico Escolar] Não foi possível ler a cache local do aluno:',error);}
  }
- const data=await rpc('get_student_academic_history',{p_current_student_id:String(currentStudentId)});
+ let data;
+ try{data=await rpc('get_student_academic_history',{p_current_student_id:String(currentStudentId)});}
+ catch(error){if(fallbackRecords)return fallbackRecords;throw error;}
  const records=Array.isArray(data)?data:[];
  studentHistoryMemoryCache.set(context.key,{generation:context.generation,records});
  if(window.dbPutRemote){
@@ -1205,7 +1208,10 @@ function mapGrades(item){
 async function getTermData(student){
  if(!canManageHistory()) return {students:[],notes:[],blockedTransfers:[]};
  let history=[];
- try{history=await getStudentHistory(student.id);}catch(error){console.warn('[Histórico Escolar] Migração ainda indisponível; manter dados actuais.',error);return {students:[],notes:[],blockedTransfers:[]};}
+ try{
+  const refreshOnline=typeof navigator!=='undefined'&&navigator.onLine!==false;
+  history=await getStudentHistory(student.id,refreshOnline?{force:true,fallbackToCache:true}:undefined);
+ }catch(error){console.warn('[Histórico Escolar] Migração ainda indisponível; manter dados actuais.',error);return {students:[],notes:[],blockedTransfers:[]};}
  const classes=student.classe==='EJA2'?['EJA1']:student.classe==='9'?['7','8']:student.classe==='8'?['7']:[];
  const selected=classes.map(cl=>chooseEnrollment(history,cl)).filter(Boolean);
  const students=[],notes=[],blockedTransfers=[];
