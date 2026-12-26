@@ -23,7 +23,7 @@ function extractFunction(source, name) {
   throw new Error('A função ' + name + ' não foi fechada.');
 }
 
-function createResumeAction(archives, resume, confirmResult, messages) {
+function createResumeAction(archives, resume, confirmResult, messages, requestedId = null) {
   const api = {
     async listRecoveryArchives() { return archives; },
     async resumeRemoteRestore(archiveId, restoreId) { return resume(archiveId, restoreId); }
@@ -32,7 +32,7 @@ function createResumeAction(archives, resume, confirmResult, messages) {
   return new Function('window', 'toast', 'confirm',
     actionSource + '; return retomarRestauroPendente;'
   )(
-    { SGEIntegralBackup: api },
+    { SGEIntegralBackup: api, prompt: () => requestedId },
     (message, type) => messages.push({ message, type }),
     () => confirmResult
   );
@@ -65,6 +65,41 @@ test('retoma o processo pendente mais recente e ignora arquivos concluídos ou c
   assert.equal(messages.length, 1);
   assert.equal(messages[0].type, 'success');
   assert.match(messages[0].message, /Restauro remoto concluído/);
+});
+
+test('quando existem vários processos pendentes exige o ID exacto e não escolhe automaticamente', async () => {
+  const archives = [
+    { id: 'pending-old', restoreId: 'restore-old', remoteRestore: 'staging', createdAt: '2026-12-25T11:00:00Z' },
+    { id: 'pending-new', restoreId: 'restore-new', remoteRestore: 'ready_to_commit', createdAt: '2026-12-26T17:00:00Z' }
+  ];
+  const calls = [];
+  const messages = [];
+  const action = createResumeAction(archives, async (archiveId, restoreId) => {
+    calls.push([archiveId, restoreId]);
+    return { status: 'committed' };
+  }, true, messages, 'restore-old');
+
+  const result = await action();
+
+  assert.deepEqual(calls, [['pending-old', 'restore-old']]);
+  assert.equal(result.status, 'committed');
+});
+
+test('um ID inválido entre vários processos pendentes não inicia qualquer restauro', async () => {
+  const messages = [];
+  let resumeCalled = false;
+  const action = createResumeAction([
+    { id: 'pending-old', restoreId: 'restore-old', remoteRestore: 'staging', createdAt: '2026-12-25T11:00:00Z' },
+    { id: 'pending-new', restoreId: 'restore-new', remoteRestore: 'ready_to_commit', createdAt: '2026-12-26T17:00:00Z' }
+  ], async () => { resumeCalled = true; }, true, messages, 'wrong-id');
+
+  const result = await action();
+
+  assert.equal(result, false);
+  assert.equal(resumeCalled, false);
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0].type, 'warning');
+  assert.match(messages[0].message, /ID indicado não corresponde/);
 });
 
 test('não tenta retomar quando não existem processos pendentes', async () => {
