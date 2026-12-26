@@ -3189,6 +3189,7 @@ async function registerUser() {
         const { error } = await SB._client.from('users').upsert(row, { onConflict: 'id' });
         if (!error) {
           savedToSupabase = true;
+          if (typeof window._sgeInvalidateSupabaseReadCache === 'function') window._sgeInvalidateSupabaseReadCache('users', 'direct-write');
           console.log('[registerUser] Utilizador guardado no Supabase');
         } else {
           console.warn('[registerUser] Erro Supabase:', error.message);
