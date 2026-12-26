@@ -22,7 +22,7 @@ declare
   v_drop boolean;
   v_skipped integer := 0;
   v_detached integer := 0;
-  v_row_detached integer := 0; 
+  v_row_detached integer := 0;
 begin
   v_rel := to_regclass(format('public.%I',new.table_name));
   if v_rel is null then
