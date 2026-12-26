@@ -2973,7 +2973,15 @@
     await _queueLocalRecord('notas', pending);
     if (forceCreate) {
       const queued = await _dbGet('sync_queue', 'notas/' + String(note.id)).catch(() => null);
-      if (!queued) throw new Error('A nota foi reposta localmente, mas não foi possível confirmar a sua persistência na fila de sincronização.');
+      const queuedData = queued && queued.data && typeof queued.data === 'object' ? queued.data : null;
+      if (!queuedData || queuedData._syncMutationId !== pending._syncMutationId ||
+          queuedData._syncPending !== true || queuedData._syncCreatePending !== true ||
+          !_NOTE_SYNC_FIELDS.every(field => Object.is(
+            queuedData[field] === undefined ? null : queuedData[field],
+            pending[field] === undefined ? null : pending[field]
+          ))) {
+        throw new Error('A nota foi reposta localmente, mas não foi possível confirmar a persistência da versão importada na fila de sincronização.');
+      }
     }
     return pending;
   }
