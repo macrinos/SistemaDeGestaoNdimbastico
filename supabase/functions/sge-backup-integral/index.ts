@@ -108,8 +108,15 @@ Deno.serve(async(req:Request)=>{
     while(true){
      let query=admin.from(table).select("*",{count:total===null&&offset===0?"exact":undefined});
      for(const key of entry[1])query=query.order(key,{ascending:true});
-     const {data,error,count}=await query.range(offset,offset+pageLimit-1);
-     if(error)throw new Error("Falha ao exportar "+table+": "+error.message);
+     const remainingMs=Math.max(250,deadline-performance.now());
+     const signal=typeof AbortSignal.timeout==="function"
+      ?AbortSignal.timeout(Math.max(250,Math.min(5000,remainingMs))):undefined;
+     const result=await query.range(offset,offset+pageLimit-1).abortSignal(signal);
+     const {data,error,count}=result;
+     if(error){
+      if((error as any).name==="AbortError"&&pages>0)break;
+      throw new Error("Falha ao exportar "+table+": "+error.message);
+     }
      if(total===null){
       if(!Number.isSafeInteger(count)||Number(count)<0)throw new Error("A contagem total de "+table+" não foi confirmada.");
       total=Number(count);
