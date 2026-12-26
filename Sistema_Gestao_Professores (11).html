@@ -1325,9 +1325,11 @@ show();
  }
  async function saveRemote(options){
   if(!booted)throw new Error('A ligação ainda não foi autorizada.');
+  const allowSettingsOnlyForThisSave=settingsOnlySyncAllowed;
+  settingsOnlySyncAllowed=false;
   if(navigator.onLine===false)throw new Error('Sem ligação à Internet. As alterações permanecem guardadas neste dispositivo e serão sincronizadas quando a ligação regressar.');
   if(!Array.isArray(DB.profs))throw new Error('A lista local de professores é inválida. O envio foi bloqueado para proteger a lista central do Supabase.');
-  if(DB.profs.length===0&&remoteRosterHasOperationalData&&!settingsOnlySyncAllowed)throw new Error('A lista local está vazia, mas a base activa contém dados de professores, horários ou atribuições. Carregue primeiro a lista central com o botão Sync, sem alterações locais pendentes, para evitar substituir dados existentes.');
+  if(DB.profs.length===0&&remoteRosterHasOperationalData&&!allowSettingsOnlyForThisSave)throw new Error('A lista local está vazia, mas a base activa contém dados de professores, horários ou atribuições. Carregue primeiro a lista central com o botão Sync, sem alterações locais pendentes, para evitar substituir dados existentes.');
   DB.cfg=DB.cfg&&typeof DB.cfg==='object'&&!Array.isArray(DB.cfg)?DB.cfg:{};
   const manual=!!(options&&options.manual);
   if(!cloudRosterReady){
