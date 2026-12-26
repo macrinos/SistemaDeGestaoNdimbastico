@@ -557,6 +557,72 @@
     return [408,425,429].includes(status)||status>=500||/^08/.test(code)||
       /network|fetch failed|failed to fetch|connection reset|timed? out|temporar|gateway/i.test(message);
   }
+  const RESTORE_STAGE_MAX_ROWS = 500;
+  const RESTORE_STAGE_MAX_BYTES = 768 * 1024;
+
+  function buildRestoreStageBatches(rows) {
+    const encoder = new TextEncoder();
+    const batches = [];
+    let block = [], bytes = 2; // '[' e ']'
+    for (const row of rows || []) {
+      const serialized = JSON.stringify(row);
+      if (typeof serialized !== 'string') throw new Error('Um registo do ZIP não pode ser serializado para o restauro.');
+      const rowBytes = encoder.encode(serialized).length;
+      if (rowBytes + 2 > RESTORE_STAGE_MAX_BYTES) {
+        throw new Error('Um registo excede o limite seguro de tamanho de um bloco de restauro.');
+      }
+      if (block.length && (block.length >= RESTORE_STAGE_MAX_ROWS || bytes + 1 + rowBytes > RESTORE_STAGE_MAX_BYTES)) {
+        batches.push(block);
+        block = [];
+        bytes = 2;
+      }
+      const separatorBytes = block.length ? 1 : 0;
+      if (bytes + separatorBytes + rowBytes > RESTORE_STAGE_MAX_BYTES) {
+        throw new Error('Não foi possível dividir um registo num bloco de restauro seguro.');
+      }
+      block.push(row);
+      bytes += separatorBytes + rowBytes;
+    }
+    if (block.length) batches.push(block);
+    if (!batches.length) batches.push([]);
+    return batches;
+  }
+
+  function buildLegacyRestoreStageBatches(rows) {
+    const batches = [];
+    for (let offset = 0; offset < rows.length; offset += RESTORE_STAGE_MAX_ROWS) {
+      batches.push(rows.slice(offset, offset + RESTORE_STAGE_MAX_ROWS));
+    }
+    if (!batches.length) batches.push([]);
+    return batches;
+  }
+
+  function selectRestoreStageBatches(rows, stagedMap, table) {
+    const adaptive = buildRestoreStageBatches(rows);
+    const existing = [...stagedMap.entries()].filter(([key]) => key.startsWith(table + ':'));
+    if (!existing.length) return adaptive;
+
+    const legacy = buildLegacyRestoreStageBatches(rows);
+    const matches = batches => existing.every(([key, rowCount]) => {
+      const index = Number(key.slice(table.length + 1));
+      return Number.isInteger(index) && index >= 0 && batches[index] && batches[index].length === rowCount;
+    });
+    const adaptiveMatches = matches(adaptive);
+    const legacyMatches = matches(legacy);
+
+    if (adaptiveMatches && legacyMatches) {
+      const indices = existing.map(([key]) => Number(key.slice(table.length + 1))).sort((a, b) => a - b);
+      const contiguousPrefix = indices.length > 0 && indices[0] === 0 && indices.every((value, index) => value === index);
+      if (!contiguousPrefix) {
+        throw new Error('O restauro tem blocos antigos fora de sequência e não é possível determinar com segurança a divisão original de ' + table + '.');
+      }
+      return adaptive;
+    }
+    if (adaptiveMatches) return adaptive;
+    if (legacyMatches) return legacy;
+    throw new Error('Os blocos já preparados de ' + table + ' não correspondem à divisão actual do ZIP. O processo foi preservado sem sobrescrever dados.');
+  }
+
   async function restoreRemote(manifest, parsed, options) {
     options=options||{};
     const archiveId=options.archiveId||null;
@@ -642,9 +708,9 @@
           const table=String(item.name||'');
           const rows=parsed['dados/'+table+'.json'];
           if (!Array.isArray(rows)) throw new Error('O ZIP não contém uma lista válida para a tabela '+table+'.');
-          const batches=rows.length?Math.ceil(rows.length/500):1;
-          for(let index=0;index<batches;index++) {
-            const block=rows.slice(index*500,(index+1)*500);
+          const batches=selectRestoreStageBatches(rows,stagedMap,table);
+          for(let index=0;index<batches.length;index++) {
+            const block=batches[index];
             const key=table+':'+index;
             if(stagedMap.has(key)) {
               if(stagedMap.get(key)!==block.length) {
