@@ -45,7 +45,7 @@ function bindRequestConfig(owner: Json, config: Json) {
 
 const BASE_MIGRATION_SOURCE_COMMIT = "e68a307125fe4cb182e4f771e50687c61fad2a72";
 const MIGRATION_SOURCE_COMMIT = "958f9480f1311331859bf5429dfee102b94821a2";
-const EDGE_FUNCTION_SOURCE_COMMIT = "958f9480f1311331859bf5429dfee102b94821a2";
+const EDGE_FUNCTION_SOURCE_COMMIT = "c68adb54ef8b7ff355dc98a08a13fa44abd22e20";
 const LEGACY_ONLY_MIGRATION_PATHS = new Set([
   "supabase/migrations/20261221094229_validate_current_student_identity.sql",
   "supabase/migrations/20261222203221_sge_flexible_note_permissions_and_audit.sql"
