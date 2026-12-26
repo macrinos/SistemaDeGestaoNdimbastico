@@ -51,12 +51,35 @@ function stableSnapshotValue(value){
  }
  return value;
 }
+function invalidateAcademicHistoryCache(){
+ const api=window.AcademicHistory;
+ if(api&&typeof api.invalidateStudentHistoryCache==='function'){
+  api.invalidateStudentHistoryCache();
+  return;
+ }
+ const userId=String(window.currentUser&&window.currentUser.id||'anonymous').replace(/[^a-zA-Z0-9_-]/g,'_');
+ const key='sge:academic-history:sync-generation:'+userId;
+ try{
+  const current=Number(localStorage.getItem(key)||'0');
+  localStorage.setItem(key,String(Number.isFinite(current)?current+1:Date.now()));
+ }catch(_){}
+}
+function directorNameFor(student){
+ const classCode=String(student?.classe??'');
+ const groupName=String(student?.turma??'');
+ if(!classCode.trim()||!groupName.trim())return null;
+ const directors=Array.isArray(window.S?.directores)?window.S.directores:[];
+ const matches=directors.filter(item=>String(item?.classe??'')===classCode&&String(item?.turma??'')===groupName);
+ if(matches.length!==1)return null;
+ return String(matches[0]?.nome??'').trim()||null;
+}
 function buildSourceSnapshot(students,notes,councilDecisions){
  const byId=rows=>(rows||[]).slice().sort((a,b)=>String(a?.id||'').localeCompare(String(b?.id||'')));
  return JSON.stringify(stableSnapshotValue({
   students:byId(students),
   notes:byId(notes),
-  council_decisions:Array.isArray(councilDecisions)?councilDecisions:[]
+  council_decisions:Array.isArray(councilDecisions)?councilDecisions:[],
+  directors:Array.isArray(window.S?.directores)?window.S.directores:[]
  }));
 }
 function classify(student,notesMap,year){
@@ -92,7 +115,7 @@ async function analyze(yearOverride=null){
   if(!Array.isArray(councilResult.data))throw new Error('O Supabase não devolveu uma fotografia válida das decisões do Conselho.');
   const sourceSnapshot=buildSourceSnapshot(students,notes,councilResult.data);
   const notesMap=window._buildNotasMap(notes);
-  const rows=students.map(student=>({student,result:classify(student,notesMap,year)}));
+  const rows=students.map(student=>({student,result:classify(student,notesMap,year),directorName:directorNameFor(student)}));
   const counts={total:students.length,notes:notes.length,approved:0,finalist:0,review:0,pending:0};
   const byClass={};
   rows.forEach(({student,result})=>{
@@ -153,7 +176,7 @@ async function persistResults(){
   if(testSnapshot.error)throw testSnapshot.error;
   lastClosureIsTest=!!testSnapshot.data?.is_test;
   renderArchiveButton();
-  const results=lastAnalysis.rows.map(({student,result})=>{
+  const results=lastAnalysis.rows.map(({student,result,directorName})=>{
    const status=result.status||'';
    const finalStatus=result.key==='approved'||result.key==='finalist'?'aprovado':
     status==='Recurso'?'recurso':
@@ -173,6 +196,7 @@ async function persistResults(){
     final_status:finalStatus,
     is_finalist:result.key==='finalist',
     result_data:{
+     director_name:directorName||null,
      calculated_status:status||null,
      classification_key:result.key,
      missing_disciplines:result.gradeCheck.missing||[],
@@ -350,6 +374,7 @@ async function resumeCurrentClosure(){
    const materialized=await rawClient().rpc('execute_academic_year_transition',{p_closure_id:lastClosureId});
    if(materialized.error)throw materialized.error;
    lastTransitionSummary=materialized.data;
+    invalidateAcademicHistoryCache();
   }
   renderArchiveButton();
  }
@@ -633,6 +658,7 @@ async function executeYearTransition(){
   const result=await rawClient().rpc('execute_academic_year_transition',{p_closure_id:lastClosureId});
   if(result.error)throw result.error;
   lastTransitionSummary=result.data||{};
+  invalidateAcademicHistoryCache();
   lastClosureStatus='transition_ready';
   reviewStarted=true;
   renderArchiveButton();
