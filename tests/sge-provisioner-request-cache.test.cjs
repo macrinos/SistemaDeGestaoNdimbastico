@@ -75,7 +75,7 @@ test('o refresh token rotativo fica actualizado na cache logo após a primeira e
 
 test('a sanitização real remove Basic, Bearer, client secrets e verificadores OAuth', () => {
   const start = edge.indexOf('function safeErrorDiagnostic(error: unknown)');
-  const end = edge.indexOf('\\n}', start) + 2;
+  const end = edge.indexOf('\n}', start) + 2;
   assert.ok(start >= 0 && end > start);
   const source = edge.slice(start, end).replace('function safeErrorDiagnostic(error: unknown)', 'function safeErrorDiagnostic(error)');
   const sanitize = new Function('error', source + '; return safeErrorDiagnostic(error);');
