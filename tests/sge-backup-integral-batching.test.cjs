@@ -526,6 +526,19 @@ test('o staging remoto limita os blocos por bytes sem perder linhas nem exceder 
   for (let index = 0; index < rows.length; index++) assert.equal(restored[index].id, rows[index].id);
 });
 
+test('a tabela de linhas de importação (2.416 registos grandes) é dividida em blocos seguros', () => {
+  const { buildRestoreStageBatches } = extractRestoreStageBatchers();
+  const raw = { full_name: 'x'.repeat(18000) };
+  const rows = Array.from({ length: 2416 }, (_, id) => ({ id: String(id), raw_student_data: raw }));
+  const batches = buildRestoreStageBatches(rows);
+  assert.equal(batches.reduce((total, block) => total + block.length, 0), rows.length);
+  assert.ok(batches.length > 40);
+  assert.ok(batches.every(block => block.length <= 500));
+  for (const block of batches) {
+    assert.ok(new TestTextEncoder().encode(JSON.stringify(block)).length <= 768 * 1024);
+  }
+});
+
 test('tabelas pequenas mantêm blocos de 500 linhas e são compatíveis com restauros anteriores', () => {
   const { buildRestoreStageBatches, selectRestoreStageBatches } = extractRestoreStageBatchers();
   const rows = Array.from({ length: 1201 }, (_, id) => ({ id }));
