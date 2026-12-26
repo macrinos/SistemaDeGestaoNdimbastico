@@ -684,6 +684,18 @@ function _sgeTraceRead(operation, table, detail, cacheState) {
   });
 }
 
+function _sgeSetReadCache(key, value) {
+  const now = Date.now();
+  for (const [cacheKey, entry] of _sgeReadCache) {
+    if (!entry || entry.expiresAt <= now) _sgeReadCache.delete(cacheKey);
+  }
+  if (!_sgeReadCache.has(key) && _sgeReadCache.size >= 256) {
+    const oldestKey = _sgeReadCache.keys().next().value;
+    if (oldestKey !== undefined) _sgeReadCache.delete(oldestKey);
+  }
+  _sgeReadCache.set(key, value);
+}
+
 function _sgeMarkCfgPermissionDenied(error) {
   const code = String(error && error.code || '');
   const message = String(error && error.message || error || '');
@@ -780,7 +792,7 @@ async function getDocs(queryOrColRef, options = {}) {
   if (cacheable) _sgeReadInflight.set(key, request);
   try {
     const rows = await request;
-    if (cacheable && cacheGeneration === _sgeReadCacheGeneration) _sgeReadCache.set(key, { rows: rows.map(_sgeCloneReadRow), expiresAt: Date.now() + _SGE_READ_CACHE_TTL_MS });
+    if (cacheable && cacheGeneration === _sgeReadCacheGeneration) _sgeSetReadCache(key, { rows: rows.map(_sgeCloneReadRow), expiresAt: Date.now() + _SGE_READ_CACHE_TTL_MS });
     return _sgeMakeSnapshot(rows);
   } catch (error) {
     if (col === 'cfg') _sgeMarkCfgPermissionDenied(error);
@@ -822,7 +834,7 @@ async function getDoc(docRef) {
   if (cacheable) _sgeReadInflight.set(key, request);
   try {
     const row = await request;
-    if (cacheable && cacheGeneration === _sgeReadCacheGeneration) _sgeReadCache.set(key, { row: row ? _sgeCloneReadRow(row) : null, expiresAt: Date.now() + _SGE_READ_CACHE_TTL_MS });
+    if (cacheable && cacheGeneration === _sgeReadCacheGeneration) _sgeSetReadCache(key, { row: row ? _sgeCloneReadRow(row) : null, expiresAt: Date.now() + _SGE_READ_CACHE_TTL_MS });
     const d = row ? _sbRowToDoc(_sgeCloneReadRow(row)) : null;
     return { exists: () => !!d, data: () => d, id: docRef.id };
   } catch (error) {
