@@ -1363,6 +1363,9 @@ window.cleanSupabaseData = cleanSupabaseData;
 
 (async function _sgeSupabaseMain() {
 
+  // Invalidar leituras de qualquer cliente/projecto anterior antes de validar o activo.
+  _sgeInvalidateSupabaseReadCache(null, 'supabase-client-bootstrap');
+
   // 1. Determinar config activa
   await _singleSchoolBoot();
 
@@ -1396,7 +1399,6 @@ window.cleanSupabaseData = cleanSupabaseData;
         db: { schema: 'public' }
       }
     );
-    _sgeInvalidateSupabaseReadCache(null, 'supabase-client-initialized-' + String(supabaseConfig.projectId || 'unknown'));
     if (_supabaseClient.auth && typeof _supabaseClient.auth.onAuthStateChange === 'function') {
       _supabaseClient.auth.onAuthStateChange(event => {
         if (['SIGNED_IN','SIGNED_OUT','TOKEN_REFRESHED','USER_UPDATED','PASSWORD_RECOVERY'].includes(event)) {
