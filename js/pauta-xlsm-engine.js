@@ -61,18 +61,27 @@
   function shiftFormulaForSheetDeletion(formula, targetSheet, currentSheet, at, count) {
     if (!formula) return formula;
     const end = at + count - 1;
+    const referencePattern = /(?<![A-Za-z0-9_.])((?:'((?:[^']|'')+)'|([A-Za-z_][A-Za-z0-9_. ]*))!)?(\$?[A-Z]{1,3}\$?\d+)(?::((?:'((?:[^']|'')+)'|([A-Za-z_][A-Za-z0-9_. ]*))!)?(\$?[A-Z]{1,3}\$?\d+))?(?![A-Za-z0-9_.])/g;
+    const shiftCell = (ref, applies) => {
+      if (!ref || !applies) return ref || '';
+      const parsed = /^(\$?[A-Z]{1,3})(\$?)(\d+)$/.exec(ref);
+      if (!parsed) return ref;
+      const row = Number(parsed[3]);
+      if (row < at) return ref;
+      return parsed[1] + parsed[2] + String(row <= end ? at - 1 : row - count);
+    };
     return protectFormulaStrings(formula, segment => segment.replace(
-      /(?:(?:'((?:[^']|'')+)'|([A-Za-z_][A-Za-z0-9_. -]*))!)?(\$?[A-Z]{1,3})(\$?)(\d+)/g,
-      (all, quotedName, plainName, col, absRow, rowText) => {
-        const hasSheet = quotedName !== undefined || plainName !== undefined;
-        const sheetName = quotedName !== undefined ? quotedName.replace(/''/g, "'") : plainName;
-        const applies = hasSheet ? sheetName === targetSheet : currentSheet === targetSheet;
-        if (!applies) return all;
-        const row = Number(rowText);
-        if (row < at) return all;
-        const mappedRow = row <= end ? at - 1 : row - count;
-        const sheetPrefix = hasSheet ? all.slice(0, all.indexOf('!') + 1) : '';
-        return sheetPrefix + col + absRow + String(mappedRow);
+      referencePattern,
+      (all, prefix1, quotedName1, plainName1, cell1, prefix2, quotedName2, plainName2, cell2, offset) => {
+        // LOG10(...), ATAN2(...), etc. são nomes de funções, não referências de células.
+        if (!cell2 && !prefix1 && /^\s*\(/.test(segment.slice(offset + all.length))) return all;
+        const sheet1 = quotedName1 !== undefined ? quotedName1.replace(/''/g, "'") : plainName1;
+        const applies1 = prefix1 ? sheet1 === targetSheet : currentSheet === targetSheet;
+        const inheritedSheet = prefix1 ? sheet1 : currentSheet;
+        const sheet2 = quotedName2 !== undefined ? quotedName2.replace(/''/g, "'") : plainName2;
+        const applies2 = prefix2 ? sheet2 === targetSheet : inheritedSheet === targetSheet;
+        return (prefix1 || '') + shiftCell(cell1, applies1) +
+          (cell2 ? ':' + (prefix2 || '') + shiftCell(cell2, applies2) : '');
       }
     ));
   }
@@ -540,6 +549,19 @@
         const shifted = shiftFormulaForSheetDeletion(element.textContent, sheetName, sheetName, at, count);
         if (shifted !== element.textContent) element.textContent = shifted;
       }
+    }
+    // As quebras de página usam números de linha, não referências A1.
+    const rowBreaks = firstByName(doc, 'rowBreaks');
+    if (rowBreaks) {
+      for (const brk of Array.from(rowBreaks.children).filter(node => node.localName === 'brk')) {
+        const oldId = Number(brk.getAttribute('id'));
+        if (!Number.isFinite(oldId)) continue;
+        if (oldId >= at && oldId <= end) rowBreaks.removeChild(brk);
+        else if (oldId > end) brk.setAttribute('id', String(oldId - count));
+      }
+      const remainingBreaks = Array.from(rowBreaks.children).filter(node => node.localName === 'brk').length;
+      rowBreaks.setAttribute('count', String(remainingBreaks));
+      rowBreaks.setAttribute('manualBreakCount', String(remainingBreaks));
     }
     return count;
   }
