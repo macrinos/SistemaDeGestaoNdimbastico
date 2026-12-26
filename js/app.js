@@ -13452,10 +13452,22 @@ async function retomarRestauroPendente(){
       toast('Não existe nenhum restauro remoto pendente neste navegador.','info',7000);
       return false;
     }
-    const selected=pending[0];
+    let selected=pending[0];
+    if(pending.length>1){
+      const choices=pending.map((item,index)=>{
+        const date=item.createdAt?new Date(item.createdAt).toLocaleString('pt-PT'):'data não disponível';
+        return (index+1)+'. '+date+' · '+item.remoteRestore+' · '+item.restoreId;
+      }).join('\n');
+      const requested=window.prompt('Existem vários restauros pendentes. Para evitar aplicar um ZIP diferente do pretendido, introduza o ID exacto do processo que deseja retomar:\n\n'+choices);
+      if(requested===null)return false;
+      selected=pending.find(item=>String(item.restoreId)===String(requested).trim());
+      if(!selected){
+        toast('O ID indicado não corresponde a nenhum dos restauros pendentes. Nenhum dado foi alterado.','warning',9000);
+        return false;
+      }
+    }
     const created=selected.createdAt?new Date(selected.createdAt).toLocaleString('pt-PT'):'data não disponível';
-    const extra=pending.length>1?'\nHá '+pending.length+' processos pendentes; será retomado o mais recente.':'';
-    if(!confirm('Retomar o restauro remoto pendente?\n\nArquivo: '+created+'\nEstado: '+selected.remoteRestore+'\nID: '+selected.restoreId+extra+'\n\nO sistema voltará a validar os dados e pedirá confirmação antes de os aplicar.'))return false;
+    if(!confirm('Retomar o restauro remoto pendente?\n\nArquivo: '+created+'\nEstado: '+selected.remoteRestore+'\nID: '+selected.restoreId+'\n\nO sistema voltará a validar os dados e pedirá confirmação antes de os aplicar.'))return false;
     const result=await api.resumeRemoteRestore(selected.id,selected.restoreId);
     if(result&&['committed','committed_with_asset_errors'].includes(result.status)){
       toast('Restauro remoto concluído. Os dados da base de destino foram actualizados.','success',8000);
