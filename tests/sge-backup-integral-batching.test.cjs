@@ -180,3 +180,114 @@ test('a Edge Function distingue sessão inválida (401), utilizador não VIP (40
   assert.match(edge, /Operação reservada ao Administrador VIP\."\),\{status:403\}/);
   assert.match(edge, /const status=Number\(\(error as any\)\?\.status\)\|\|500/);
 });
+
+
+function createBatchRunner() {
+  const start = edge.indexOf('if(body.action==="export_batch"){');
+  const end = edge.indexOf('if(body.action!=="export_page")', start);
+  assert.ok(start >= 0 && end > start);
+  const source = edge.slice(start, end)
+    .replace('const rows:unknown[]=[];', 'const rows=[];')
+    .replace('let pageRows:unknown[]=[];', 'let pageRows=[];')
+    .replace(' as unknown[]', '');
+  return new Function('body', 'admin', 'TABLES', 'EXCLUDED', 'response', 'scrub', 'performance', 'AbortSignal',
+    'return (async () => {' + source + ' return null; })();');
+}
+
+function createMockAdmin(rows, serverMaxRows, options = {}) {
+  let failed = false;
+  return {
+    from() {
+      let start = 0, end = 0, countRequested = false;
+      const query = {
+        select(_columns, config) { countRequested = !!(config && config.count === 'exact'); return this; },
+        order() { return this; },
+        range(from, to) { start = from; end = to; return this; },
+        abortSignal(signal) {
+          if (options.timeoutAt === start && !failed) {
+            failed = true;
+            signal.aborted = true;
+            return Promise.resolve({ data: null, error: { message: 'aborted' }, count: null });
+          }
+          if (options.errorAt === start) {
+            return Promise.resolve({ data: null, error: { message: 'database unavailable', code: '08006' }, count: null });
+          }
+          const stop = Math.min(end + 1, start + serverMaxRows, rows.length);
+          return Promise.resolve({
+            data: rows.slice(start, stop),
+            error: null,
+            count: countRequested ? rows.length : null
+          });
+        }
+      };
+      return { select: query.select.bind(query) };
+    }
+  };
+}
+
+async function runBatch(runner, rows, serverMaxRows, cursor = null, options = {}) {
+  const admin = createMockAdmin(rows, serverMaxRows, options);
+  const result = await runner(
+    { action: 'export_batch', table: 'records', cursor, max_pages: 12, max_bytes: 5 * 1024 * 1024, max_ms: 8500 },
+    admin,
+    [['records', ['id']]],
+    new Set(),
+    (status, data) => ({ status, data }),
+    value => value,
+    { now: (() => { let n = 0; return () => n++; })() },
+    { timeout: () => ({ aborted: false }) }
+  );
+  return result;
+}
+
+test('a implementação real export_batch recolhe 113 mil linhas sem saltos com max-rows de 1000, 500, 350 e 200', async () => {
+  const runner = createBatchRunner();
+  for (const serverMaxRows of [1000, 500, 350, 200]) {
+    const rows = Array.from({ length: 113000 }, (_, id) => ({ id }));
+    let cursor = null, offset = 0, invocations = 0, exported = [];
+    do {
+      const result = await runBatch(runner, rows, serverMaxRows, cursor);
+      assert.equal(result.status, 200);
+      assert.equal(result.data.offset, offset);
+      exported.push(...result.data.rows);
+      offset += result.data.returned;
+      cursor = result.data.next_cursor;
+      invocations++;
+      assert.ok(invocations < 1000);
+    } while (cursor);
+    assert.equal(exported.length, rows.length);
+    assert.equal(exported[0].id, 0);
+    assert.equal(exported[exported.length - 1].id, rows.length - 1);
+    for (let i = 1; i < exported.length; i++) assert.equal(exported[i].id, i);
+    const oldCalls = Math.ceil(rows.length / Math.min(500, serverMaxRows));
+    assert.ok(invocations <= oldCalls * 0.2);
+  }
+});
+
+test('a falha temporária a meio do lote devolve cursor e permite continuar sem repetir nem saltar linhas', async () => {
+  const runner = createBatchRunner();
+  const rows = Array.from({ length: 1200 }, (_, id) => ({ id }));
+  const first = await runBatch(runner, rows, 100, null, { timeoutAt: 200 });
+  assert.equal(first.status, 200);
+  assert.equal(first.data.complete, false);
+  assert.equal(first.data.returned, 200);
+  assert.equal(first.data.next_cursor.offset, 200);
+
+  let cursor = first.data.next_cursor, exported = [...first.data.rows];
+  while (cursor) {
+    const next = await runBatch(runner, rows, 100, cursor);
+    exported.push(...next.data.rows);
+    cursor = next.data.next_cursor;
+  }
+  assert.equal(exported.length, rows.length);
+  for (let i = 0; i < exported.length; i++) assert.equal(exported[i].id, i);
+});
+
+test('uma falha real da Data API não é convertida em exportação completa', async () => {
+  const runner = createBatchRunner();
+  const rows = Array.from({ length: 1200 }, (_, id) => ({ id }));
+  await assert.rejects(
+    () => runBatch(runner, rows, 100, null, { errorAt: 200 }),
+    /Falha ao exportar records: database unavailable/
+  );
+});
