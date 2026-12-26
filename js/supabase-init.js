@@ -691,7 +691,7 @@ function _sgeMarkCfgPermissionDenied(error) {
 
 function _sgeInvalidateSupabaseReadCache(table, reason) {
   _sgeReadCacheGeneration++;
-  if (!table && /manual-sync|auth-|supabase-client-bootstrap/.test(String(reason || ''))) _sgeCfgPermissionDenied = false;
+  if (!table && /manual-sync|auth-(signed_in|signed_out|user_updated|password_recovery)|supabase-client-bootstrap/.test(String(reason || ''))) _sgeCfgPermissionDenied = false;
   const matches = key => !table || key.startsWith(String(table) + '|') || key.startsWith('doc|' + String(table) + '|');
   for (const key of [..._sgeReadCache.keys()]) if (matches(key)) _sgeReadCache.delete(key);
   for (const key of [..._sgeReadInflight.keys()]) if (matches(key)) _sgeReadInflight.delete(key);
