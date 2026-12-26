@@ -7,6 +7,7 @@ const path = require('node:path');
 const root = path.join(__dirname, '..');
 const edge = fs.readFileSync(path.join(root, 'supabase/functions/sge-backup-integral/index.ts'), 'utf8');
 const client = fs.readFileSync(path.join(root, 'js/sge-backup-integral.js'), 'utf8');
+const sync = fs.readFileSync(path.join(root, 'js/sge-sync.js'), 'utf8');
 const styles = fs.readFileSync(path.join(root, 'css/styles.css'), 'utf8');
 
 test('a exportação em lote pagina até à contagem total mesmo quando PostgREST limita cada resposta', () => {
@@ -664,6 +665,17 @@ test('o painel flutuante acompanha exportação e importação sem interceptar a
   assert.equal(children['[data-role="percent"]'].textContent,'100%');
   assert.equal(children['[data-role="bar"]'].style.background,'#d69e2e');
   assert.match(children['[data-role="detail"]'].textContent,/não inclui restauro remoto/);
+});
+
+test('notas de ZIP sem commit remoto confirmado entram na fila manual como criação segura', () => {
+  assert.match(client, /const restoredNotesForSync=\[\]/);
+  assert.match(client, /if\(!remoteCommitted&&restoredNotesForSync\.length\)/);
+  assert.match(client, /registarNotaImportada\(note,\{createOnly:true\}\)/);
+  assert.match(client, /notesQueuedForSync=queued/);
+  assert.match(sync, /async function _registerImportedNote\(note, options\)/);
+  assert.match(sync, /const forceCreate = !!\(options && options\.createOnly\)/);
+  assert.match(sync, /_syncCreatePending: forceCreate \|\| !previous/);
+  assert.match(sync, /if \(noteData\._syncCreatePending\)/);
 });
 
 test('o progresso dos registos locais usa o total realmente preparado por tabela', () => {
