@@ -710,7 +710,7 @@ function fotoUp(id,inp){const f=inp.files[0];if(!f)return;const r=new FileReader
 function fotoDel(id){delete byId(id).foto;save();show()}
 (()=>{const d=document.createElement('div');d.id='pvm';d.style.cssText='display:none;position:fixed;inset:0;background:#000b;z-index:50;overflow:auto;padding:14px';d.innerHTML='<div class=bar style="justify-content:center;background:#fff;padding:8px;border-radius:8px;position:sticky;top:0"><b>Pré-visualização da ficha</b><button class=g onclick="fichaXl()">Baixar Excel</button><button onclick="wd()">Baixar Word</button><button onclick="document.getElementById(\'pvm\').style.display=\'none\';pr()">Baixar PDF / Imprimir</button><button class=r onclick="document.getElementById(\'pvm\').style.display=\'none\'">Fechar</button></div><div id=pvc style="margin-top:10px"></div>';document.body.appendChild(d);const s=document.createElement('style');s.textContent='#pvc .ficha{box-shadow:0 2px 10px #0008}.ro .po{display:inline}@media print{#pvm{display:none!important}}';document.head.appendChild(s)})();
 function previewFicha(){document.getElementById('pvc').innerHTML=ficha(byId(fsel),true);document.getElementById('pvm').style.display='block'}
-async function fichaWb(){const p=fichaSincronizarFontes(byId(fsel)),f=info(p),wb=new ExcelJS.Workbook(),ws=wb.addWorksheet('Ficha'),B={style:'thin'},bd={top:B,left:B,bottom:B,right:B},dt=dtLabel(p),isT=isTec(p),fx=['Serviço Administrativo','Professor Doente',...DIRF].includes(p.func),
+async function fichaWb(professor,workbook,sheetName){const p=fichaSincronizarFontes(professor||byId(fsel)),f=info(p),wb=workbook||new ExcelJS.Workbook(),ws=wb.addWorksheet(sheetName||'Ficha'),B={style:'thin'},bd={top:B,left:B,bottom:B,right:B},dt=dtLabel(p),isT=isTec(p),fx=['Serviço Administrativo','Professor Doente',...DIRF].includes(p.func),
  cargo=[dt?'Director de Turma: '+dt:'',(+p.cargo===6||p.coord)?'Coordenador de Disciplina: '+(p.coord||p.ds[0]||''):'',fx?p.func:''].filter(Boolean).join(' · ')||'Sem cargo';
  [26,16,18,18,18,18,18].forEach((w,i)=>ws.getColumn(i+1).width=w);ws.pageSetup={orientation:'portrait',paperSize:9,fitToPage:true,fitToWidth:1,fitToHeight:0,margins:{left:.4,right:.4,top:.4,bottom:.4,header:.2,footer:.2}};ws.views=[{showGridLines:false}];
  let r=1;const put=(r,c1,c2,v,o={})=>{if(c2>c1)ws.mergeCells(r,c1,r,c2);const x=ws.getCell(r,c1);x.value=v===''?null:v;x.font={name:'Times New Roman',size:o.size||11,bold:!!o.b,color:o.w?{argb:'FFFFFFFF'}:undefined};x.alignment={horizontal:o.al||'left',vertical:'middle',wrapText:true};if(o.fill)x.fill={type:'pattern',pattern:'solid',fgColor:{argb:o.fill}};if(o.bd)for(let c=c1;c<=c2;c++)ws.getCell(r,c).border=bd};
@@ -801,7 +801,34 @@ function fill(wb,s,nm){const ws=wb.addWorksheet(nm.slice(0,28)),nc=s.cols.length
 async function xl(arr,fn){if(!window.ExcelJS||!window.TPLW)return alert('Molde ainda a carregar ou biblioteca Excel indisponível (verifique a Internet).');const wb=new ExcelJS.Workbook(),C=CTX();arr.forEach(s=>mk(wb,s,C));const buf=await wb.xlsx.writeBuffer();dl(new Blob([window.JSZip?await injectShapes(buf,wb):buf]),fn+'.xlsx')}
 const xAll1=()=>CUR.fxl?fichaXl():xl([CUR],CUR.name);
 function xAll(){const keep=hsel,a=[...DB.profs.filter(p=>p.hor),...DB.hs.filter(x=>x.hor)].map(hp);xl([{key:'hor',list:a}],'Horarios_dos_Professores')}
-function xAllMaps(){const keep=filtro;filtro='TODOS';const a=TABS.slice(3,10).map(t=>t[1]());filtro=keep;xl(a,'Mapas_Professores_'+AL())}
+async function xAllMaps(){
+ if(!window.ExcelJS||!window.TPLW)return alert('Molde ainda a carregar ou biblioteca Excel indisponível (verifique a Internet).');
+ const previous={filtro,FTF,FTQ,fsel,fhor,E},wb=new ExcelJS.Workbook(),C=CTX();
+ try{
+  FTF='TODOS';FTQ='';
+  const ft=forcaView();
+  fill(wb,ft,'Força de Trabalho');
+  const schedules=[...(DB.profs||[]).filter(p=>p.hor),...(DB.hs||[]).filter(p=>p.hor)].map(hp);
+  mk(wb,{key:'hor',list:schedules},C);
+  filtro='TODOS';
+  [3,4,5,6,7,8,9].forEach(i=>{
+   const tab=TABS[i],s=tab&&typeof tab[1]==='function'?tab[1]():null;
+   if(!s)throw new Error('Não foi possível preparar o mapa «'+(tab&&tab[0]||i)+'».');
+   mk(wb,s,C);
+  });
+  const used=new Set(wb.worksheets.map(ws=>ws.name.toLowerCase()));
+  (DB.profs||[]).forEach(p=>{
+   const raw=('Ficha - '+(p.nome||p.id||'Professor')).replace(/[\\\\/*?:\\[\\]]/g,' ').replace(/\\s+/g,' ').trim();
+   const base=(raw||'Ficha').slice(0,31);let name=base,n=2;
+   while(used.has(name.toLowerCase())){const suffix=' ('+(n++)+')';name=base.slice(0,31-suffix.length)+suffix}
+   used.add(name.toLowerCase());
+   fichaWb(p,wb,name);
+  });
+  const buf=await wb.xlsx.writeBuffer();
+  dl(new Blob([window.JSZip?await injectShapes(buf,wb):buf]),'Todos_os_Mapas_dos_Professores_'+AL()+'.xlsx');
+ }catch(error){alert('Não foi possível exportar todos os mapas: '+(error&&error.message||String(error)))}
+ finally{filtro=previous.filtro;FTF=previous.FTF;FTQ=previous.FTQ;fsel=previous.fsel;fhor=previous.fhor;E=previous.E}
+}
 // ---- importação de horários (Excel / Word)
 function parseXl(ws){
  const rows=[];ws.eachRow({includeEmpty:true},(row,r)=>{const cells=[];row.eachCell({includeEmpty:true},(cell,i)=>cells[i]=txt(cell.value).trim());rows.push({r,cells});});
