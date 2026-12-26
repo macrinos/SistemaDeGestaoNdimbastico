@@ -34,6 +34,19 @@ test('a leitura da MCN exige sessão VIP activa e usa apenas get_teacher_roster'
   assert.match(html, /assertTeacherVipSession\(client,'base de destino'\)/);
 });
 
+test('a versão interna e a data do backup não bloqueiam um roster vazio', () => {
+  const detectorStart = html.indexOf('function rosterHasOperationalData(roster)');
+  const detectorEnd = html.indexOf('const TEACHER_MCN_PROJECT_ID', detectorStart);
+  assert.ok(detectorStart >= 0 && detectorEnd > detectorStart);
+  const detectorSource = html.slice(detectorStart, detectorEnd);
+  const detector = new Function('HORARIOS_PADRAO', detectorSource + '; return rosterHasOperationalData;')([
+    '7:30/8:15','8:20/9:05','9:10/9:55','10:05/10:50','10:55/11:40','11:45/12:30'
+  ]);
+  assert.equal(detector({ano:'2026/2027',ver:4,lastBackup:Date.now(),cfg:{},profs:[],forcaTrabalho:[],hs:[],extra:[],dtm:{},hr:[
+    '7:30/8:15','8:20/9:05','9:10/9:55','10:05/10:50','10:55/11:40','11:45/12:30'
+  ]}), false);
+});
+
 test('a recuperação não substitui dados locais, pendentes ou um roster de destino preenchido', () => {
   const restore = section(html, 'async function autoRestoreTeacherRosterFromMCN()', 'async function saveRemote(options)');
   assert.match(restore, /if\(pending\|\|localDirty\|\|rosterHasOperationalData\(DB\)\)/);
