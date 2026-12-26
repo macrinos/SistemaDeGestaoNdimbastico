@@ -2897,12 +2897,16 @@
 
   // Registo explícito de notas importadas: não depende do hook geral de dbPut,
   // que pode estar temporariamente suspenso durante operações locais controladas.
-  async function _registerImportedNote(note) {
+  async function _registerImportedNote(note, options) {
     if (!note || typeof note !== 'object' || !note.id || !note.alunoId ||
         !note.disciplina || !note.anoLectivo || !_canSyncStore('notas', note)) {
       throw new Error('Não foi possível registar a nota importada na fila de sincronização.');
     }
-    const previous = await _dbGet('notas', note.id).catch(() => null);
+    // No fallback de um ZIP sem commit remoto confirmado, criar apenas se a
+    // nota ainda não existir no destino. Nunca actualizar uma nota remota por
+    // inferência a partir da fotografia importada.
+    const forceCreate = !!(options && options.createOnly);
+    const previous = forceCreate ? null : await _dbGet('notas', note.id).catch(() => null);
     if (previous && previous._syncPending && !Array.isArray(previous._syncChangedFields)) {
       const unresolved = {
         ...note,
@@ -2959,7 +2963,7 @@
       _sgeImportedNote: true,
       _syncChangedFields: _NOTE_SYNC_FIELDS.filter(field => changed.has(field)),
       _syncExpectedFields: expected,
-      _syncCreatePending: !previous,
+      _syncCreatePending: forceCreate || !previous,
       ...(Object.keys(remoteConflicts).length ? { _syncRemoteConflicts: remoteConflicts } : {}),
       _syncLegacyUnresolved: Object.keys(remoteConflicts).length > 0,
       _syncMutationId: _newNoteMutationId(),
@@ -2967,6 +2971,18 @@
     };
     await _dbPut('notas', pending);
     await _queueLocalRecord('notas', pending);
+    if (forceCreate) {
+      const queued = await _dbGet('sync_queue', 'notas/' + String(note.id)).catch(() => null);
+      const queuedData = queued && queued.data && typeof queued.data === 'object' ? queued.data : null;
+      if (!queuedData || queuedData._syncMutationId !== pending._syncMutationId ||
+          queuedData._syncPending !== true || queuedData._syncCreatePending !== true ||
+          !_NOTE_SYNC_FIELDS.every(field => Object.is(
+            queuedData[field] === undefined ? null : queuedData[field],
+            pending[field] === undefined ? null : pending[field]
+          ))) {
+        throw new Error('A nota foi reposta localmente, mas não foi possível confirmar a persistência da versão importada na fila de sincronização.');
+      }
+    }
     return pending;
   }
 

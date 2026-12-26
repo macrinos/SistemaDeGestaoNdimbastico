@@ -1003,6 +1003,7 @@
       const dbPut=window.dbPutRemote||window.dbPut;
       if(typeof dbPut!=='function') throw new Error('A escrita local do SGE não está disponível.');
       const userEmailConflicts=[];
+      const restoredNotesForSync=[];
       const operationalTables=Object.entries(remoteToStore);
       let operationalTableIndex=0;
       for(const [table,store] of operationalTables) {
@@ -1037,6 +1038,7 @@
           }
           try {
             await dbPut(store,restored);
+            if(store==='notas') restoredNotesForSync.push(restored);
           } catch(error) {
             if(store==='users'&&error&&error.name==='ConstraintError') {
               userEmailConflicts.push({
@@ -1181,6 +1183,36 @@
           }).catch(()=>{});
           toast('A recuperação local foi concluída, mas ocorreu uma falha durante o restauro remoto. Consulte o estado do processo antes de repetir: ' + report.remoteRestoreReason,'warning');
         }
+      }
+      const remoteCommitted=report.remoteRestore==='committed'||report.remoteRestore==='committed_with_asset_errors';
+      if(!remoteCommitted&&restoredNotesForSync.length) {
+        const syncApi=window.SGESync;
+        if(!syncApi||typeof syncApi.registarNotaImportada!=='function') {
+          report.notesQueueError='O serviço de fila de notas importadas não está disponível; as notas permanecem apenas na recuperação local.';
+        } else {
+          const queueErrors=[];
+          let queued=0;
+          for(const note of restoredNotesForSync) {
+            try {
+              await syncApi.registarNotaImportada(note,{createOnly:true});
+              queued++;
+            } catch(error) {
+              queueErrors.push({id:String(note&&note.id||''),reason:error&&error.message||String(error)});
+            }
+          }
+          report.notesQueuedForSync=queued;
+          report.notesQueueErrors=queueErrors;
+          if(report.operationalStoresRestored) {
+            try { report.operationalStoresRestored.sync_queue=(await window.dbAllStrict('sync_queue')).length; }
+            catch(_) { report.operationalStoresRestored.sync_queue=null; }
+          }
+          if(queueErrors.length) {
+            toast(queued+' nota(s) colocada(s) na fila de Sync; '+queueErrors.length+' nota(s) não puderam ser enfileiradas. Consulte o relatório.','warning');
+          } else {
+            toast(queued+' nota(s) colocada(s) na fila de Sync. Pressione ☁️ Sync para as gravar na base de dados activa.','success');
+          }
+        }
+        await recoveryPut(recovery,'imports',{id:archiveId,...report});
       }
       if(typeof window.loadDash==='function') window.loadDash();
       return report;
