@@ -653,6 +653,11 @@ test('o painel flutuante acompanha exportação e importação sem interceptar a
   finishRestoreProgress('Importação',{status:'committed'});
   assert.equal(children['[data-role="percent"]'].textContent,'100%');
   assert.equal(children['[data-role="bar"]'].style.background,'#16a36a');
+
+  finishRestoreProgress('Importação',{status:'not_performed'});
+  assert.equal(children['[data-role="percent"]'].textContent,'100%');
+  assert.equal(children['[data-role="bar"]'].style.background,'#d69e2e');
+  assert.match(children['[data-role="detail"]'].textContent,/não inclui restauro remoto/);
 });
 
 test('o progresso dos registos locais usa o total realmente preparado por tabela', () => {
