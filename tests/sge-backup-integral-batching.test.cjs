@@ -8,6 +8,7 @@ const root = path.join(__dirname, '..');
 const edge = fs.readFileSync(path.join(root, 'supabase/functions/sge-backup-integral/index.ts'), 'utf8');
 const client = fs.readFileSync(path.join(root, 'js/sge-backup-integral.js'), 'utf8');
 const sync = fs.readFileSync(path.join(root, 'js/sge-sync.js'), 'utf8');
+const noteSyncSql = fs.readFileSync(path.join(root, 'supabase/migrations/20261223070000_sge_note_sync_v3_hardening.sql'), 'utf8');
 const styles = fs.readFileSync(path.join(root, 'css/styles.css'), 'utf8');
 
 test('a exportação em lote pagina até à contagem total mesmo quando PostgREST limita cada resposta', () => {
@@ -680,6 +681,10 @@ test('notas de ZIP sem commit remoto confirmado entram na fila manual como cria�
   assert.match(sync, /queuedData\._syncMutationId !== pending\._syncMutationId/);
   assert.match(sync, /queuedData\._syncCreatePending !== true/);
   assert.match(sync, /_NOTE_SYNC_FIELDS\.every\(field => Object\.is/);
+  assert.match(sync, /if \(opts\.pendingOnly\) \{\s*await _loadPersistedWriteQueue\(\)/);
+  assert.match(sync, /const result = await _sendLocalRecords\(aEnviar\)/);
+  assert.match(noteSyncSql, /ELSIF COALESCE\(\(v_item->>'createOnly'\)::boolean, false\) THEN/);
+  assert.match(noteSyncSql, /A nota marcada para criação já existe no servidor/);
 });
 
 test('o progresso dos registos locais usa o total realmente preparado por tabela', () => {
