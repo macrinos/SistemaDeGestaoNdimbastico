@@ -46,6 +46,7 @@
   let _automaticLogsControlCheckedAt = 0;
   let _automaticLogsControlClient = null;
   let _automaticLogsControlUserId = '';
+  let _automaticLogsControlScopeVersion = 0;
   const _AUTOMATIC_LOGS_CONTROL_REFRESH_MS = 60000;
 
   function _debounce(key, fn, delay) {
@@ -98,6 +99,7 @@
       _automaticLogsControlCheckedAt = 0;
       _automaticLogsControlClient = null;
       _automaticLogsControlUserId = '';
+      _automaticLogsControlScopeVersion++;
       _setAutomaticLogsEnabled(false);
       return false;
     }
@@ -108,6 +110,7 @@
       _automaticLogsControlClient = client;
       _automaticLogsControlUserId = userId;
       _automaticLogsControlCheckedAt = 0;
+      _automaticLogsControlScopeVersion++;
       _setAutomaticLogsEnabled(false);
     }
     const now = Date.now();
@@ -118,7 +121,15 @@
     // Marcar a tentativa antes do pedido: uma falha de rede não deve originar
     // uma chamada RPC em cada evento visibilitychange.
     _automaticLogsControlCheckedAt = now;
+    const requestScopeVersion = _automaticLogsControlScopeVersion;
     const { data, error } = await client.rpc('sge_get_automatic_log_control');
+    // Uma resposta atrasada de outro projecto/sessão nunca pode substituir
+    // o estado já validado para o âmbito actual.
+    if (requestScopeVersion !== _automaticLogsControlScopeVersion ||
+        _automaticLogsControlClient !== client ||
+        _automaticLogsControlUserId !== userId) {
+      return _automaticLogsEnabled();
+    }
     if (error) {
       _setAutomaticLogsEnabled(false);
       throw error;
@@ -3318,6 +3329,7 @@
       _automaticLogsControlCheckedAt = 0;
       _automaticLogsControlClient = null;
       _automaticLogsControlUserId = '';
+      _automaticLogsControlScopeVersion++;
       if (_priorityNotesRetryTimer) clearTimeout(_priorityNotesRetryTimer);
       _priorityNotesRetryTimer = null;
       if (_localWriteTimer) clearTimeout(_localWriteTimer);
