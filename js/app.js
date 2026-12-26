@@ -13172,8 +13172,9 @@ async function exportarExcelPT(){
     {s:{r:1,c:0},e:{r:1,c:dd.length+2}},
     {s:{r:2,c:0},e:{r:2,c:dd.length+2}},
     {s:{r:3,c:0},e:{r:3,c:dd.length+2}},
-    {s:{r:5,c:0},e:{r:5,c:dd.length+2}},
+    {s:{r:4,c:0},e:{r:4,c:dd.length+2}},
     {s:{r:6,c:0},e:{r:6,c:dd.length+2}},
+    {s:{r:7,c:0},e:{r:7,c:dd.length+2}},
   ];
   XLSX.utils.book_append_sheet(wb, ws, 'Pauta T'+tri);
   XLSX.writeFile(wb, 'pauta_trimestral_T'+tri+'_'+cls(c)+'_'+t+'_'+S.ano.replace('/','_')+'.xlsx');
