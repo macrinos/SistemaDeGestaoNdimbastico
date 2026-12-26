@@ -7,6 +7,7 @@ const root=path.resolve(__dirname,'..');
 const read=file=>fs.readFileSync(path.join(root,file),'utf8');
 const lifecycle=read('js/academic-year-lifecycle.js');
 const terms=read('js/termos-xlsm-engine.js');
+const pauta=read('js/pauta-xlsm-engine.js');
 const history=read('js/academic-history.js');
 const migration=read('supabase/migrations/20261226110000_academic_history_director_name.sql');
 const backupClient=read('js/sge-backup-integral.js');
@@ -25,9 +26,14 @@ test('encerramento guarda apenas um Director de Turma exacto por classe e turma'
  assert.equal((lifecycle.match(/invalidateAcademicHistoryCache\(\);/g)||[]).length,2);
 });
 
-test('Termos históricos usam o nome guardado e não recorrem à lista actual como fallback',()=>{
- assert.match(terms,/const directorName=hist\?txt\(a\._historicoEnrollment\?\.director_name\):txt\(director\(cl,group\)\.nome\)/);
+test('Termos históricos preferem o nome guardado e recorrem ao mapa da turma quando falta',()=>{
+ assert.ok(terms.includes('const directorName=hist?(txt(a._historicoEnrollment?.director_name)||txt(director(cl,group).nome)):txt(director(cl,group).nome);'));
  assert.match(terms,/if\(directorName\)w\.set\(block\[7\]\+dr,directorName\)/);
+});
+
+test('Pauta Geral prefere o Director guardado na matrícula histórica e usa S.directores como fallback',()=>{
+ assert.ok(pauta.includes("const directorName = String(historic._historicoEnrollment?.director_name || '').trim() || String(director?.nome || '').trim();"));
+ assert.match(pauta,/if \(directorName\) put\(block\.directorCol \+ \(35 \+ offset\), directorName, 'text'\)/);
 });
 
 test('consultas e materialização mantêm o campo da matrícula histórica',()=>{
