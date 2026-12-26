@@ -448,6 +448,7 @@
       "biLoc": "O",
       "sexo": "P"
     },
-    "birthDateFormula": "F"
+    "birthDateFormula": "F",
+    "birthDateFormulaFallback": "DATE(E{row},IFERROR(MATCH(D{row},{\"Janeiro\";\"Fevereiro\";\"Março\";\"Abril\";\"Maio\";\"Junho\";\"Julho\";\"Agosto\";\"Setembro\";\"Outubro\";\"Novembro\";\"Dezembro\"},0),D{row}),C{row})"
   }
 }

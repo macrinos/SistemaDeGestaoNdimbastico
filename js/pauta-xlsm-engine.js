@@ -58,6 +58,33 @@
       return row >= at ? col + abs + String(row + count) : all;
     });
   }
+  function shiftFormulaForSheetDeletion(formula, targetSheet, currentSheet, at, count) {
+    if (!formula) return formula;
+    const end = at + count - 1;
+    const referencePattern = /(?<![A-Za-z0-9_.])((?:'((?:[^']|'')+)'|([A-Za-z_][A-Za-z0-9_. ]*))!)?(\$?[A-Z]{1,3}\$?\d+)(?::((?:'((?:[^']|'')+)'|([A-Za-z_][A-Za-z0-9_. ]*))!)?(\$?[A-Z]{1,3}\$?\d+))?(?![A-Za-z0-9_.])/g;
+    const shiftCell = (ref, applies) => {
+      if (!ref || !applies) return ref || '';
+      const parsed = /^(\$?[A-Z]{1,3})(\$?)(\d+)$/.exec(ref);
+      if (!parsed) return ref;
+      const row = Number(parsed[3]);
+      if (row < at) return ref;
+      return parsed[1] + parsed[2] + String(row <= end ? at - 1 : row - count);
+    };
+    return protectFormulaStrings(formula, segment => segment.replace(
+      referencePattern,
+      (all, prefix1, quotedName1, plainName1, cell1, prefix2, quotedName2, plainName2, cell2, offset) => {
+        // LOG10(...), ATAN2(...), etc. são nomes de funções, não referências de células.
+        if (!cell2 && !prefix1 && /^\s*\(/.test(segment.slice(offset + all.length))) return all;
+        const sheet1 = quotedName1 !== undefined ? quotedName1.replace(/''/g, "'") : plainName1;
+        const applies1 = prefix1 ? sheet1 === targetSheet : currentSheet === targetSheet;
+        const inheritedSheet = prefix1 ? sheet1 : currentSheet;
+        const sheet2 = quotedName2 !== undefined ? quotedName2.replace(/''/g, "'") : plainName2;
+        const applies2 = prefix2 ? sheet2 === targetSheet : inheritedSheet === targetSheet;
+        return (prefix1 || '') + shiftCell(cell1, applies1) +
+          (cell2 ? ':' + (prefix2 || '') + shiftCell(cell2, applies2) : '');
+      }
+    ));
+  }
   function protectFormulaStrings(formula, transform) {
     const pieces = [];
     let out = '';
@@ -485,6 +512,141 @@
     }
     reportTiming('reescrita de referências e fórmulas', attributeCount + ' atributos; ' + formulaCount + ' fórmulas', Date.now() - phaseStart);
   }
+  function deleteRowsInSheet(doc, at, count, sheetName) {
+    if (!Number.isSafeInteger(at) || at < 1 || !Number.isSafeInteger(count) || count < 1) {
+      throw new Error('Intervalo inválido ao reduzir a folha ' + sheetName + '.');
+    }
+    const data = firstByName(doc, 'sheetData');
+    if (!data) throw new Error('Folha sem sheetData; não é seguro reduzir a Pauta Final.');
+    const end = at + count - 1;
+    for (const row of getRows(data)) {
+      const oldRow = Number(row.getAttribute('r'));
+      if (oldRow >= at && oldRow <= end) {
+        data.removeChild(row);
+        continue;
+      }
+      if (oldRow > end) {
+        const newRow = oldRow - count;
+        row.setAttribute('r', String(newRow));
+        for (const cell of Array.from(row.children).filter(node => node.localName === 'c')) {
+          const parsed = splitCellRef(cell.getAttribute('r'));
+          if (parsed) cell.setAttribute('r', parsed.col + parsed.absRow + String(parsed.row - count));
+        }
+      }
+    }
+    // Contrair fórmulas, intervalos, mesclagens, validações e dimensões
+    // existentes na própria folha sem deixar referências às linhas removidas.
+    for (const element of Array.from(doc.getElementsByTagName('*'))) {
+      for (const attr of Array.from(element.attributes || [])) {
+        if ((attr.name === 'r' && element.localName === 'row') ||
+            (attr.name === 'r' && element.localName === 'c')) continue;
+        if (/[A-Z]\$?\d/.test(attr.value)) {
+          const shifted = shiftFormulaForSheetDeletion(attr.value, sheetName, sheetName, at, count);
+          if (shifted !== attr.value) element.setAttribute(attr.name, shifted);
+        }
+      }
+      if (element.localName === 'f' && element.textContent) {
+        const shifted = shiftFormulaForSheetDeletion(element.textContent, sheetName, sheetName, at, count);
+        if (shifted !== element.textContent) element.textContent = shifted;
+      }
+    }
+    // As quebras de página usam números de linha, não referências A1.
+    const rowBreaks = firstByName(doc, 'rowBreaks');
+    if (rowBreaks) {
+      for (const brk of Array.from(rowBreaks.children).filter(node => node.localName === 'brk')) {
+        const oldId = Number(brk.getAttribute('id'));
+        if (!Number.isFinite(oldId)) continue;
+        if (oldId >= at && oldId <= end) rowBreaks.removeChild(brk);
+        else if (oldId > end) brk.setAttribute('id', String(oldId - count));
+      }
+      const remainingBreaks = Array.from(rowBreaks.children).filter(node => node.localName === 'brk').length;
+      rowBreaks.setAttribute('count', String(remainingBreaks));
+      rowBreaks.setAttribute('manualBreakCount', String(remainingBreaks));
+    }
+    return count;
+  }
+  function shiftFormulaInWorkbookForDeletion(doc, targetSheet, currentSheet, at, count) {
+    for (const formula of childrenByName(doc, 'f')) {
+      if (!formula.textContent) continue;
+      const shifted = shiftFormulaForSheetDeletion(formula.textContent, targetSheet, currentSheet, at, count);
+      if (shifted !== formula.textContent) formula.textContent = shifted;
+    }
+  }
+  function shiftDrawingRowForDeletion(row, at, count) {
+    const firstZeroBased = at - 1;
+    const lastZeroBased = at + count - 2;
+    if (row < firstZeroBased) return row;
+    if (row <= lastZeroBased) return at - 2;
+    return row - count;
+  }
+  function resolvePackagePath(sourcePath, target) {
+    if (target.startsWith('/')) return target.slice(1);
+    const parts = sourcePath.slice(0, sourcePath.lastIndexOf('/') + 1).split('/').filter(Boolean);
+    for (const part of target.split('/')) {
+      if (!part || part === '.') continue;
+      if (part === '..') parts.pop();
+      else parts.push(part);
+    }
+    return parts.join('/');
+  }
+  async function shiftDrawingAnchorsForSheetDeletion(pkg, sheetName, at, count) {
+    const sheetPath = pkg.paths[sheetName];
+    if (!sheetPath) throw new Error('Não foi possível localizar o XML da folha ' + sheetName + ' para ajustar os desenhos.');
+    const slash = sheetPath.lastIndexOf('/');
+    const relPath = sheetPath.slice(0, slash) + '/_rels/' + sheetPath.slice(slash + 1) + '.rels';
+    const relFile = pkg.zip.file(relPath);
+    if (!relFile) return 0;
+    const relDoc = xmlDoc(await relFile.async('text'));
+    const drawingRels = Array.from(relDoc.getElementsByTagNameNS(PKG_REL_NS, 'Relationship'))
+      .filter(rel => (rel.getAttribute('Type') || '').endsWith('/drawing'));
+    let changed = 0;
+    const drawingNs = 'http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing';
+    for (const rel of drawingRels) {
+      const target = rel.getAttribute('Target');
+      if (!target) continue;
+      const drawingPath = resolvePackagePath(sheetPath, target);
+      const drawingFile = pkg.zip.file(drawingPath);
+      if (!drawingFile) throw new Error('O desenho associado à folha ' + sheetName + ' não foi encontrado: ' + drawingPath);
+      const drawingDoc = xmlDoc(await drawingFile.async('text'));
+      let drawingChanged = false;
+      for (const rowNode of Array.from(drawingDoc.getElementsByTagNameNS(drawingNs, 'row'))) {
+        const oldRow = Number(rowNode.textContent);
+        if (!Number.isSafeInteger(oldRow) || oldRow < 0) continue;
+        const newRow = shiftDrawingRowForDeletion(oldRow, at, count);
+        if (newRow !== oldRow) {
+          rowNode.textContent = String(newRow);
+          drawingChanged = true;
+          changed++;
+        }
+      }
+      if (drawingChanged) pkg.zip.file(drawingPath, serialize(drawingDoc));
+    }
+    return changed;
+  }
+
+  async function trimSheet(pkg, sheetName, firstRow, capacity, rosterCount) {
+    const excess = capacity - rosterCount;
+    if (excess <= 0) return { rowsRemoved: 0, drawingAnchorsUpdated: 0 };
+    ensureAllSheetsParsed(pkg);
+    const at = firstRow + rosterCount;
+    deleteRowsInSheet(pkg.docs[sheetName], at, excess, sheetName);
+    const drawingAnchorsUpdated = await shiftDrawingAnchorsForSheetDeletion(pkg, sheetName, at, excess);
+    for (const [name, doc] of Object.entries(pkg.docs)) {
+      if (name !== sheetName) shiftFormulaInWorkbookForDeletion(doc, sheetName, name, at, excess);
+    }
+    const workbookSheets = childrenByName(pkg.workbookDoc, 'sheet');
+    const names = childrenByName(pkg.workbookDoc, 'definedName');
+    for (const name of names) {
+      if (!name.textContent) continue;
+      const localSheetId = name.getAttribute('localSheetId');
+      const localSheet = localSheetId !== null && workbookSheets[Number(localSheetId)]
+        ? workbookSheets[Number(localSheetId)].getAttribute('name') : '';
+      const shifted = shiftFormulaForSheetDeletion(name.textContent, sheetName, localSheet, at, excess);
+      if (shifted !== name.textContent) name.textContent = shifted;
+    }
+    return { rowsRemoved: excess, drawingAnchorsUpdated };
+  }
+
   function shiftFormulaInWorkbook(doc, targetSheet, currentSheet, at, count, sourceXml) {
     const sameSheet = currentSheet === targetSheet;
     const quotedName = "'" + String(targetSheet).replace(/'/g, "''") + "'";
@@ -1206,8 +1368,15 @@
           break;
         }
       }
+      if (!birthFormulaTemplate && config.birthDateFormulaFallback) {
+        birthFormulaTemplate = {
+          row: first,
+          formula: String(config.birthDateFormulaFallback).replace(/\{row\}/g, String(first))
+        };
+      }
       if (!birthFormulaTemplate) {
-        throw new Error('Não foi encontrada uma fórmula original de data de nascimento em ' + map.id + '.');
+        throw new Error('Não foi encontrada uma fórmula original de data de nascimento em ' + map.id +
+          ' nem foi definida uma fórmula alternativa compatível.');
       }
     }
     const inputColumns = [...new Set(Object.values(columns).filter(Boolean))].filter(col=>col!==formulaColumn);
@@ -2024,7 +2193,7 @@
       wb.appendChild(node);
     }
   }
-  function expandForRoster(pkg, map, rosterCount) {
+  async function expandForRoster(pkg, map, rosterCount) {
     const listCapacity = map.students.lastPreparedRow - map.students.firstRow + 1;
     if (rosterCount > listCapacity) {
       expandSheet(pkg, map.sheets.students, map.students.firstRow, listCapacity, rosterCount);
@@ -2068,12 +2237,19 @@
     const finalCap = rowFormulaCapacity(finalDoc, 'A', map.finalGrade.firstStudentRow, 300);
     if (!finalCap) throw new Error('Não foi possível determinar a capacidade de alunos da Pauta Final através das fórmulas originais.');
     const finalExtra = expandSheet(pkg, map.sheets.finalGrade, map.finalGrade.firstStudentRow, finalCap, rosterCount);
+    const finalCapacityAfterExpansion = finalCap + finalExtra;
+    const finalTrim = await trimSheet(
+      pkg, map.sheets.finalGrade, map.finalGrade.firstStudentRow,
+      finalCapacityAfterExpansion, rosterCount
+    );
     return {
       listCapacity,
       studentDataCapacity: studentDataCapacity + studentDataExtra,
       studentDataExtra,
       miniExtra,
       finalExtra,
+      finalRemoved: finalTrim.rowsRemoved,
+      finalDrawingAnchorsUpdated: finalTrim.drawingAnchorsUpdated,
       summaryExtra
     };
   }
@@ -2211,7 +2387,7 @@
       reportProgress('professores resolvidos');
       setMeta(pkg, map, classCode, group, students, disciplines, classLanguageKind, configuration.metadata);
       reportProgress('metadados escritos');
-      const growth = expandForRoster(pkg, map, students.length);
+      const growth = await expandForRoster(pkg, map, students.length);
       reportProgress('estrutura expandida', JSON.stringify(growth));
       const termReferenceStats = repairBrokenTermReferences(pkg);
       reportProgress('referências inválidas dos Termos reparadas', JSON.stringify(termReferenceStats));
