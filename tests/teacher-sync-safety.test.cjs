@@ -27,8 +27,8 @@ test('a validação remota só é chamada pelo botão de sincronização manual'
   const startAt = html.indexOf('async function start(){');
   const handler = html.slice(handlerAt, html.indexOf('start().catch', handlerAt));
   assert.match(handler, /await validateRemoteAccess\(\)/);
-  assert.match(handler, /await refreshRemote\(\)/);
-  assert.ok(handler.indexOf('await refreshRemote()') < handler.indexOf('await saveRemote({manual:true})'),
+  assert.match(handler, /await refreshRemote\(\{manual:true\}\)/);
+  assert.ok(handler.indexOf('await refreshRemote({manual:true})') < handler.indexOf('await saveRemote({manual:true})'),
     'A lista central deve ser consultada antes de enviar dados locais.');
   assert.equal((html.match(/await validateRemoteAccess\(\)/g) || []).length, 1);
   assert.ok(startAt >= 0);
@@ -40,7 +40,7 @@ test('o envio bloqueia listas locais vazias ou inválidas', () => {
 });
 
 test('refreshRemote comunica falha e impede o envio subsequente', () => {
-  const at = html.indexOf('async function refreshRemote(){');
+  const at = html.indexOf('async function refreshRemote(options){');
   const end = html.indexOf('window.__SGE_TEACHERS_QUEUE_SYNC', at);
   assert.ok(at >= 0 && end > at, 'refreshRemote() não encontrada.');
   const fn = html.slice(at, end);
@@ -323,4 +323,25 @@ test('o sistema principal actualiza os mapas locais quando o módulo sincroniza 
   assert.match(app, /String\(p\.authUserId\|\|''\)===String\(u\.id\)/);
   assert.doesNotMatch(refresh, /functions\.invoke|\.from\(/,
     'A propagação entre janelas não deve iniciar consultas Supabase.');
+});
+
+test('o Sync manual não dispara uma segunda gravação automática durante refreshRemote', () => {
+  const at = html.indexOf('async function refreshRemote(options){');
+  const end = html.indexOf('window.__SGE_TEACHERS_QUEUE_SYNC', at);
+  const fn = html.slice(at, end);
+  assert.match(fn, /if\(!\(options&&options\.manual\)&&autoSyncEnabled\(\)\)/);
+  const handlerAt = html.indexOf('const syncButton=btn();');
+  const handler = html.slice(handlerAt, html.indexOf('start().catch', handlerAt));
+  assert.match(handler, /refreshRemote\(\{manual:true\}\)/);
+});
+
+test('definições locais podem ser sincronizadas sem substituir um roster central quando a lista local está vazia', () => {
+  const at = html.indexOf('async function refreshRemote(options){');
+  const end = html.indexOf('window.__SGE_TEACHERS_QUEUE_SYNC', at);
+  const fn = html.slice(at, end);
+  assert.match(fn, /DB\.profs\.length===0&&remoteRosterHasOperationalData/);
+  assert.match(fn, /DB=remote;[\s\S]*?DB\.cfg=Object\.assign\(\{\},DB\.cfg/);
+  assert.match(fn, /if\(localYear\)DB\.ano=localYear/);
+  assert.match(fn, /localStorage\.setItem\(PENDING_KEY,'1'\)/);
+  assert.match(html, /if\(DB\.profs\.length===0&&remoteRosterHasOperationalData\)throw new Error/);
 });
