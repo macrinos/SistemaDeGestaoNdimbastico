@@ -52,7 +52,8 @@ test('as definições centrais são reaplicadas ao abrir/sincronizar o roster', 
 
 test('um roster vazio só bloqueia a sincronização se o servidor ainda tiver professores', () => {
   assert.match(html, /if\(!Array\.isArray\(DB\.profs\)\)throw new Error/);
-  assert.match(html, /if\(DB\.profs\.length===0&&remoteRosterCount>0\)throw new Error/);
+  assert.match(html, /if\(DB\.profs\.length===0&&remoteRosterHasOperationalData\)throw new Error/);
+  assert.match(html, /function rosterHasOperationalData\(roster\)/);
 });
 
 test('o arranque continua sem consultas remotas e a validação ocorre apenas no Sync manual', () => {
