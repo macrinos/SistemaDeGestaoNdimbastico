@@ -93,7 +93,8 @@ function extractRequireVip() {
   const start = edge.indexOf('async function requireVip(req:Request)');
   const end = edge.indexOf('\n}', start) + 2;
   assert.ok(start >= 0 && end > start);
-  return new Function('createClient', 'url', 'anon', 'admin', 'return (' + edge.slice(start, end) + ')');
+  const source = edge.slice(start, end).replace('async function requireVip(req:Request)', 'async function requireVip(req)');
+  return new Function('createClient', 'url', 'anon', 'admin', 'return (' + source + ')');
 }
 
 function mockVip({ user, authError, profile, profileError }) {
