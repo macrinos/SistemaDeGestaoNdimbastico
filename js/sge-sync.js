@@ -3131,14 +3131,14 @@
   // ── Reconciliação completa: registos locais em falta + alterações pendentes ──
   // Não sobrescreve dados já existentes no servidor se não houver alteração local marcada.
   async function sincronizarTudo(options) {
-    if (typeof window._sgeInvalidateSupabaseReadCache === 'function') {
-      window._sgeInvalidateSupabaseReadCache(null, 'manual-full-sync-start');
-    }
     if (_notesWriteFlush) await _notesWriteFlush.catch(() => {});
     if (_miniPautaFlush) await _miniPautaFlush.catch(() => {});
     if (!(await _ensureResetGeneration())) return { enviados: 0, falhas: 1, blocked: true };
     if (_miniPautaFlush) await _miniPautaFlush.catch(() => {});
     if (_fullSyncPromise) return _fullSyncPromise;
+    if (typeof window._sgeInvalidateSupabaseReadCache === 'function') {
+      window._sgeInvalidateSupabaseReadCache(null, 'manual-full-sync-start');
+    }
     const opts = options || {};
     const fb = _SB();
     if (!fb || !_isOnline() || !_currentUser() || _isSyncPaused() || _isQuotaBlocked()) {
