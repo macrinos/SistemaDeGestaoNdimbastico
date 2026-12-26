@@ -27,8 +27,9 @@ test('getDocs e getDoc partilham pedidos em curso e usam cache curta para users/
   assert.match(init, /_SGE_READ_CACHE_TTL_MS = 3000/);
   assert.match(init, /_sgeReadInflight\.get\(key\)/);
   assert.match(init, /in-flight-shared/);
-  assert.match(init, /_sgeReadCache\.set\(key, \{ rows, expiresAt: Date\.now\(\) \+ _SGE_READ_CACHE_TTL_MS \}\)/);
-  assert.match(init, /_sgeReadCache\.set\(key, \{ row, expiresAt: Date\.now\(\) \+ _SGE_READ_CACHE_TTL_MS \}\)/);
+  assert.match(init, /_sgeReadCache\.set\(key, \{ rows: rows\.map\(_sgeCloneReadRow\), expiresAt: Date\.now\(\) \+ _SGE_READ_CACHE_TTL_MS \}\)/);
+  assert.match(init, /_sgeReadCache\.set\(key, \{ row: row \? _sgeCloneReadRow\(row\) : null/);
+  assert.match(init, /function _sgeCloneReadRow\(row\)/);
 });
 
 test('o cache é invalidado por Realtime, sessão Auth e Sync manual', () => {
