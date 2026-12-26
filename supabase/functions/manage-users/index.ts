@@ -517,7 +517,7 @@ Deno.serve(async(req:Request)=>{
      hasContent(existing.profs)||hasContent(existing.forcaTrabalho)||hasContent(existing.hs)||
      hasContent(existing.planificacaoDocente)||hasContent(existing.extra)||hasContent(existing.dtm)||
      hasContent(existing.removedTeacherIds)||hasContent(existing.removedTeacherAccountIds)||
-     (Array.isArray(existing.hr)&&JSON.stringify(existing.hr)!==JSON.stringify(defaultHours))||
+     (Array.isArray(existing.hr)?JSON.stringify(existing.hr)!==JSON.stringify(defaultHours):hasContent(existing.hr))||
      metadata.some(key=>hasContent(existing[key]))||unknownData
     );
     if(destinationHasTeacherData)return response(409,{error:"A base de destino já contém professores, horários ou atribuições. A recuperação automática foi bloqueada para preservar esses dados."});
