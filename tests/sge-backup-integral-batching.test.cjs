@@ -87,7 +87,9 @@ test('a autenticação VIP e a validação da sessão continuam a ocorrer uma ve
 
 test('o formato ZIP e os blocos de restauro de 500 linhas permanecem compatíveis com backups antigos', () => {
   assert.match(client, /const CHUNK = 500/);
-  assert.match(client, /rows\.slice\(index\*500,\(index\+1\)\*500\)/);
+  assert.match(client, /const RESTORE_STAGE_MAX_ROWS = 500/);
+  assert.match(client, /function buildLegacyRestoreStageBatches\(rows\)/);
+  assert.match(client, /selectRestoreStageBatches\(rows,stagedMap,table\)/);
   assert.match(client, /manifest\.format!=='SGE_BACKUP_INTEGRAL'/);
   assert.match(client, /\['2\.0\.0','3\.0\.0'\]/);
   assert.match(client, /p_chunk_index:task\.index/);
@@ -489,6 +491,13 @@ test('o restauro mantém configurações locais que não existem no ZIP', async 
 });
 
 
+class TestTextEncoder {
+  encode(value) {
+    const encoded = encodeURIComponent(String(value));
+    return new Uint8Array(encoded.replace(/%[0-9A-F]{2}/gi, 'x').length);
+  }
+}
+
 function extractRestoreStageBatchers() {
   const start = client.indexOf('const RESTORE_STAGE_MAX_ROWS = 500;');
   const end = client.indexOf('async function restoreRemote', start);
@@ -496,7 +505,7 @@ function extractRestoreStageBatchers() {
   const source = client.slice(start, end);
   return new Function('TextEncoder', source +
     ' return { buildRestoreStageBatches, buildLegacyRestoreStageBatches, selectRestoreStageBatches };'
-  )(TextEncoder);
+  )(TestTextEncoder);
 }
 
 test('o staging remoto limita os blocos por bytes sem perder linhas nem exceder 500 registos', () => {
@@ -510,7 +519,7 @@ test('o staging remoto limita os blocos por bytes sem perder linhas nem exceder 
   assert.equal(batches.reduce((total, block) => total + block.length, 0), rows.length);
   assert.ok(batches.every(block => block.length > 0 && block.length <= 500));
   for (const block of batches) {
-    const bytes = new TextEncoder().encode(JSON.stringify(block)).length;
+    const bytes = new TestTextEncoder().encode(JSON.stringify(block)).length;
     assert.ok(bytes <= 768 * 1024, 'Um bloco excedeu 768 KiB: ' + bytes);
   }
   const restored = batches.flat();
