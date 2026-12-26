@@ -1386,7 +1386,7 @@ show();
    if(remote&&Array.isArray(remote.profs)){
     remoteRosterExists=true;
     remoteRosterHasOperationalData=rosterHasOperationalData(remote);
-    const settingsOnlyLocalChange=!cloudRosterReady&&(pending||localDirty)&&!rosterHasOperationalData(DB)&&remoteRosterHasOperationalData;
+    const settingsOnlyLocalChange=!cloudRosterReady&&(pending||localDirty)&&!rosterHasOperationalData(DB);
     if(cloudRosterReady&&pending){
      if(!(options&&options.manual)&&autoSyncEnabled()){
       status('Foram encontradas alterações locais de uma instalação já validada. A enviar…');
@@ -1401,14 +1401,14 @@ show();
      show();
      status('A lista central existe, mas há alterações locais ainda não validadas. Nada foi enviado nem substituído. Use ☁️ Sync para decidir explicitamente se pretende enviar a lista local.');
     }else{
-     const localSettings=settingsOnlyLocalChange&&DB.cfg&&typeof DB.cfg==='object'&&!Array.isArray(DB.cfg)?DB.cfg:{};
+     const localSettings=settingsOnlyLocalChange&&DB.cfg&&typeof DB.cfg==='object'&&!Array.isArray(DB.cfg)?Object.assign({},DB.cfg):{};
      const localYear=settingsOnlyLocalChange?String(DB.ano||'').trim():'';
      DB=remote;
-     DB.cfg=settingsOnlyLocalChange
-      ?Object.assign({},DB.cfg&&typeof DB.cfg==='object'&&!Array.isArray(DB.cfg)?DB.cfg:{},localSettings)
-      :(DB.cfg&&typeof DB.cfg==='object'&&!Array.isArray(DB.cfg)?DB.cfg:{});
+     const remoteSettings=DB.cfg&&typeof DB.cfg==='object'&&!Array.isArray(DB.cfg)?DB.cfg:{};
+     if(localSettings.col==='Colégio Nº 4016 BLA Raúl David - Catumbela'&&remoteSettings.col)delete localSettings.col;
+     DB.cfg=settingsOnlyLocalChange?Object.assign({},remoteSettings,localSettings):remoteSettings;
      DB.cfg.col=DB.cfg.col||'Colégio Nº 4016 BLA Raúl David - Catumbela';
-     if(localYear)DB.ano=localYear;
+     if(localYear&&(localYear!=='2026/2027'||!DB.ano))DB.ano=localYear;
      syncI4();
      if(settingsOnlyLocalChange){
       cloudRosterReady=true;
