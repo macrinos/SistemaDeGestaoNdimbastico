@@ -55,6 +55,67 @@
       el.style.maxWidth='none';
       if(el.tagName==='TABLE'){el.style.width='100%';el.style.tableLayout='auto';}
     });
+    const table=clone.querySelector('table');
+    if(table){
+      const headRows=table.querySelectorAll('thead tr');
+      const top=headRows[0],sub=headRows[1],body=table.querySelector('tbody');
+      const subjects=top?Array.from(top.cells).filter(th=>Number(th.colSpan||1)>1):[];
+      if(group.classe==='EJA1' && sub && body){
+        subjects.forEach(th=>th.colSpan=3);
+        Array.from(sub.cells).forEach((cell,i)=>{if(i%4===2)cell.remove();});
+        Array.from(body.rows).forEach(row=>{
+          const cells=Array.from(row.cells);
+          const subjectCount=subjects.length;
+          for(let d=subjectCount-1;d>=0;d--){const cell=cells[2+d*4+2];if(cell)cell.remove();}
+        });
+        const labels=Array.from(sub.cells);
+        labels.forEach((cell,i)=>{cell.textContent=['MT1','MT2','MFD'][i%3];});
+      } else if((group.classe==='9'||group.classe==='EJA2') && sub && body){
+        subjects.forEach(th=>th.colSpan=5);
+        const currentLabels=Array.from(sub.cells);
+        currentLabels.forEach((cell,i)=>{cell.textContent=['MFD','NE/MEC','MFED','RECURSO','NOTA'][i%5];});
+        Array.from(body.rows).forEach(row=>{
+          const cells=Array.from(row.cells),subjectCount=subjects.length;
+          for(let d=subjectCount-1;d>=0;d--){
+            const rec=cells[2+d*4+3],mfed=cells[2+d*4+2];
+            if(!rec||!mfed)continue;
+            const value=String(rec.textContent||'').trim();
+            const finalValue=value&&value!=='-'?value:mfed.textContent;
+            const td=document.createElement('td');
+            td.textContent=finalValue;
+            td.style.cssText=mfed.style.cssText;
+            td.style.fontWeight='bold';
+            rec.after(td);
+          }
+        });
+      }
+      const firstHeader=top?.cells?.[0];
+      if(firstHeader && group.classe==='9'){
+        const procHead=document.createElement('th');
+        procHead.rowSpan=2;procHead.textContent='N.º DE PROC';
+        procHead.style.cssText=firstHeader.style.cssText+';min-width:48px';
+        firstHeader.after(procHead);
+        const ordered=typeof window.sgeOrdenarAlunosPorLista==='function'
+          ?window.sgeOrdenarAlunosPorLista(group.alunos.slice()):group.alunos.slice();
+        Array.from(body?.rows||[]).forEach((row,i)=>{
+          const td=document.createElement('td');
+          td.textContent=ordered[i]?.processo||'';
+          td.style.cssText='border:1px solid #999;text-align:center;font-size:7pt;padding:2px';
+          row.cells[0]?.after(td);
+        });
+        const obsHead=Array.from(top.cells).find(th=>String(th.textContent||'').includes('SITUAÇÃO'));
+        if(obsHead)obsHead.textContent='OBSERVAÇÃO';
+        const obsCells=Array.from(body?.rows||[]).map(row=>row.cells[row.cells.length-1]);
+        obsCells.forEach(cell=>{if(cell)cell.textContent=String(cell.textContent||'').replace('Apto/a','APROVADO').replace('Não Apto/a','REPROVADO');});
+        const honour=document.createElement('th');
+        honour.rowSpan=2;honour.textContent='QUADRO DE HONRA';
+        honour.style.cssText=firstHeader.style.cssText;
+        top.appendChild(honour);
+        Array.from(body?.rows||[]).forEach(row=>{
+          const td=document.createElement('td');td.style.cssText='border:1px solid #999';row.appendChild(td);
+        });
+      }
+    }
     const title=document.createElement('div');
     title.style.cssText='font-family:Arial,sans-serif;text-align:center;color:#111;margin:0 0 5mm 0;line-height:1.25;';
     title.innerHTML='<div style="font-size:9pt;font-weight:bold">REPÚBLICA DE ANGOLA</div>'+
