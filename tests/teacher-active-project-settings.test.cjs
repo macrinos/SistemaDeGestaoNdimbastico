@@ -96,6 +96,18 @@ test('Guardar dados persiste apenas ano lectivo e definições no Supabase, sem 
   assert.match(restore, /if\(destinationYear\)roster\.ano=destinationYear/);
 });
 
+test('a exportação conjunta inclui todos os mapas e fichas individuais num único livro Excel', () => {
+  assert.match(html, /async function xAllMaps\(\)/);
+  assert.match(html, /fill\(wb,ft,'Força de Trabalho'\)/);
+  assert.match(html, /mk\(wb,\{key:'hor',list:schedules\},C\)/);
+  assert.match(html, /\[3,4,5,6,7,8,9\]\.forEach/);
+  assert.match(html, /fichaWb\(p,wb,name\)/);
+  assert.match(html, /Todos_os_Mapas_dos_Professores_/);
+  assert.match(html, /finally\{filtro=previous\.filtro;FTF=previous\.FTF;FTQ=previous\.FTQ;fsel=previous\.fsel;fhor=previous\.fhor;E=previous\.E\}/);
+  assert.match(html, /function fichaWb\(professor,workbook,sheetName\)/);
+  assert.match(html, /onclick="xAllMaps\(\)">Exportar todos os mapas \(Excel\)/);
+});
+
 test('Guardar dados não activa consultas remotas no arranque do módulo', () => {
   const startAt = html.indexOf('async function start(){');
   const endAt = html.indexOf('const syncButton=btn();', startAt);
