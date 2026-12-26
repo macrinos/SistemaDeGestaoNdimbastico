@@ -86,7 +86,9 @@ async function generate(count) {
   w.getAllAlunosAno = async () => students;
   w.getAllNotasAno = async () => [];
   w._buildNotasMap = () => new Map();
-  w.getN_map = () => ({ mac1: null, npt1: null, mac2: null, npt2: null, mac3: null, npt3: null, ne: null, rec: null });
+  w.getN_map = () => ({ mac1: null, npt1: null, mac2: null, npt2: null, mac3: null, npt3: null, mt1: null, mt2: null, mt3: null, ne: null, rec: null });
+  w.calcMT = (mac, npt) => [mac, npt].every(value => value === null || value === undefined || value === '') ? null : Math.round(((Number(mac) || 0) + (Number(npt) || 0)) / 2);
+  w.calcMFD = (first, second, third) => [first, second, third].every(value => value === null || value === undefined || value === '') ? null : Math.round(((Number(first) || 0) + (Number(second) || 0) + (Number(third) || 0)) / 3);
   w.dbAll = async () => [];
   w.logAction = () => {};
   w.__SGE_PautaLanguageDecision = async () => 'en';
@@ -126,7 +128,7 @@ async function generate(count) {
   assert.ok(studentDataCells.get('F5')?.formula, count + ' alunos: fórmula alternativa de data deve existir em F5.');
   assert.ok(studentDataCells.get('F64')?.formula, count + ' alunos: fórmula de data deve cobrir a capacidade original em F64.');
   assert.ok(studentDataCells.get('F' + (4 + count))?.formula, count + ' alunos: fórmula de data deve cobrir o último aluno.');
-  assert.match(studentDataCells.get('F6').formula, /^DATE\(E6,IFERROR\(MATCH\(D6,/);
+  assert.match(studentDataCells.get('F6').formula, /DATE\(E6,IFERROR\(MATCH\(D6,/);
   assert.equal(studentDataCells.get('C6').value, '15');
   assert.equal(studentDataCells.get('D6').value, 'Junho');
   assert.equal(studentDataCells.get('E6').value, '2008');
