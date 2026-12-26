@@ -511,7 +511,7 @@ Deno.serve(async(req:Request)=>{
     const hasContent=(value:any)=>Array.isArray(value)?value.length>0:value&&typeof value==="object"?Object.keys(value).length>0:value!==null&&value!==undefined&&String(value).trim()!=="";
     const defaultHours=["7:30/8:15","8:20/9:05","9:10/9:55","10:05/10:50","10:55/11:40","11:45/12:30"];
     const metadata=["forcaTrabalhoMeta","forcaModeloVersion","formacaoAcademicaVersion","planificacaoDocenteAno","planificacaoDocenteMeta","mapasComplementaresMeta"];
-    const knownFields=new Set(["ano","cfg","profs","forcaTrabalho","hs","planificacaoDocente","extra","dtm","hr","removedTeacherIds","removedTeacherAccountIds","_cloudUpdatedAt","_localUpdatedAt",...metadata]);
+    const knownFields=new Set(["ano","ver","lastBackup","cfg","profs","forcaTrabalho","hs","planificacaoDocente","extra","dtm","hr","removedTeacherIds","removedTeacherAccountIds","_cloudUpdatedAt","_localUpdatedAt",...metadata]);
     const unknownData=!!existing&&Object.keys(existing).some(key=>!knownFields.has(key)&&hasContent(existing[key]));
     const destinationHasTeacherData=!!existing&&(
      hasContent(existing.profs)||hasContent(existing.forcaTrabalho)||hasContent(existing.hs)||
