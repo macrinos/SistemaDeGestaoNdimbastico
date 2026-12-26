@@ -79,7 +79,7 @@ test('uma falha PostgreSQL 42501 bloqueia novas leituras cfg até uma fronteira 
   assert.match(init, /code !== '42501' && !\/permission denied for table cfg\/i\.test\(message\)/);
   assert.match(init, /if \(_sgeCfgPermissionDenied\) \{/);
   assert.match(init, /_sgeCfgPermissionDenied = false/);
-  assert.match(init, /manual-sync\|auth-\|supabase-client-bootstrap/);
+  assert.match(init, /manual-sync\|auth-\(signed_in\|signed_out\|user_updated\|password_recovery\)\|supabase-client-bootstrap/);
   assert.match(init, /Object\.assign\(new Error\(error\.message\), \{ code: error\.code, status: error\.status \}\)/);
 });
 
