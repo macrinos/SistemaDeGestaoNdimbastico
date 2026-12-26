@@ -22,7 +22,7 @@ test('os dados locais e os marcadores de sincronização são isolados por base 
   assert.match(html, /projectStorageKey\('rh_prof_v2_pending'\)/);
   assert.match(html, /projectStorageKey\('rh_prof_v2_local_dirty'\)/);
   assert.match(html, /projectStorageKey\('rh_prof_v2_ready'\)/);
-  assert.match(html, /if\(nextId!==ACTIVE_PROJECT_ID\)location\.reload\(\)/);
+  assert.match(html, /if\(!nextConfig\|\|String\(nextConfig\.projectId\)!==ACTIVE_PROJECT_ID[\s\S]*?location\.reload\(\)/);
 });
 
 test('as definições são editadas no DB.cfg e guardadas localmente através do mesmo fluxo', () => {
