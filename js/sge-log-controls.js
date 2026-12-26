@@ -49,8 +49,8 @@
     const automaticEnabled = data.automaticEnabled !== false;
     root.innerHTML =
       '<section class="card mt" style="border:1px solid rgba(34,197,94,.4)">' +
-      '<div class="card-title mb">⚙️ Operações automáticas do Supabase</div>' +
-      '<div style="font-size:12px;color:var(--tx3);margin-bottom:10px">Controla globalmente a sincronização automática e a recepção Realtime de notas. A sincronização manual continua disponível. A autenticação, geração de segurança e permissões nunca são suspensas.</div>' +
+      '<div class="card-title mb">⚙️ Automações de sincronização do SGE</div>' +
+      '<div style="font-size:12px;color:var(--tx3);margin-bottom:10px">Suspende a sincronização automática e a recepção Realtime controladas pelo SGE para todos os perfis abrangidos. A sincronização manual, a autenticação, a geração de segurança e as permissões mantêm-se. Este controlo não desliga os registos de infraestrutura gerados pelo próprio Supabase (API, Auth, PostgreSQL e Edge Functions).</div>' +
       '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">' +
       '<div><strong>' + (automaticEnabled ? 'Automação activa' : 'Automação suspensa') + '</strong><div style="font-size:11px;color:var(--tx3)">Estado global guardado no servidor; os outros dispositivos actualizam ao regressarem ao primeiro plano. Operações já iniciadas podem terminar.</div></div>' +
       '<button type="button" class="btn btn-sm ' + (automaticEnabled ? 'btn-s' : 'btn-p') + '" data-log-automation="' + (automaticEnabled ? 'false' : 'true') + '">' +
@@ -86,13 +86,11 @@
     loading = true;
     root.textContent = 'A carregar configurações…';
     try {
-      const [controlsResult, automationResult] = await Promise.all([
-        sb.rpc('sge_get_log_controls'),
-        sb.rpc('sge_get_automatic_log_control')
-      ]);
+      const controlsResult = await sb.rpc('sge_get_log_controls');
       if (controlsResult.error) throw controlsResult.error;
-      if (automationResult.error) throw automationResult.error;
-      const automaticEnabled = automationResult.data === true;
+      // A mesma RPC devolve regras, auditoria e estado global da automação.
+      // Evita uma segunda chamada remota apenas para ler a mesma configuração.
+      const automaticEnabled = !!(controlsResult.data && controlsResult.data.automaticEnabled === true);
       const previousAutomaticEnabled = window.__SGE_AUTO_LOGS_ENABLED;
       window.__SGE_AUTO_LOGS_ENABLED = automaticEnabled;
       if (previousAutomaticEnabled !== automaticEnabled) {
