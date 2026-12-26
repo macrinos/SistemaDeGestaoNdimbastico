@@ -4242,7 +4242,7 @@ async function loadCart(){
           <div class="cab-line">${S.cab2}</div>
           <div class="cab-line">${S.cab3}</div>
           <div class="cab-line">${S.cab4}</div>
-          <div class="escola-line">${S.cab5}</div>
+          <div class="escola-line">${S.escola||''}</div>
           <div class="tipo-line">CARTÃO DE ESTUDANTE</div>
         </div>
         <div class="cartao-body">
@@ -9202,7 +9202,7 @@ function _sgeTextoActaVisivel(actaData, lista, c, t, ano, isExame) {
 
 function _gerarTextoActa(actaData, lista, c, t, ano, isExame) {
   const votos = actaData.votos || actaData || {};
-  const escola = S.cab5||S.cab1||'';
+  const escola = S.escola || '';
   const dt = (S.directores||[]).find(x=>x.classe===c&&x.turma===t);
   const dtN = dt?dt.nome:'___________________';
   const linhas = [];
@@ -9320,7 +9320,7 @@ function _imprimirActaCN(c, t, lista, isExame) {
   const texto = _sgeTextoActaVisivel({ ...actaSalva, votos }, listaCompleta, c, t, S.ano, isExame);
   const dt = (S.directores||[]).find(x=>x.classe===c&&x.turma===t);
   const dtN = dt?dt.nome:'___________________';
-  const escola = S.cab5||S.cab1||'SGE Escolar';
+  const escola = S.escola || '';
   _abrirJanelaActaPDF(c, t, texto, dtN, escola);
 }
 
@@ -9368,7 +9368,7 @@ function _abrirJanelaActaPDF(c, t, texto, dtN, escola) {
   });
 
   const _actaInsigniaHtml = S.insignia ? `<img src="${S.insignia}" style="height:65px;display:block;margin:0 auto 8px;object-fit:contain">` : '';
-  const _nomeEscolaActa = S.cab5 || S.escola || escola || 'ESCOLA';
+  const _nomeEscolaActa = S.escola || '';
   win.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Acta do Conselho</title>
 <style>
   body{font-family:Arial,sans-serif;padding:20mm;color:#111;font-size:11pt}
@@ -9518,7 +9518,7 @@ function _abrirModalExportarActas() {
         window._cnEstado[vKeyT] = salvoT;
         if(!window._cnListaAtual)window._cnListaAtual={};
         window._cnListaAtual[vKeyT]=candidatosT;
-        _abrirJanelaActaPDF(cSel,tSel,_sgeTextoActaVisivel(salvoT,candidatosT,cSel,tSel,S.ano,isExameT),dtNT,S.cab5||S.cab1||'');
+        _abrirJanelaActaPDF(cSel,tSel,_sgeTextoActaVisivel(salvoT,candidatosT,cSel,tSel,S.ano,isExameT),dtNT,S.escola||'');
         await new Promise(r=>setTimeout(r,600));
       }
       if(typeof toast==='function') toast('Actas exportadas!','success');
@@ -9855,7 +9855,7 @@ async function loadBol(){
         pgs += '<div style="border:1.5px solid #333;border-radius:2mm;padding:2mm;background:white;color:#111;box-sizing:border-box;overflow:hidden;font-family:'+_ff+';display:flex;flex-direction:column;">';
         // Mini-cabeçalho compacto apenas com nome da escola e título
         pgs += '<div style="text-align:center;border-bottom:1px solid #bbb;padding-bottom:1mm;margin-bottom:1mm;flex-shrink:0;">';
-        pgs += '<div style="font-weight:bold;font-size:7px;color:#111;line-height:1.2">'+(S.escola||S.sname||S.cab5||S.cab1||'Nome da Escola')+'</div>';
+        pgs += '<div style="font-weight:bold;font-size:7px;color:#111;line-height:1.2">'+(S.escola||'')+'</div>';
         pgs += '<div style="font-size:6.5px;font-weight:bold;color:#1e40af;letter-spacing:.3px">BOLETIM — '+tri+'º TRIMESTRE</div>';
         pgs += '</div>';
         // Dados do aluno
@@ -10836,7 +10836,7 @@ function _imprimirQuadroHonra() {
   if (!data || !data.lista || !data.lista.length) { toast('Nenhum aluno no Quadro de Honra para imprimir.','warning'); return; }
   const { lista, tri } = data;
   const triLabel = tri ? tri+'º Trimestre' : 'Ano Lectivo Completo';
-  const escola = S.escola || S.cab1 || 'ESCOLA';
+  const escola = S.escola || '';
   const anoLect = S.ano || '';
 
   const rows = lista.map((it, i) => {
@@ -10863,7 +10863,7 @@ function _imprimirQuadroHonra() {
   const cab2 = S.cab2 || '';
   const cab3 = S.cab3 || '';
   const cab4 = S.cab4 || '';
-  const cab5 = S.cab5 || S.escola || S.cab1 || 'ESCOLA';
+  const cab5 = S.escola || '';
   const cabLinhas = [cab1,cab2,cab3,cab4].filter(Boolean)
     .map(l => `<div class="cab-line">${l}</div>`).join('');
 
@@ -11132,7 +11132,7 @@ async function exportarConfDocx() {
     </w:tr>`;
 
   const schoolName = (S.cab1||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-  const schoolSub  = (S.cab5||S.cab2||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  const schoolSub  = (S.escola||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
   const tituloXml  = titulo.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 
   const docXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -11753,7 +11753,7 @@ async function _gerarPacoteInterno(anoSel, chkLista, chkPT, chkPG, chkMP, chkTer
         try {
           const {ciclo,idxAtual,dd:ddC,npClasse,mFinais,mGeral}=await (window.calcNotasCiclo||calcNotasCiclo)(a);
           const tabela=(window.buildTabela||buildTabela)(ciclo,idxAtual,ddC,npClasse,mFinais,mGeral);
-          const colegio=Sv.certColegio||Sv.cab5||'____'; const certBBranco=Sv.certBBranco||false;
+          const colegio=Sv.escola||'____'; const certBBranco=Sv.certBBranco||false;
           const linhab=certBBranco?`b)&nbsp;<span style="display:inline-block;width:380px;border-bottom:1px solid #111">&nbsp;</span>`:`b)&nbsp;<em>${colegio}</em>`;
           let dn='';if(a.dnasc){const p=a.dnasc.split('-');dn=p.length===3?p[2]+'/'+p[1]+'/'+p[0]:a.dnasc;}
           htmlCompleto+=`<div class="page" style="font-family:${docFF_cert}">
@@ -13130,7 +13130,8 @@ async function exportarExcelPT(){
   aoa.push([S.cab1||'']);
   aoa.push([S.cab2||'']);
   aoa.push([S.cab3||'']);
-  aoa.push([S.cab5||'']);
+  aoa.push([S.cab4||'']);
+  aoa.push([S.escola||'']);
   aoa.push([]);
   aoa.push(['PAUTA TRIMESTRAL — '+tri+'º Trimestre']);
   aoa.push([cls(c)+' · Turma '+t+(dtN?' · Dir. Turma: '+dtN:'')]);
@@ -13171,8 +13172,9 @@ async function exportarExcelPT(){
     {s:{r:1,c:0},e:{r:1,c:dd.length+2}},
     {s:{r:2,c:0},e:{r:2,c:dd.length+2}},
     {s:{r:3,c:0},e:{r:3,c:dd.length+2}},
-    {s:{r:5,c:0},e:{r:5,c:dd.length+2}},
+    {s:{r:4,c:0},e:{r:4,c:dd.length+2}},
     {s:{r:6,c:0},e:{r:6,c:dd.length+2}},
+    {s:{r:7,c:0},e:{r:7,c:dd.length+2}},
   ];
   XLSX.utils.book_append_sheet(wb, ws, 'Pauta T'+tri);
   XLSX.writeFile(wb, 'pauta_trimestral_T'+tri+'_'+cls(c)+'_'+t+'_'+S.ano.replace('/','_')+'.xlsx');
@@ -13276,7 +13278,8 @@ async function exportarExcelTermo(){
   aoa.push([S.cab1||'']);
   aoa.push([S.cab2||'']);
   aoa.push([S.cab3||'']);
-  aoa.push([S.cab5||'']);
+  aoa.push([S.cab4||'']);
+  aoa.push([S.escola||'']);
   aoa.push([]);
   aoa.push(['TERMO DE FREQUÊNCIA']);
   aoa.push([]);
@@ -13428,7 +13431,7 @@ function gerarCab(compact, docIdOverride, infoObj){
     + '<div style="font-size:'+_fs+';line-height:1.6;font-weight:600;color:#333">'+(S.cab2||'')+'</div>'
     + '<div style="font-size:'+_fs+';line-height:1.6;font-weight:600;color:#333">'+(S.cab3||'')+'</div>'
     + '<div style="font-size:'+_fs+';line-height:1.6;font-weight:600;color:#333">'+(S.cab4||'')+'</div>'
-    + '<div style="font-size:'+_fst+';font-weight:bold;margin-top:3px;letter-spacing:.5px;color:#111;border-bottom:1px solid #ccc;padding-bottom:3px">'+(S.cab5||'')+'</div>'
+    + '<div style="font-size:'+_fst+';font-weight:bold;margin-top:3px;letter-spacing:.5px;color:#111;border-bottom:1px solid #ccc;padding-bottom:3px">'+(S.escola||'')+'</div>'
     + '</div>';
 
   // ── Cabeçalho especial para Pauta Geral ──────────────────────────────────
@@ -13451,8 +13454,8 @@ function gerarCab(compact, docIdOverride, infoObj){
         + tipoPauta + ' NÚMERO &nbsp; ' + numPauta + ' &nbsp;/ &nbsp;' + anoLect
       + '</div>'
       // Linha 2: nome da escola (cab5)
-      + '<div style="text-align:center;font-weight:700;font-size:11px;letter-spacing:.4px;color:#111;margin-bottom:4px;border-bottom:1px solid #ccc;padding-bottom:4px;text-transform:uppercase">'
-        + (S.cab5||'').toUpperCase()
+      + '<div style="text-align:center;font-weight:700;font-size:11px;letter-spacing:.4px;color:#111;margin-bottom:4px;border-bottom:1px solid #ccc;padding-bottom:4px;">'
+        + (S.escola||'')
       + '</div>'
       // Linha 3: info da turma justificada
       + '<div style="display:flex;justify-content:space-between;align-items:center;font-size:'+_fsInfo+';font-weight:600;color:#111;padding:3px 0;flex-wrap:nowrap;gap:4px;text-transform:uppercase">'
@@ -14358,7 +14361,7 @@ function bindEvents(){
 
   document.getElementById('btn-print-est')?.addEventListener('click', () => {
     const d = window._estDataAtual;
-    const escola = (window.S && (window.S.cab5 || window.S.cab1)) || 'SGE Escolar';
+    const escola = (window.S && window.S.escola) || '';
     const cab1 = window.S?.cab1||''; const cab2 = window.S?.cab2||''; const cab3 = window.S?.cab3||'';
     const ano    = (window.S && window.S.ano) || '';
     const clsV   = document.getElementById('est-cls')?.value || '';

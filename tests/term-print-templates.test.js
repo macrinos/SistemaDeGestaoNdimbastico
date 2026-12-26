@@ -69,11 +69,13 @@ test('Termos usam 8pt nas tabelas, títulos, dados pessoais e assinaturas',()=>{
  assert.match(termSource,/\.page \.personal-grid,\.page \.sigs,\.page \.sig,\.page \.sig b,\.page \.sig span,\.page \.director-sign,\.page \.term-date\{font-family:"Times New Roman",serif!important;font-size:8pt!important\}/);
 });
 
-test('Cabeçalho usa 10pt, com nome da escola em maiúsculas/negrito e título do documento a negrito',()=>{
+test('Cabeçalho usa 10pt e preserva o nome exacto da escola, com o título do documento a negrito',()=>{
  assert.match(termSource,/\.page \.sl,\.page \.s4\{font-family:"Times New Roman",serif!important;font-size:10pt!important\}/);
  assert.match(termSource,/\.page \.sl\{font-weight:400!important\}/);
  assert.match(termSource,/\.page \.s0\{font-weight:400!important\}/);
- assert.match(termSource,/\.page \.s4\{font-weight:700!important;text-transform:uppercase!important\}/);
+ assert.match(termSource,/\.page \.s4\{font-weight:700!important\}/);
+ assert.doesNotMatch(termSource,/\.page \.s4\{[^}]*text-transform:uppercase/);
+ assert.match(source,/st\.escola\|\|''/);
  assert.match(termSource,/\.page \.doc-title\{font-family:"Times New Roman",serif!important;font-size:10pt!important;font-weight:700!important\}/);
 });
 
