@@ -65,6 +65,8 @@ test('uma falha a meio ou uma resposta parcial impede a criação do ZIP', () =>
 test('a exportação valida chaves primárias e completude antes de adicionar a tabela ao ZIP', () => {
   assert.match(client, /const seenKeys = new Set\(\)/);
   assert.match(client, /foi detectada uma chave primária repetida/);
+  assert.match(client, /registo sem chave primária válida/);
+  assert.match(client, /pk\.some\(field => row\[field\] === null \|\| row\[field\] === undefined\)/);
   assert.match(client, /rows\.length !== expectedCount/);
   assert.match(client, /files\[path\] = JSON\.stringify\(rows\)/);
 });
