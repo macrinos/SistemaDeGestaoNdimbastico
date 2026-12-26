@@ -374,7 +374,9 @@
           'Content-Type': 'application/json',
           'x-client-info': 'sge-database-manager/1'
         },
-        body: JSON.stringify({ action, ...(payload || {}) })
+        body: JSON.stringify({ action, ...(payload || {}) }),
+        signal: action === 'status' && typeof AbortSignal.timeout === 'function'
+          ? AbortSignal.timeout(15000) : undefined
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || ('O provisionador respondeu HTTP ' + response.status + '.'));
