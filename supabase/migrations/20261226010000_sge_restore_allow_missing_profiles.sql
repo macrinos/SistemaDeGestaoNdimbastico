@@ -22,6 +22,7 @@ declare
   v_drop boolean;
   v_skipped integer := 0;
   v_detached integer := 0;
+  v_row_detached integer := 0; 
 begin
   v_rel := to_regclass(format('public.%I',new.table_name));
   if v_rel is null then
@@ -34,6 +35,7 @@ begin
     select item from jsonb_array_elements(new.rows_data) as items(item)
   loop
     v_drop := false;
+    v_row_detached := 0;
 
     if new.table_name = 'profiles' then
       v_ref := nullif(v_row->>'id','');
@@ -72,7 +74,7 @@ begin
             exit;
           else
             v_row := jsonb_set(v_row,array[v_fk.column_name],'null'::jsonb,true);
-            v_detached := v_detached + 1;
+            v_row_detached := v_row_detached + 1;
           end if;
         end if;
       end loop;
@@ -104,7 +106,7 @@ begin
             exit;
           else
             v_row := jsonb_set(v_row,array[v_fk.column_name],'null'::jsonb,true);
-            v_detached := v_detached + 1;
+            v_row_detached := v_row_detached + 1;
           end if;
         end if;
       end loop;
@@ -114,6 +116,7 @@ begin
       v_skipped := v_skipped + 1;
     else
       v_rows := v_rows || jsonb_build_array(v_row);
+      v_detached := v_detached + v_row_detached;
     end if;
   end loop;
 
@@ -167,6 +170,12 @@ drop trigger if exists sge_backup_restore_track_auth_adjustments on public.sge_b
 create trigger sge_backup_restore_track_auth_adjustments
 after delete on public.sge_backup_restore_chunks
 for each row execute function private.sge_backup_track_restore_adjustments();
+
+-- Processar também blocos que já estavam em staging antes desta migração.
+-- Preservar contadores já calculados para permitir reexecução idempotente.
+update public.sge_backup_restore_chunks
+set rows_data=rows_data
+where auth_rows_skipped=0 and auth_references_detached=0;
 
 revoke all on function private.sge_backup_sanitize_restore_chunk() from public,anon,authenticated;
 revoke all on function private.sge_backup_track_restore_adjustments() from public,anon,authenticated;
