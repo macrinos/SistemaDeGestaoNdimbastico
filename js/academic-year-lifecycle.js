@@ -65,8 +65,11 @@ function invalidateAcademicHistoryCache(){
  }catch(_){}
 }
 function directorNameFor(student){
+ const classCode=String(student?.classe??'');
+ const groupName=String(student?.turma??'');
+ if(!classCode.trim()||!groupName.trim())return null;
  const directors=Array.isArray(window.S?.directores)?window.S.directores:[];
- const matches=directors.filter(item=>String(item?.classe??'')===String(student?.classe??'')&&String(item?.turma??'')===String(student?.turma??''));
+ const matches=directors.filter(item=>String(item?.classe??'')===classCode&&String(item?.turma??'')===groupName);
  if(matches.length!==1)return null;
  return String(matches[0]?.nome??'').trim()||null;
 }
