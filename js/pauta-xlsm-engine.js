@@ -2179,7 +2179,7 @@
       const sameRowCityCells = Array.from(municipality.row.children)
         .filter(node => node.localName === 'c' && node.getAttribute('r') !== municipality.ref)
         .map(node => ({ ref: node.getAttribute('r'), value: cellText(doc, node.getAttribute('r'), pkg.sharedStrings) }))
-        .filter(item => /^(?:DA?\\s*)?CAR?TUMBELA$/i.test(item.value.trim()) || /CATUMBELA|CARUMBELA/i.test(item.value));
+        .filter(item => /^(?:DA\s*)?(?:CATUMBELA|CARUMBELA)$/i.test(item.value.trim()) || /CATUMBELA|CARUMBELA/i.test(item.value));
       if (!municipalityHasCity && sameRowCityCells.length === 1) {
         if (setCellValue(doc, municipality.ref, 'MUNICÍPIO DA', 'text') === false) throw new Error('A célula do município contém uma fórmula e não pode ser substituída com segurança.');
         if (setCellValue(doc, sameRowCityCells[0].ref, 'CATUMBELA', 'text') === false) throw new Error('A célula do nome do município contém uma fórmula e não pode ser substituída com segurança.');
