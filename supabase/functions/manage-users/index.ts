@@ -523,7 +523,9 @@ Deno.serve(async(req:Request)=>{
     roster.removedTeacherIds=Array.isArray(existing?.removedTeacherIds)?existing.removedTeacherIds:[];
     const updatedAt=new Date().toISOString();
     if(old){
-     const {data:saved,error:saveError}=await db.from("teachers").update({data:roster,updated_at:updatedAt}).eq("id","main").eq("updated_at",old.updated_at).select("updated_at").maybeSingle();
+     let updateQuery=db.from("teachers").update({data:roster,updated_at:updatedAt}).eq("id","main");
+     updateQuery=old.updated_at===null?updateQuery.is("updated_at",null):updateQuery.eq("updated_at",old.updated_at);
+     const {data:saved,error:saveError}=await updateQuery.select("updated_at").maybeSingle();
      if(saveError)throw saveError;
      if(!saved)return response(409,{error:"O roster de destino foi alterado durante a recuperação. Nenhum dado foi substituído."});
     }else{
