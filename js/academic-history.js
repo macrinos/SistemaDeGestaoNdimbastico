@@ -290,9 +290,11 @@ async function autoReviewImport(importId,parsedRows,currentIndex){
   const existingEnrollments=ctx.duplicates||[];
   const sourceGroup=String(context?.import?.source_group||'').trim().toUpperCase();
   const sourceShift=String(context?.import?.source_shift||'').trim().toLocaleLowerCase('pt-PT');
+  const existingGroup=String(existingEnrollments[0]?.group_name||'').trim().toUpperCase();
+  const existingShift=String(existingEnrollments[0]?.shift||'').trim().toLocaleLowerCase('pt-PT');
   const canUpdateShift=existingEnrollments.length===1
-   &&String(existingEnrollments[0].group_name||'').trim().toUpperCase()===sourceGroup
-   &&String(existingEnrollments[0].shift||'').trim().toLocaleLowerCase('pt-PT')!==sourceShift
+   &&!!sourceGroup&&!!existingGroup&&existingGroup===sourceGroup
+   &&!!sourceShift&&!!existingShift&&existingShift!==sourceShift
    &&currentMatch.decision==='auto_link';
   if(existingEnrollments.length&&!canUpdateShift){
    decisions.push({row_id:ctx.row_id,action:'duplicate',
