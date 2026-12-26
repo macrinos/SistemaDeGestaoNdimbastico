@@ -1,0 +1,175 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const root = path.join(__dirname, '..');
+const edge = fs.readFileSync(path.join(root, 'supabase/functions/sge-backup-integral/index.ts'), 'utf8');
+const client = fs.readFileSync(path.join(root, 'js/sge-backup-integral.js'), 'utf8');
+
+test('a exportação em lote pagina até à contagem total mesmo quando PostgREST limita cada resposta', () => {
+  const batchAt = edge.indexOf('if(body.action==="export_batch")');
+  const batchEnd = edge.indexOf('if(body.action!=="export_page")', batchAt);
+  assert.ok(batchAt >= 0 && batchEnd > batchAt);
+  const batch = edge.slice(batchAt, batchEnd);
+  assert.match(batch, /let pageSize=cursor\?Number\(cursor\.page_size\|\|1000\):1000/);
+  assert.match(batch, /let pageLimit=pageSize/);
+  assert.match(batch, /query\.range\(offset,offset\+pageLimit-1\)/);
+  assert.match(batch, /offset\+=pageRows\.length/);
+  assert.match(batch, /pageRows\.length<pageLimit&&offset<Number\(total\)\)pageSize=pageRows\.length/);
+  assert.match(batch, /if\(!pageRows\.length&&offset<Number\(total\)\)/);
+  assert.match(batch, /offset===Number\(total\)/);
+  assert.doesNotMatch(batch, /pageRows\.length\s*<\s*pageLimit\s*\)\s*break/);
+
+  // Simula max-rows=350 com bloco pedido de 1000: nenhum offset é saltado.
+  const total = 2407, serverMaxRows = 350;
+  let offset = 0, calls = 0, pageSize = 1000;
+  while (offset < total) {
+    const returned = Math.min(serverMaxRows, pageSize, total - offset);
+    assert.ok(returned > 0);
+    offset += returned;
+    if (returned < pageSize && offset < total) pageSize = returned;
+    calls++;
+  }
+  assert.equal(offset, total);
+  assert.equal(calls, 7);
+});
+
+test('cada invocação limita páginas, bytes e tempo e devolve cursor de continuação', () => {
+  const batchAt = edge.indexOf('if(body.action==="export_batch")');
+  const batchEnd = edge.indexOf('if(body.action!=="export_page")', batchAt);
+  const batch = edge.slice(batchAt, batchEnd);
+  assert.match(batch, /Math\.min\(12,Number\(body\.max_pages\)\|\|8\)/);
+  assert.match(batch, /Math\.min\(8\*1024\*1024,Number\(body\.max_bytes\)\|\|5\*1024\*1024\)/);
+  assert.match(batch, /Math\.min\(10000,Number\(body\.max_ms\)\|\|8500\)/);
+  assert.match(batch, /AbortSignal\.timeout/);
+  assert.match(batch, /signal\.aborted&&pages>0/);
+  assert.match(batch, /pageTimedOut\|\|batchBudgetReached/);
+  assert.match(batch, /next_cursor:complete\?null:\{table,offset,total,page_size:pageSize\}/);
+  assert.match(batch, /complete,next_cursor/);
+  assert.match(client, /max_pages:12/);
+});
+
+test('uma falha a meio ou uma resposta parcial impede a criação do ZIP', () => {
+  assert.match(client, /if \(error \|\| !data \|\| data\.error\)/);
+  assert.match(client, /exportação parcial/);
+  assert.match(client, /a contagem total mudou durante a exportação/);
+  assert.match(client, /cursor de continuação inválido ou sem progresso/);
+  assert.match(client, /data\.next_cursor\.page_size/);
+  assert.match(client, /Backup interrompido: não foi possível garantir a recolha integral/);
+});
+
+test('a exportação valida chaves primárias e completude antes de adicionar a tabela ao ZIP', () => {
+  assert.match(client, /const seenKeys = new Set\(\)/);
+  assert.match(client, /foi detectada uma chave primária repetida/);
+  assert.match(client, /rows\.length !== expectedCount/);
+  assert.match(client, /files\[path\] = JSON\.stringify\(rows\)/);
+});
+
+test('há um bloqueio exclusivo entre separadores e contra duplo clique', () => {
+  assert.match(client, /_backupExportActive/);
+  assert.match(client, /navigator\.locks\.request\('sge-backup-integral-export'/);
+  assert.match(client, /ifAvailable:true/);
+  assert.match(client, /Já existe uma exportação integral em curso noutro separador/);
+});
+
+test('a autenticação VIP e a validação da sessão continuam a ocorrer uma vez por invocação', () => {
+  assert.equal((edge.match(/await requireVip\(req\)/g) || []).length, 1);
+  assert.match(edge, /caller\.auth\.getUser\(token\)/);
+  assert.match(edge, /data\.user\.email/);
+  assert.match(edge, /profile\.role!==\"admin\"\|\|profile\.status!==\"active\"/);
+});
+
+test('o formato ZIP e os blocos de restauro de 500 linhas permanecem compatíveis com backups antigos', () => {
+  assert.match(client, /const CHUNK = 500/);
+  assert.match(client, /rows\.slice\(index\*500,\(index\+1\)\*500\)/);
+  assert.match(client, /manifest\.format!=='SGE_BACKUP_INTEGRAL'/);
+  assert.match(client, /\['2\.0\.0','3\.0\.0'\]/);
+  assert.match(client, /p_chunk_index:task\.index/);
+});
+
+function extractRequireVip() {
+  const start = edge.indexOf('async function requireVip(req:Request)');
+  const end = edge.indexOf('\n}', start) + 2;
+  assert.ok(start >= 0 && end > start);
+  const source = edge.slice(start, end).replace('async function requireVip(req:Request)', 'async function requireVip(req)');
+  return new Function('createClient', 'url', 'anon', 'admin', 'return (' + source + ')');
+}
+
+function mockVip({ user, authError, profile, profileError }) {
+  let authCalls = 0, profileReads = 0;
+  const createClient = () => ({
+    auth: { getUser: async () => { authCalls++; return { data: { user }, error: authError || null }; } }
+  });
+  const admin = {
+    from(table) {
+      assert.equal(table, 'profiles');
+      return {
+        select() { return this; },
+        eq() { return this; },
+        maybeSingle: async () => { profileReads++; return { data: profile || null, error: profileError || null }; }
+      };
+    }
+  };
+  const factory = extractRequireVip();
+  return {
+    requireVip: factory(createClient, 'https://example.supabase.co', 'anon-test', admin),
+    get authCalls() { return authCalls; },
+    get profileReads() { return profileReads; }
+  };
+}
+
+test('a sessão expirada e um utilizador não VIP são rejeitados antes de ler o perfil', async () => {
+  const request = { headers: { get: () => 'Bearer test-token' } };
+  const expired = mockVip({ user: null, authError: new Error('expired') });
+  await assert.rejects(() => expired.requireVip(request), /Sessão inválida ou expirada/);
+  assert.equal(expired.authCalls, 1);
+  assert.equal(expired.profileReads, 0);
+
+  const nonVip = mockVip({ user: { id: 'u-2', email: 'other@example.com' } });
+  await assert.rejects(() => nonVip.requireVip(request), /Administrador VIP/);
+  assert.equal(nonVip.authCalls, 1);
+  assert.equal(nonVip.profileReads, 0);
+});
+
+test('o backup só aceita a conta VIP com perfil admin activo', async () => {
+  const request = { headers: { get: () => 'Bearer test-token' } };
+  const inactive = mockVip({
+    user: { id: 'vip-id', email: 'macrinondimba@gmail.com' },
+    profile: { id: 'vip-id', role: 'admin', status: 'disabled' }
+  });
+  await assert.rejects(() => inactive.requireVip(request), /Administrador VIP activo/);
+  assert.equal(inactive.profileReads, 1);
+
+  const active = mockVip({
+    user: { id: 'vip-id', email: 'macrinondimba@gmail.com' },
+    profile: { id: 'vip-id', role: 'admin', status: 'active' }
+  });
+  const user = await active.requireVip(request);
+  assert.equal(user.id, 'vip-id');
+  assert.equal(active.authCalls, 1);
+  assert.equal(active.profileReads, 1);
+});
+
+test('o modelo de 113 mil linhas mantém todos os offsets e agrupa até 12 páginas mesmo com max-rows inferior a 1000', () => {
+  for (const serverMaxRows of [1000, 500, 350, 200]) {
+    const total = 113000;
+    let offset = 0, pageSize = 1000, pages = 0, batches = 0, pagesInBatch = 0;
+    while (offset < total) {
+      const returned = Math.min(serverMaxRows, pageSize, total - offset);
+      assert.ok(returned > 0);
+      offset += returned;
+      pages++;
+      pagesInBatch++;
+      if (returned < pageSize && offset < total) pageSize = returned;
+      if (pagesInBatch === 12 || offset === total) {
+        batches++;
+        pagesInBatch = 0;
+      }
+    }
+    const oldInvocations = Math.ceil(total / Math.min(500, serverMaxRows));
+    assert.equal(offset, total);
+    assert.ok(batches < oldInvocations * 0.2);
+  }
+});
