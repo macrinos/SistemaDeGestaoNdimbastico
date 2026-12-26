@@ -92,4 +92,6 @@ test('o bootstrap usa escrita condicional e não sincroniza contas Auth entre pr
   assert.match(save, /\.insert\(\{id:"main",data:roster,updated_at:updatedAt\}\)/);
   assert.match(save, /restoredFromMcn:true/);
   assert.match(save, /synced:0/);
+  const bootstrap = section(save, 'if(action==="restore_mcn_teacher_roster"){', 'if(old?.data?.profs?.length');
+  assert.doesNotMatch(bootstrap, /syncTeacherRoster|sync_teachers/);
 });
