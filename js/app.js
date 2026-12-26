@@ -9750,7 +9750,7 @@ async function loadPG(){
         const recClr=(rec===null||Math.round(rec||0)<10)?'#dc2626':'#9333ea';
         return '<td style="text-align:center;border:1px solid #ddd;font-size:8px;padding:2px;color:'+mfdClr+'">'+(mfd!=null?Math.round(mfd):'-')+'</td>'
           +'<td style="text-align:center;border:1px solid #ddd;font-size:8px;padding:2px;color:'+(ne!=null?(ne<10?'#dc2626':'#b45309'):'#555')+'">'+(ne!=null?parseFloat(ne).toFixed(2):'-')+'</td>'
-          +'<td style="text-align:center;border:1px solid #ccc;font-size:9px;font-weight:bold;padding:2px;background:'+(mt_calc!==null&&Math.round(mt_calc)>=10?'#f0fdf4':'#fee2e2')+';color:'+mtClr+'">'+(mt_calc!=null?Math.round(mt_calc):'-')+'</td>'
+          +'<td data-final-oficial="'+(markEfect!=null?Math.round(markEfect):'-')+'" style="text-align:center;border:1px solid #ccc;font-size:9px;font-weight:bold;padding:2px;background:'+(mt_calc!==null&&Math.round(mt_calc)>=10?'#f0fdf4':'#fee2e2')+';color:'+mtClr+'">'+(mt_calc!=null?Math.round(mt_calc):'-')+'</td>'
           +'<td style="text-align:center;border:1px solid #ccc;font-size:8px;font-weight:bold;padding:2px;background:'+(rec!==null?'#fdf4ff':'#f9f9f9')+';color:'+recClr+'">'+(rec!=null?parseFloat(rec).toFixed(2):'-')+'</td>';
       }).join('');
     } else {
