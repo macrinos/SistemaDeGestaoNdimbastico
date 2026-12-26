@@ -795,7 +795,15 @@ async function getDocs(queryOrColRef, options = {}) {
       const pendingGeneration = _sgeReadCacheGeneration;
       const pendingClient = _supabaseClient;
       _sgeTraceRead('getDocs', col, { filters, orderByField, limitN }, 'in-flight-shared');
-      const pendingRows = await pending;
+      let pendingRows;
+      try {
+        pendingRows = await pending;
+      } catch (error) {
+        if (pendingGeneration !== _sgeReadCacheGeneration || pendingClient !== _supabaseClient) {
+          return retryForScopeChange();
+        }
+        throw error;
+      }
       if (pendingGeneration !== _sgeReadCacheGeneration || pendingClient !== _supabaseClient) {
         return retryForScopeChange();
       }
@@ -855,7 +863,15 @@ async function getDoc(docRef, options = {}) {
     const pendingGeneration = _sgeReadCacheGeneration;
     const pendingClient = _supabaseClient;
     _sgeTraceRead('getDoc', docRef.col, { id: docRef.id }, 'in-flight-shared');
-    const pendingRow = await pending;
+    let pendingRow;
+    try {
+      pendingRow = await pending;
+    } catch (error) {
+      if (pendingGeneration !== _sgeReadCacheGeneration || pendingClient !== _supabaseClient) {
+        return retryForScopeChange();
+      }
+      throw error;
+    }
     if (pendingGeneration !== _sgeReadCacheGeneration || pendingClient !== _supabaseClient) {
       return retryForScopeChange();
     }
