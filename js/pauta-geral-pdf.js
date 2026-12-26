@@ -53,6 +53,7 @@
     clone.querySelectorAll('.no-print,button,details').forEach(el=>el.remove());
     clone.querySelectorAll('[style]').forEach(el=>{
       el.style.maxWidth='none';
+      if(el.tagName==='DIV')el.style.overflow='visible';
       if(el.tagName==='TABLE'){el.style.width='100%';el.style.tableLayout='auto';}
     });
     const table=clone.querySelector('table');
@@ -60,17 +61,7 @@
       const headRows=table.querySelectorAll('thead tr');
       const top=headRows[0],sub=headRows[1],body=table.querySelector('tbody');
       const subjects=top?Array.from(top.cells).filter(th=>Number(th.colSpan||1)>1):[];
-      if(group.classe==='EJA1' && sub && body){
-        subjects.forEach(th=>th.colSpan=3);
-        Array.from(sub.cells).forEach((cell,i)=>{if(i%4===2)cell.remove();});
-        Array.from(body.rows).forEach(row=>{
-          const cells=Array.from(row.cells);
-          const subjectCount=subjects.length;
-          for(let d=subjectCount-1;d>=0;d--){const cell=cells[2+d*4+2];if(cell)cell.remove();}
-        });
-        const labels=Array.from(sub.cells);
-        labels.forEach((cell,i)=>{cell.textContent=['MT1','MT2','MFD'][i%3];});
-      } else if((group.classe==='9'||group.classe==='EJA2') && sub && body){
+      if((group.classe==='9'||group.classe==='EJA2') && sub && body){
         subjects.forEach(th=>th.colSpan=5);
         const currentLabels=Array.from(sub.cells);
         for(let d=subjects.length-1;d>=0;d--){
