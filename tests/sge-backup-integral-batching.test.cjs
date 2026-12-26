@@ -347,7 +347,7 @@ function extractCfgRestore() {
     'return (async () => {' + source + ' return { cfgByKey, mainSettings }; })();');
 }
 
-test('o ZIP substitui a configuração predefinida do destino mesmo quando esta tem data mais recente', async () => {
+test('a fotografia remota do ZIP prevalece sobre cfg local não pendente com timestamp posterior', async () => {
   const applied = [];
   let appliedSettings = null;
   const run = extractCfgRestore();
@@ -360,7 +360,7 @@ test('o ZIP substitui a configuração predefinida do destino mesmo quando esta 
       'dados/config.json': []
     },
     {
-      cfg: [{ id: 'main', k: 'main', v: { escola: 'Configuração vazia do destino', directores: [] }, _updatedAt: 200 }],
+      cfg: [{ id: 'main', k: 'main', v: { escola: 'Snapshot local desactualizado', directores: [] }, _updatedAt: 200 }],
       sync_deletions: [],
       sync_queue: []
     },
