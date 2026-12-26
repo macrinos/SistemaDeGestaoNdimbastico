@@ -1263,7 +1263,7 @@ show();
   if(!ACTIVE_PROJECT_ID||!client)throw new Error('Não existe uma base Supabase activa e validada no SGE. Seleccione e valide uma base antes de sincronizar.');
   if(currentId!==ACTIVE_PROJECT_ID)throw new Error('A base de dados activa do SGE foi alterada. Feche e volte a abrir o Sistema de Gestão de Professores para ligar à nova base.');
  }
- let timer=null,booted=false,loading=false,syncing=false,lastRemoteAt=0,remoteGeneration=0,activeUserId='',remoteRosterExists=false,remoteRosterKnown=false,remoteRosterCount=0;
+ let timer=null,booted=false,loading=false,syncing=false,lastRemoteAt=0,remoteGeneration=0,activeUserId='',remoteRosterExists=false,remoteRosterKnown=false,remoteRosterCount=0,remoteRosterHasOperationalData=false;
  const ROSTER_STATE_KEY=projectStorageKey('rh_prof_v2_ready');
  const LOCAL_DIRTY_KEY=projectStorageKey('rh_prof_v2_local_dirty');
  const btn=()=>document.getElementById('btn-cloud-sync');
@@ -1318,11 +1318,15 @@ show();
  }
  window.__SGE_DELETE_TEACHER=async teacherId=>applyRosterAdminAction('delete_teacher',teacherId);
  window.__SGE_CLEAR_TEACHER_SCHEDULES=async()=>applyRosterAdminAction('clear_teacher_schedules');
+ function rosterHasOperationalData(roster){
+  if(!roster||typeof roster!=='object')return false;
+  return (Array.isArray(roster.profs)&&roster.profs.length>0)||(Array.isArray(roster.forcaTrabalho)&&roster.forcaTrabalho.length>0)||(Array.isArray(roster.hs)&&roster.hs.length>0)||(Array.isArray(roster.planificacaoDocente)&&roster.planificacaoDocente.length>0)||(Array.isArray(roster.extra)&&roster.extra.length>0)||(roster.dtm&&typeof roster.dtm==='object'&&!Array.isArray(roster.dtm)&&Object.keys(roster.dtm).length>0);
+ }
  async function saveRemote(options){
   if(!booted)throw new Error('A ligação ainda não foi autorizada.');
   if(navigator.onLine===false)throw new Error('Sem ligação à Internet. As alterações permanecem guardadas neste dispositivo e serão sincronizadas quando a ligação regressar.');
   if(!Array.isArray(DB.profs))throw new Error('A lista local de professores é inválida. O envio foi bloqueado para proteger a lista central do Supabase.');
-  if(DB.profs.length===0&&remoteRosterCount>0)throw new Error('A lista local de professores está vazia, mas a lista central contém '+remoteRosterCount+' professor(es). O envio foi bloqueado para proteger os dados existentes.');
+  if(DB.profs.length===0&&remoteRosterHasOperationalData)throw new Error('A lista local está vazia, mas a base activa contém dados de professores, horários ou atribuições. Carregue primeiro a lista central com o botão Sync, sem alterações locais pendentes, para evitar substituir dados existentes.');
   DB.cfg=DB.cfg&&typeof DB.cfg==='object'&&!Array.isArray(DB.cfg)?DB.cfg:{};
   const manual=!!(options&&options.manual);
   if(!cloudRosterReady){
@@ -1352,6 +1356,7 @@ show();
    lastRemoteAt=Date.now();
    remoteRosterExists=true;
    remoteRosterCount=DB.profs.length;
+   remoteRosterHasOperationalData=rosterHasOperationalData(DB);
    status('✓ '+Number(result.teachers||DB.profs.length)+' registos e definições sincronizados. Perfis actualizados: '+Number(result.synced||0)+'. Contas removidas: '+Number(result.removed||0)+'.');
    return result;
   }catch(e){
@@ -1376,6 +1381,7 @@ show();
    if(remote&&Array.isArray(remote.profs)){
     remoteRosterExists=true;
     remoteRosterCount=remote.profs.length;
+    remoteRosterHasOperationalData=rosterHasOperationalData(remote);
     if(cloudRosterReady&&pending){
      if(autoSyncEnabled()){
       status('Foram encontradas alterações locais de uma instalação já validada. A enviar…');
@@ -1411,6 +1417,7 @@ show();
    }else if(remote===null||remote===undefined){
     remoteRosterExists=false;
     remoteRosterCount=0;
+    remoteRosterHasOperationalData=false;
     cloudRosterReady=false;
     try{localStorage.removeItem(ROSTER_STATE_KEY);}catch(_){}
     show();
