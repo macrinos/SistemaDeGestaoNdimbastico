@@ -90,22 +90,25 @@
         });
       }
       const firstHeader=top?.cells?.[0];
-      if(firstHeader && group.classe==='9'){
-        const procHead=document.createElement('th');
-        procHead.rowSpan=2;procHead.textContent='N.º DE PROC';
-        procHead.style.cssText=firstHeader.style.cssText+';min-width:48px';
-        firstHeader.after(procHead);
-        const ordered=typeof window.sgeOrdenarAlunosPorLista==='function'
-          ?window.sgeOrdenarAlunosPorLista(group.alunos.slice()):group.alunos.slice();
-        Array.from(body?.rows||[]).forEach((row,i)=>{
-          const td=document.createElement('td');
-          td.textContent=ordered[i]?.processo||'';
-          td.style.cssText='border:1px solid #999;text-align:center;font-size:7pt;padding:2px';
-          row.cells[0]?.after(td);
-        });
+      if(firstHeader && (group.classe==='9'||group.classe==='EJA2')){
+        if(group.classe==='9'){
+          const procHead=document.createElement('th');
+          procHead.rowSpan=2;procHead.textContent='N.º DE PROC';
+          procHead.style.cssText=firstHeader.style.cssText+';min-width:48px';
+          firstHeader.after(procHead);
+          const ordered=typeof window.sgeOrdenarAlunosPorLista==='function'
+            ?window.sgeOrdenarAlunosPorLista(group.alunos.slice()):group.alunos.slice();
+          Array.from(body?.rows||[]).forEach((row,i)=>{
+            const td=document.createElement('td');
+            td.textContent=ordered[i]?.processo||'';
+            td.style.cssText='border:1px solid #999;text-align:center;font-size:7pt;padding:2px';
+            row.cells[0]?.after(td);
+          });
+        }
         const obsHead=Array.from(top.cells).find(th=>String(th.textContent||'').includes('SITUAÇÃO'));
         const mediaHead=Array.from(top.cells).find(th=>String(th.textContent||'').includes('MED.'));
         if(obsHead){obsHead.textContent='OBSERVAÇÃO';if(mediaHead)mediaHead.before(obsHead);}
+        if(mediaHead)mediaHead.textContent='MÉDIA';
         Array.from(body?.rows||[]).forEach(row=>{
           const mediaCell=row.cells[row.cells.length-2],obsCell=row.cells[row.cells.length-1];
           if(mediaCell&&obsCell)mediaCell.before(obsCell);
