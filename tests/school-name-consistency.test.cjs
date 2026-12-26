@@ -44,6 +44,12 @@ test('O nome da escola vem exclusivamente de Definições → Nome da Escola', (
   assert.match(app, /aoa\.push\(\[S\.escola\|\|''\]\)/);
 });
 
+test('A Pauta Geral XLSM escreve em Início!C4 o nome exacto definido no SGE', () => {
+  assert.match(pautaXlsm, /const schoolCell = addr\(meta\.school\);/);
+  assert.match(pautaXlsm, /if \(cellFormula\(getCell\(doc, schoolCell\)\)\) clearCellInput\(doc, schoolCell\);/);
+  assert.match(pautaXlsm, /setCellValue\(doc, schoolCell, window\.S && window\.S\.escola != null \? String\(window\.S\.escola\) : '', 'text'\);/);
+});
+
 test('O nome da escola mantém a capitalização definida nas configurações', () => {
   assert.doesNotMatch(app, /\.escola[^;\n]*toUpperCase\(\)|toUpperCase\(\)[^;\n]*\.escola/);
   assert.doesNotMatch(documents, /\.escola[^;\n]*toUpperCase\(\)|toUpperCase\(\)[^;\n]*\.escola/);
