@@ -158,29 +158,56 @@
         });
       }
     }
-    const title=document.createElement('div');
-    title.style.cssText='font-family:Arial,sans-serif;text-align:center;color:#111;margin:0 0 5mm 0;line-height:1.25;';
-    title.innerHTML='<div style="font-size:9pt;font-weight:bold">REPÚBLICA DE ANGOLA</div>'+
-      '<div style="font-size:8pt">MINISTÉRIO DA EDUCAÇÃO</div>'+
-      '<div style="font-size:11pt;font-weight:bold;margin-top:3mm">'+esc(modelOf(group.classe))+'</div>'+
-      '<div style="font-size:9pt;font-weight:bold;margin-top:2mm">PAUTA Nº '+sequence+' / '+esc(year)+'</div>'+
-      '<div style="font-size:8pt;margin-top:2mm">CLASSE: '+esc(group.classe==='EJA1'?'1.º ANO EJA':group.classe==='EJA2'?'2.º ANO EJA':group.classe+'.ª')+
-      ' &nbsp;&nbsp; TURMA: '+esc(group.turma)+' &nbsp;&nbsp; PERÍODO: '+esc(periodOf(group))+'</div>';
-    clone.insertBefore(title,clone.firstChild);
-    clone.style.cssText='width:400mm;max-width:none;background:#fff;color:#111;padding:5mm;box-sizing:border-box;font-family:Arial,sans-serif;';
+    // O cabeçalho institucional e a identificação da pauta já vêm de gerarCab()
+    // no próprio #pg-print-area. Não acrescentar um segundo cabeçalho genérico.
+    const content=clone.children[1];
+    if(content){
+      content.style.padding='0';
+      content.style.border='0';
+      content.style.borderRadius='0';
+      content.style.margin='0';
+      const oldSignatures=content.lastElementChild;
+      if(oldSignatures) oldSignatures.remove();
+
+      const cfg=window.S||{};
+      const local=String(cfg.pautaLocal||'').trim();
+      const dia=String(cfg.pautaDia||'').trim();
+      const mes=String(cfg.pautaMes||'').trim();
+      const data=local&&dia&&mes&&cfg.pautaAno
+        ? local+', aos '+dia+' de '+mes+' de '+mes+' de '+String(cfg.pautaAno)
+        : '___________________________, aos _____ de _______________________ de _________';
+      const signatures=document.createElement('div');
+      signatures.style.cssText='display:grid;grid-template-columns:1fr 1.2fr 1fr;align-items:end;gap:18px;width:100%;margin:12px 0 0;padding:0;color:#111;font-family:"Times New Roman",serif;font-size:10pt;break-inside:avoid;page-break-inside:avoid;';
+      const council=document.createElement('div');
+      council.style.cssText='text-align:left;min-width:0;';
+      council.innerHTML='<div style="text-align:center;margin-bottom:5px">O CONSELHO DE NOTAS</div>'+
+        '<div>1. __________________________________</div><div>2. __________________________________</div><div>3. __________________________________</div>';
+      const pedagogical=document.createElement('div');
+      pedagogical.style.cssText='text-align:center;min-width:0;';
+      pedagogical.innerHTML='<div style="margin-bottom:18px;white-space:nowrap">'+esc(data)+'</div>'+
+        '<div style="margin-bottom:18px">O SUB-DIRECTOR PEDAGÓGICO</div>'+
+        '<div style="border-top:1px solid #333;padding-top:3px">'+esc(cfg.sped||'________________________________')+'</div>';
+      const director=document.createElement('div');
+      director.style.cssText='text-align:center;min-width:0;';
+      director.innerHTML='<div style="margin-bottom:18px">O DIRECTOR DO COLÉGIO</div>'+
+        '<div style="border-top:1px solid #333;padding-top:3px">'+esc(cfg.dir||'________________________________')+'</div>';
+      signatures.append(council,pedagogical,director);
+      content.appendChild(signatures);
+    }
+    clone.style.cssText='width:420mm;max-width:none;min-width:420mm;margin:0;padding:0;background:#fff;color:#111;box-sizing:border-box;font-family:Arial,sans-serif;';
     clone.querySelectorAll('table').forEach(t=>{t.style.borderCollapse='collapse';t.style.width='100%';});
     return clone;
   }
   async function pdfBlob(group,sequence,year){
     const clone=makePrintClone(group,sequence,year);
     const host=document.createElement('div');
-    host.style.cssText='position:fixed;left:-20000px;top:0;width:410mm;background:#fff;z-index:-1;';
+    host.style.cssText='position:fixed;left:-20000px;top:0;width:420mm;margin:0;padding:0;background:#fff;z-index:-1;';
     host.appendChild(clone);document.body.appendChild(host);
     try{
       return await window.html2pdf().set({
-        margin:[5,5,5,5],
+        margin:0,
         image:{type:'jpeg',quality:0.98},
-        html2canvas:{scale:2,useCORS:true,logging:false,backgroundColor:'#ffffff',windowWidth:Math.ceil(410*96/25.4)},
+        html2canvas:{scale:2,useCORS:true,logging:false,backgroundColor:'#ffffff',windowWidth:Math.ceil(420*96/25.4)},
         jsPDF:{unit:'mm',format:'a3',orientation:'landscape'},
         pagebreak:{mode:['css','legacy']}
       }).from(clone).outputPdf('blob');
