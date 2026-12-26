@@ -42,3 +42,4 @@ for each row
 execute function public.set_academic_history_enrollment_director_name();
 
 revoke all on function public.set_academic_history_enrollment_director_name() from public, anon;
+grant execute on function public.set_academic_history_enrollment_director_name() to authenticated;
