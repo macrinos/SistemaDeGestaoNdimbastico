@@ -7,6 +7,7 @@ const path = require('node:path');
 const root = path.join(__dirname, '..');
 const init = fs.readFileSync(path.join(root, 'js/supabase-init.js'), 'utf8');
 const sync = fs.readFileSync(path.join(root, 'js/sge-sync.js'), 'utf8');
+const app = fs.readFileSync(path.join(root, 'js/app.js'), 'utf8');
 const edgePaths = [
   'supabase/functions/manage-users/index.ts',
   'supabase/functions/reset-system/index.ts',
@@ -33,7 +34,7 @@ test('getDocs e getDoc partilham pedidos em curso e usam cache curta para users/
 });
 
 test('o cache é invalidado por Realtime, sessão Auth e Sync manual', () => {
-  assert.match(init, /_sgeInvalidateSupabaseReadCache\(listener\.ref\.col, 'realtime-event'\)/);
+  assert.match(init, /_sgeInvalidateSupabaseReadCache\(col, 'realtime-event'\)/);
   assert.match(init, /onAuthStateChange\(event =>/);
   assert.match(init, /auth-' \+ event\.toLowerCase\(\)/);
   assert.match(sync, /_sgeInvalidateSupabaseReadCache\(null, 'manual-sync-start'\)/);
@@ -86,4 +87,17 @@ test('o cache é limpo antes da validação do projecto activo', () => {
   assert.match(init, /_sgeInvalidateSupabaseReadCache\(null, 'supabase-client-bootstrap'\);\s*\/\/ 1\. Determinar config activa/);
   assert.match(init, /_sgeMarkCfgPermissionDenied\(cfgProbe\.error\)/);
   assert.match(init, /project-validation-cfg-probe/);
+});
+
+test('leituras e escritas directas de cfg na aplicação são autenticadas e instrumentadas', () => {
+  assert.match(app, /_sgeAssertAuthenticatedCfgRead\('cfg'\)/);
+  assert.match(app, /direct-select', 'cfg'/);
+  assert.match(app, /direct-upsert', 'cfg'/);
+  assert.match(app, /_sgeReportCfgPermissionDenied\(error\)/);
+  assert.match(app, /if \(!denied\) scheduleAutoSync\(\)/);
+  assert.match(app, /if \(!supabaseClient \|\| typeof supabaseClient\.from !== 'function'\) \{\s*return false;/);
+});
+
+test('escritas directas em users invalidam a cache após confirmação', () => {
+  assert.match(app, /_sgeInvalidateSupabaseReadCache\('users', 'direct-write'\)/);
 });
