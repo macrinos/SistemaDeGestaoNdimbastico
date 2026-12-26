@@ -336,7 +336,7 @@ Deno.serve(async(req:Request)=>{
 
   // Enforcement central: não confiar apenas nos botões da interface.
   const controlledOperation = action==="get_teacher_roster" ? "teacher_roster_read"
-    : action==="save_teacher_roster" ? "teacher_roster_write"
+    : action==="save_teacher_roster" || action==="restore_mcn_teacher_roster" ? "teacher_roster_write"
     : action==="sync_teachers" ? "teacher_sync" : null;
   if(controlledOperation && !isVip){
    const {data:rules,error:rulesError}=await db.from("sge_log_control_rules")
@@ -491,7 +491,7 @@ Deno.serve(async(req:Request)=>{
    const {error:saveError}=await db.from("teachers").upsert({id:"main",data:next,updated_at:updatedAt},{onConflict:"id"});if(saveError)throw saveError;
    return response(200,{roster:next,updated_at:updatedAt,teachersCleared:cleared,orphanSchedulesCleared:orphanCount});
   }
-  if(action==="save_teacher_roster"){
+  if(action==="restore_mcn_teacher_roster"||action==="save_teacher_roster"){
    const roster=b.roster;
    if(!roster||typeof roster!=="object"||!Array.isArray(roster.profs))return response(400,{error:"Lista de professores inválida."});
    if(roster.profs.length>1000)return response(400,{error:"A lista excede o limite de 1000 registos."});
@@ -502,7 +502,7 @@ Deno.serve(async(req:Request)=>{
     ids.add(String(t.id));
    }
    const {data:old,error:oldError}=await db.from("teachers").select("data,updated_at").eq("id","main").maybeSingle();if(oldError)throw oldError;
-   if(b.restore_from_mcn===true){
+   if(action==="restore_mcn_teacher_roster"){
     if(!isVip)return response(403,{error:"A recuperação inicial da MCN só pode ser executada pelo Administrador VIP."});
     if(!roster.profs.length)return response(400,{error:"A recuperação da MCN exige pelo menos um professor."});
     if(roster.profs.some((t:any)=>!!t.authUserId))return response(400,{error:"A recuperação entre bases não pode transportar identificadores de contas Auth da MCN."});
