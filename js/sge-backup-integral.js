@@ -918,10 +918,11 @@
         if(!current) cfgByKey.set(key,row);
         else if(pending) {
           const queued=pendingCfgItems.get(key);
-          const source=queued&&cfgTimestamp(queued.data&&queued.data._updatedAt)>localTs?queued.data:row;
-          const merged={...current};
-          for(const field of Object.keys(source)) if(field.startsWith('_sync')) merged[field]=source[field];
-          cfgByKey.set(key,merged);
+          const queuedTs=cfgTimestamp(queued&&queued.data&&queued.data._updatedAt);
+          const source=queued&&queuedTs>localTs?queued.data:row;
+          // Uma configuração local pendente é conteúdo de negócio, não apenas
+          // metadados: mantê-la integralmente até à sincronização manual.
+          cfgByKey.set(key,{...current,...scrub(source),k:key,id:key});
         }
       }
       for(const row of cfgByKey.values()) await dbPut('cfg',row);
