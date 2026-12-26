@@ -912,7 +912,9 @@
       // A data mais recente do destino pode pertencer apenas aos valores predefinidos.
       // Só alterações locais explicitamente pendentes continuam protegidas pela fila.
       for(const row of localCfg) if(row&&(row.k||row.id)) {
-        const key=String(row.k||row.id),current=cfgByKey.get(key);
+        const key=String(row.k||row.id);
+        if(cfgDeletedIds.has(key)) continue;
+        const current=cfgByKey.get(key);
         const pending=!!row._syncPending||pendingCfgIds.has(key);
         const localTs=cfgTimestamp(row._updatedAt||row.updatedAt||row.updated_at||row._sb_updated_at);
         if(!current) cfgByKey.set(key,row);
