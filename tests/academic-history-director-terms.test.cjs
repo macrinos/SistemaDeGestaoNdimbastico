@@ -26,13 +26,18 @@ test('Termos históricos usam o nome guardado e não recorrem à lista actual co
 });
 
 test('consultas e materialização mantêm o campo da matrícula histórica',()=>{
- assert.match(history,/director_name,attempt_number/);
+ assert.doesNotMatch(history,/foreign_language,director_name,attempt_number/);
  assert.match(history,/_historicoEnrollment:e/);
  assert.match(history,/function invalidateStudentHistoryCache\(\)/);
 });
 
 test('consulta histórica obtém o Director a partir do resultado do encerramento',()=>{
  assert.match(migration,/create or replace function public\.get_student_academic_history\(p_current_student_id text\)/i);
+ assert.match(migration,/create or replace function private\.academic_history_director_name\(p_source_record_key text\)/i);
+ assert.match(migration,/security definer/i);
+ assert.match(migration,/private\.can_manage_academic_history\(\)/);
+ assert.match(migration,/alter function private\.academic_history_director_name\(text\) owner to postgres/i);
+ assert.match(migration,/grant execute on function private\.academic_history_director_name\(text\) to authenticated/i);
  assert.match(migration,/security invoker/i);
  assert.match(migration,/private\.can_manage_academic_history\(\)/);
  assert.match(migration,/to_jsonb\(e\) \|\| jsonb_build_object\(/);
