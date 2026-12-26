@@ -331,6 +331,18 @@
     if(v.includes('lab'))return disciplines.find(d=>norm(d).includes('laboral'))||'';
     return '';
   }
+  function templateDataCapacity(ws,footer){
+    let count=0;
+    for(let r=16;r<footer;r++){
+      const populated=[1,2,3].some(c=>{
+        const value=ws.getCell(r,c).value;
+        return (typeof value==='string'&&value.trim().startsWith('='))||(value!==null&&value!==undefined&&String(value).trim()!=='');
+      });
+      if(!populated)break;
+      count++;
+    }
+    return count;
+  }
   function setFooterValues(ws,classe,turma,sequence,year,period){
     const cfg=window.S||{},signatureFormulaCells=[],footer=findTemplateFooterStart(ws);
     for(let r=footer;r<=ws.rowCount;r++)for(let c=1;c<=ws.columnCount;c++){
@@ -414,7 +426,7 @@
     const workbook=await loadOfficialTemplate();
     const ws=workbook.getWorksheet(templateSheetName(group.classe));
     if(!ws)throw new Error('A folha do modelo oficial não foi encontrada: '+templateSheetName(group.classe)+'.');
-    const footer=findTemplateFooterStart(ws),firstDataRow=16,capacity=footer-firstDataRow;
+    const footer=findTemplateFooterStart(ws),firstDataRow=16,capacity=templateDataCapacity(ws,footer);
     ws.getColumn(2).hidden=false;
     if(group.alunos.length>capacity){
       const extra=group.alunos.length-capacity;
