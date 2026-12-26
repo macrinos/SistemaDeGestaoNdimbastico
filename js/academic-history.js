@@ -24,7 +24,11 @@ function canManageHistory(){
 }
 function invalidateStudentHistoryCacheForCurrentUser(){
  const userId=String(window.currentUser&&window.currentUser.id||'anonymous').replace(/[^a-zA-Z0-9_-]/g,'_');
- try{localStorage.setItem('sge:academic-history:sync-generation:'+userId,String(Date.now()));}catch(_){}
+ try{
+  const key='sge:academic-history:sync-generation:'+userId;
+  const current=Number(localStorage.getItem(key)||'0');
+  localStorage.setItem(key,String(Number.isFinite(current)?current+1:Date.now()));
+ }catch(_){}
  studentHistoryMemoryCache.clear();
 }
 const WRITE_RPCS = new Set([
