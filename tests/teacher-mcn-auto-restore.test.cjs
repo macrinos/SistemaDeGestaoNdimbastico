@@ -54,6 +54,9 @@ test('a importação mantém os dados operacionais e remove apenas vínculos Aut
 test('o servidor só aceita o bootstrap MCN do Administrador VIP e com professores', () => {
   const save = section(edge, 'if(action==="restore_mcn_teacher_roster"||action==="save_teacher_roster")', 'if(action==="sync_teachers")');
   assert.match(save, /if\(action==="restore_mcn_teacher_roster"\)/);
+  assert.match(edge, /action==="save_teacher_roster" \|\| action==="restore_mcn_teacher_roster"/);
+  assert.match(edge, /str\(b\.action,30\)/);
+  assert.ok('restore_mcn_teacher_roster'.length <= 30, 'A acção tem de caber no limite do campo action.');
   assert.match(save, /if\(!isVip\)return response\(403/);
   assert.match(save, /if\(!roster\.profs\.length\)return response\(400/);
   assert.match(save, /t\.authUserId/);
