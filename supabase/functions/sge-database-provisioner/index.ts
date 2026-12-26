@@ -894,14 +894,14 @@ async function installSchema(connection: Json, userId: string, projectId: string
   const health: Json = record.health && typeof record.health === "object" ? { ...record.health } : {};
   const previous: Json = health.schema_install && typeof health.schema_install === "object" ? health.schema_install : {};
   const applied: string[] = Array.isArray(previous.applied) ? previous.applied.filter((value: unknown) => typeof value === "string") : [];
+  if (Array.isArray(previous.applied) && previous.applied.length && (previous.commit !== MIGRATION_SOURCE_COMMIT || previous.base_commit !== BASE_MIGRATION_SOURCE_COMMIT)) {
+    fail("A versão do manifesto mudou depois do início da instalação. É necessária revisão antes de continuar.", 409);
+  }
   if (health.schema_status === "installed" && MIGRATION_PATHS.every(path => applied.includes(path))) {
     return { progress: { applied: MIGRATION_PATHS.length, total: MIGRATION_PATHS.length, done: true, status: "completed" } };
   }
   if (health.schema_status === "installed" && applied.length === 0) {
     fail("O estado indica esquema instalado, mas não contém o manifesto aplicado. É necessária revisão antes de continuar.", 409);
-  }
-  if (Array.isArray(previous.applied) && previous.applied.length && (previous.commit !== MIGRATION_SOURCE_COMMIT || previous.base_commit !== BASE_MIGRATION_SOURCE_COMMIT)) {
-    fail("A versão do manifesto mudou depois do início da instalação. É necessária revisão antes de continuar.", 409);
   }
   if (applied.some(path => !MIGRATION_PATHS.includes(path))) fail("O progresso de migração contém referências inválidas.", 409);
   if (applied.length > 0 && MIGRATION_PATHS.slice(0, applied.length).some((path, index) => applied[index] !== path)) {
