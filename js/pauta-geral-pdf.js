@@ -79,7 +79,8 @@
             const rec=cells[2+d*4+3],mfed=cells[2+d*4+2];
             if(!rec||!mfed)continue;
             const value=String(rec.textContent||'').trim();
-            const finalValue=value&&value!=='-'?value:mfed.textContent;
+            const official=String(mfed.getAttribute('data-final-oficial')||'').trim();
+            const finalValue=official&&official!=='-'?official:(value&&value!=='-'?value:mfed.textContent);
             const td=document.createElement('td');
             td.textContent=finalValue;
             td.style.cssText=mfed.style.cssText;
