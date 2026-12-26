@@ -33,6 +33,19 @@ test('getDocs e getDoc partilham pedidos em curso e usam cache curta para users/
   assert.match(init, /function _sgeCloneReadRow\(row\)/);
 });
 
+test('leituras users/cfg não misturam respostas quando o projecto ou a sessão muda durante a paginação', () => {
+  assert.match(init, /async function _fetchAllPages\(tableName, filters, orderByField, orderDir, limitN, clientOverride\)/);
+  assert.match(init, /const readClient = clientOverride \|\| _supabaseClient/);
+  assert.match(init, /let q = readClient\.from\(tableName\)\.select\('\*'\)/);
+  assert.match(init, /const clientAtStart = _supabaseClient/);
+  assert.match(init, /_fetchAllPages\(col, filters, orderByField, orderDir, limitN, clientAtStart\)/);
+  assert.match(init, /pendingGeneration !== _sgeReadCacheGeneration \|\| pendingClient !== _supabaseClient/);
+  assert.match(init, /retryScope = clientAtStart !== _supabaseClient \|\|/);
+  assert.match(init, /if \(retryScope\) return retryForScopeChange\(\)/);
+  assert.match(init, /async function getDoc\(docRef, options = \{\}\)/);
+  assert.match(init, /clientAtStart\.from\(docRef\.col\)/);
+});
+
 test('o cache é invalidado por Realtime, sessão Auth e Sync manual', () => {
   assert.match(init, /_sgeInvalidateSupabaseReadCache\(col, 'realtime-event'\)/);
   assert.match(init, /onAuthStateChange\(event =>/);
