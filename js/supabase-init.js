@@ -829,7 +829,7 @@ async function getDocs(queryOrColRef, options = {}) {
 async function getDocsFromServer(queryOrColRef) { return getDocs(queryOrColRef, { forceServer: true }); }
 
 // ── getDoc ────────────────────────────────────────────────────────
-async function getDoc(docRef) {
+async function getDoc(docRef, options = {}) {
   if (!_supabaseClient) throw new Error('[SGE-v6] Supabase não inicializado');
   await _assertAuthenticatedCfgRead(docRef.col);
   const cacheable = _SGE_READ_CACHE_TABLES.has(docRef.col);
@@ -841,7 +841,7 @@ async function getDoc(docRef) {
     return { exists: () => !!d, data: () => d, id: docRef.id };
   }
   if (cacheable && cached) _sgeReadCache.delete(key);
-  const scopeRetryCount = Number(arguments[1] && arguments[1]._sgeScopeRetryCount) || 0;
+  const scopeRetryCount = Number(options._sgeScopeRetryCount) || 0;
   const retryForScopeChange = () => {
     if (scopeRetryCount >= 1) {
       const error = new Error('O projecto ou a sessão mudou durante a leitura. Repete a consulta depois de a ligação estabilizar.');
