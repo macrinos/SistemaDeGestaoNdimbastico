@@ -7,6 +7,10 @@ const functionSource = fs.readFileSync(
   path.join(__dirname, '..', 'supabase', 'functions', 'sge-database-provisioner', 'index.ts'),
   'utf8'
 );
+const manageUsersSource = fs.readFileSync(
+  path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts'),
+  'utf8'
+);
 const managerSource = fs.readFileSync(
   path.join(__dirname, '..', 'js', 'sge-database-manager.js'),
   'utf8'
@@ -64,12 +68,30 @@ test('the project plan is taken from its organisation and is not sent as a depre
   assert.doesNotMatch(functionSource, /payload\.plan\s*=/);
 });
 
-test('schema installer is pinned to an immutable commit and the 85 active migrations', () => {
-  assert.match(functionSource, /MIGRATION_SOURCE_COMMIT = "[0-9a-f]{40}"/);
-  assert.match(functionSource, /MIGRATION_SOURCE_COMMIT = "e68a307125fe4cb182e4f771e50687c61fad2a72"/,
-    'O provisionador deve buscar a versão revista da RPC no commit imutável que a contém.');
-  const manifestEntries = functionSource.match(/"supabase\/migrations\/\d{14}_[^"]+\.sql"/g) || [];
-  assert.equal(manifestEntries.length, 85);
+test('schema installer pins the current incremental migrations and the complete 94-migration manifest', () => {
+  assert.match(functionSource, /MIGRATION_SOURCE_COMMIT = "958f9480f1311331859bf5429dfee102b94821a2"/);
+  assert.match(functionSource, /BASE_MIGRATION_SOURCE_COMMIT = "e68a307125fe4cb182e4f771e50687c61fad2a72"/);
+  assert.match(functionSource, /previous\.commit !== MIGRATION_SOURCE_COMMIT \|\| previous\.base_commit !== BASE_MIGRATION_SOURCE_COMMIT/);
+  assert.match(functionSource, /base_commit: BASE_MIGRATION_SOURCE_COMMIT/);
+  assert.match(functionSource, /marker\.source_commit !== \(BASE_MIGRATION_SOURCE_COMMIT \+ ":" \+ MIGRATION_SOURCE_COMMIT\)/);
+  const sourceVersionGuard = functionSource.indexOf('previous.base_commit !== BASE_MIGRATION_SOURCE_COMMIT');
+  const completedShortcut = functionSource.indexOf('health.schema_status === "installed" && MIGRATION_PATHS.every');
+  assert.ok(sourceVersionGuard >= 0 && completedShortcut > sourceVersionGuard, 'A versão das duas fontes deve ser validada antes do atalho de instalação concluída.');
+  assert.match(functionSource, /EDGE_FUNCTION_SOURCE_COMMIT = "958f9480f1311331859bf5429dfee102b94821a2"/);
+  const manifestBlock = functionSource.match(/const MIGRATION_PATHS = \[([\s\S]*?)\n\];/);
+  assert.ok(manifestBlock, 'O manifesto de migrações deve estar declarado.');
+  const manifestEntries = [...manifestBlock[1].matchAll(/"supabase\/migrations\/\d{14}_[^"]+\.sql"/g)].map(match => match[0]);
+  assert.equal(manifestEntries.length, 94);
+  assert.equal(new Set(manifestEntries).size, 94, 'O manifesto não pode repetir migrações.');
+  assert.ok(manifestEntries.some(path => path.includes('20261225120000_sge_integral_backup_restore.sql')));
+  assert.ok(manifestEntries.some(path => path.includes('20261226110000_academic_history_director_name.sql')));
+  assert.ok(manifestEntries.some(path => path.includes('20261222235900_sge_incremental_sync_change_log.sql')));
+  assert.ok(manifestEntries.some(path => path.includes('20261223050000_school_insignia_storage_policies.sql')));
+  assert.doesNotMatch(functionSource, /20261222031937_sge_incremental_sync_change_log|20261222192932_school_insignia_storage_policies/);
+  assert.match(functionSource, /function migrationSourceCommitForPath/);
+  assert.match(functionSource, /LEGACY_ONLY_MIGRATION_PATHS/);
+  assert.match(functionSource, /20261221094229_validate_current_student_identity/);
+  assert.match(functionSource, /20261222203221_sge_flexible_note_permissions_and_audit/);
   assert.match(functionSource, /slice\(applied\.length, applied\.length \+ 3\)/);
   assert.match(functionSource, /Idempotency-Key/);
   assert.match(functionSource, /schema_status = done \? "installed"/);
@@ -93,6 +115,13 @@ test('stale running migration batches become ambiguous instead of being replayed
   assert.match(functionSource, /previous\.status === "running"/);
   assert.match(functionSource, /previous\.last_error = "A execução anterior terminou sem confirmar/);
   assert.match(managerSource, /await loadStatus\(\);/);
+});
+
+test('Edge Functions are deployed from the current main commit and stale deployment progress is not trusted', () => {
+  assert.match(functionSource, /EDGE_FUNCTION_SOURCE_COMMIT = "958f9480f1311331859bf5429dfee102b94821a2"/);
+  assert.match(functionSource, /const sourceCommit = migrationSourceCommitForPath\(path\)/);
+  assert.match(functionSource, /previous\.commit === EDGE_FUNCTION_SOURCE_COMMIT/);
+  assert.match(manageUsersSource, /restore_mcn_teacher_roster/);
 });
 
 test('new projects receive only the two SGE operational Edge Functions with JWT verification', () => {
@@ -159,10 +188,12 @@ test('project registration is shown only when the health provisioning state is r
   assert.doesNotMatch(managerSource, /project\.health && project\.provisioning_status === 'ready'/);
 });
 
-test('the roadmap describes the implemented automated provisioning stages accurately', () => {
-  assert.match(managerSource, /aplicar as 85 migrações oficiais, instalar as Edge Functions e configurar Auth/);
-  assert.match(managerSource, /validar o Administrador VIP, Storage e Realtime/);
-  assert.doesNotMatch(managerSource, /A instalação automática das migrações, Edge Functions, Auth, Storage e Realtime continua pendente/);
+test('the roadmap and progress UI use the migration total returned by the provisioner', () => {
+  assert.match(managerSource, /schemaMigrationTotal/);
+  assert.match(managerSource, /project\.health\.schema_install\.total\) \|\| 94/);
+  assert.doesNotMatch(managerSource, /\|\| 86\b/);
+  assert.match(managerSource, /progress\.total \|\| schemaMigrationTotal/);
+  assert.doesNotMatch(managerSource, /\|\| 86\b/);
 });
 
 test('the reset generation row is seeded by the final migration', () => {
