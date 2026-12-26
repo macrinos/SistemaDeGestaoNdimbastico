@@ -609,7 +609,7 @@ test('o painel flutuante acompanha exportação e importação sem interceptar a
     setTimeout(callback,ms){pendingTimer={callback,ms};return 1;},
     clearTimeout(){pendingTimer=null;}
   };
-  const {updateProgress,finishProgress}=extractProgressHelpers(document,timers);
+  const {updateProgress,finishProgress,finishRestoreProgress}=extractProgressHelpers(document,timers);
   updateProgress('A exportar backup','alunos · 30/100 registos',30);
   const panel=nodes[0];
   assert.ok(panel);
@@ -635,14 +635,23 @@ test('o painel flutuante acompanha exportação e importação sem interceptar a
   assert.equal(panel.style.display,'none');
 
   updateProgress('A preparar restauro remoto','Diagnóstico',88);
-  const helpers=extractProgressHelpers(document,timers);
-  helpers.finishRestoreProgress('Importação',{status:'blocked'});
+  finishRestoreProgress('Importação',{status:'blocked'});
   assert.equal(children['[data-role="percent"]'].textContent,'88%');
   assert.equal(children['[data-role="bar"]'].style.background,'#d69e2e');
   assert.match(children['[data-role="title"]'].textContent,/requer atenção/);
   assert.equal(pendingTimer.ms,9000);
 
-  helpers.finishRestoreProgress('Importação',{status:'committed_with_asset_errors'});
-  assert.equal(children['[data-role="percent"]'].textContent,'88%');
+  finishRestoreProgress('Importação',{status:'committed_with_asset_errors'});
+  assert.equal(children['[data-role="percent"]'].textContent,'100%');
   assert.equal(children['[data-role="bar"]'].style.background,'#d69e2e');
+
+  finishRestoreProgress('Importação',{status:'committed'});
+  assert.equal(children['[data-role="percent"]'].textContent,'100%');
+  assert.equal(children['[data-role="bar"]'].style.background,'#16a36a');
+});
+
+test('o progresso dos registos locais usa o total realmente preparado por tabela', () => {
+  assert.match(client, /const restoredTotal=restoredRows\.length/);
+  assert.match(client, /const tableFraction=restoredTotal\?\(rowIndex\+1\)\/restoredTotal:1/);
+  assert.doesNotMatch(client, /operationalTotal|operationalDone/);
 });
