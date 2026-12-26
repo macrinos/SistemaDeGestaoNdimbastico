@@ -757,7 +757,7 @@
           });
           card.appendChild(refresh);
           const schemaMigrationTotal = Number(project.health && project.health.schema_install &&
-            project.health.schema_install.total) || 86;
+            project.health.schema_install.total) || 94;
           const schemaAppliedCount = project.health && project.health.schema_install &&
             Array.isArray(project.health.schema_install.applied) ? project.health.schema_install.applied.length : 0;
           const schemaNeedsInstall = project.status === 'active' &&
