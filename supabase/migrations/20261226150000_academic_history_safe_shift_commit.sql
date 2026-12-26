@@ -15,6 +15,11 @@ declare
   v_new jsonb;
   v_student_id uuid;
   v_current_id text;
+  v_current_data jsonb;
+  v_current_name text;
+  v_current_process text;
+  v_current_birth_date text;
+  v_current_sex text;
   v_name_matches integer := 0;
   v_curriculum_id uuid;
   v_learning_path text;
@@ -87,13 +92,88 @@ begin
         coalesce(v_new->'identity_data','{}'::jsonb),
         auth.uid()
       ) returning id into v_student_id;
-    elsif v_row.match_status = 'confirmed_existing' and v_current is not null
-          and coalesce(v_current->>'id','') <> '' then
-      v_current_id := v_current->>'id';
+    elsif v_row.match_status = 'confirmed_existing'
+          and v_current is not null and v_current <> 'null'::jsonb then
+      v_current_id := nullif(btrim(v_current->>'id'), '');
+      if v_current_id is null then
+        raise exception 'A identidade actual seleccionada não contém um identificador válido. A operação foi cancelada.';
+      end if;
 
-      -- O processo vem exclusivamente do aluno actual seleccionado pela Secretaria,
-      -- nunca do ficheiro histórico. Reutilizar identidade apenas com nome e processo
-      -- do registo actual coincidentes; sem processo actual, exigir nome exacto e único.
+      -- O ID é a única informação operacional aceite do navegador. Os restantes
+      -- campos são relidos e bloqueados no servidor para impedir falsificação.
+      select a.data into v_current_data
+      from public.alunos a
+      where a.id = v_current_id
+      for share;
+
+      if not found then
+        raise exception 'O aluno actual com o identificador % não existe ou não está acessível. A operação foi cancelada.', v_current_id;
+      end if;
+      if jsonb_typeof(v_current_data) <> 'object' then
+        raise exception 'Os dados do aluno actual % não têm um formato válido. A operação foi cancelada.', v_current_id;
+      end if;
+
+      v_current_name := coalesce(
+        nullif(v_current_data->>'nome',''),
+        nullif(v_current_data->>'full_name',''),
+        ''
+      );
+      if btrim(v_current_name) = '' then
+        raise exception 'O aluno actual % não tem nome válido no registo operacional. A operação foi cancelada.', v_current_id;
+      end if;
+      v_current_name := regexp_replace(
+        btrim(regexp_replace(
+          upper(regexp_replace(normalize(v_current_name, NFD), U&'[\0300-\036F]', '', 'g')),
+          '[^A-Z0-9]+', ' ', 'g'
+        )),
+        '\s+', ' ', 'g'
+      );
+
+      v_current_process := coalesce(
+        nullif(v_current_data->>'processo',''),
+        nullif(v_current_data->>'process_number',''),
+        ''
+      );
+      v_current_process := regexp_replace(
+        upper(normalize(v_current_process, NFKC)),
+        U&'[\0009-\000D\0020\00A0\1680\2000-\200A\2028-\2029\202F\205F\3000\FEFF]+',
+        '', 'g'
+      );
+      v_current_birth_date := coalesce(
+        nullif(v_current_data->>'dnasc',''),
+        nullif(v_current_data->>'birth_date','')
+      );
+      v_current_sex := coalesce(
+        nullif(v_current_data->>'sexo',''),
+        nullif(v_current_data->>'sex','')
+      );
+
+      -- Substituir integralmente os dados do navegador pelos dados operacionais.
+      v_current := jsonb_build_object(
+        'id', v_current_id,
+        'process_number', coalesce(nullif(v_current_data->>'processo',''), nullif(v_current_data->>'process_number',''), ''),
+        'process_number_normalized', v_current_process,
+        'full_name', coalesce(nullif(v_current_data->>'nome',''), nullif(v_current_data->>'full_name',''), ''),
+        'full_name_normalized', v_current_name,
+        'birth_date', v_current_birth_date,
+        'sex', v_current_sex
+      );
+
+      -- Uma identidade histórica enviada pelo cliente só é aceite se corresponder
+      -- ao nome e, quando disponível, ao número de processo do registo operacional.
+      if v_student_id is not null and not exists (
+        select 1 from public.academic_history_students s
+        where s.id = v_student_id
+          and s.full_name_normalized = v_current_name
+          and (
+            nullif(v_current_process,'') is null
+            or s.process_number_normalized = v_current_process
+          )
+      ) then
+        raise exception 'A identidade histórica seleccionada não corresponde ao nome e ao número de processo do aluno actual. A operação foi cancelada.';
+      end if;
+
+      -- Reutilizar identidade histórica apenas com nome e processo actuais coincidentes.
       if v_student_id is null then
         select count(*) into v_name_matches
         from public.academic_history_students s
@@ -322,4 +402,4 @@ end;
 $$;
 
 revoke all on function public.commit_academic_history_import(uuid) from public, anon;
-grant execute on function public.commit_academic_history_import(uuid) to authenticated;
+grant execute on function public.commit_academic_history_import(uuid) to authenticated, service_role;
