@@ -872,6 +872,7 @@ async function _insertHistoricoRows(rows) {
 
 async function setDoc(docRef, data, options) {
   if (!_supabaseWrite) throw new Error('[SGE-v6] Supabase não inicializado');
+  if (docRef.col === 'cfg') await _assertAuthenticatedCfgRead('cfg');
 
   const row = _docToSbRow(docRef.id, data);
 
@@ -883,8 +884,12 @@ async function setDoc(docRef, data, options) {
 
   if (options && options.merge) {
     // Ler o documento actual e fazer merge
-    const { data: existing } = await _supabaseClient
+    const { data: existing, error: readError } = await _supabaseClient
       .from(docRef.col).select('*').eq('id', docRef.id).maybeSingle();
+    if (readError && readError.code !== 'PGRST116') {
+      if (docRef.col === 'cfg') _sgeMarkCfgPermissionDenied(readError);
+      throw Object.assign(new Error(readError.message), { code: readError.code, status: readError.status });
+    }
 
     if (existing) {
       const expanded   = _expandDotNotation(data);
@@ -897,13 +902,17 @@ async function setDoc(docRef, data, options) {
     .from(docRef.col)
     .upsert(row, { onConflict: 'id' });
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    if (docRef.col === 'cfg') _sgeMarkCfgPermissionDenied(error);
+    throw Object.assign(new Error(error.message), { code: error.code, status: error.status });
+  }
   _sgeInvalidateSupabaseReadCache(docRef.col, 'local-setDoc');
 }
 
 // ── updateDoc ─────────────────────────────────────────────────────
 async function updateDoc(docRef, partialData) {
   if (!_supabaseWrite) throw new Error('[SGE-v6] Supabase não inicializado');
+  if (docRef.col === 'cfg') await _assertAuthenticatedCfgRead('cfg');
 
   // Histórico é append-only: não ler nem actualizar um registo já existente.
   if (docRef.col === 'historico') {
@@ -915,7 +924,10 @@ async function updateDoc(docRef, partialData) {
   const { data: existing, error: readErr } = await _supabaseClient
     .from(docRef.col).select('*').eq('id', docRef.id).maybeSingle();
 
-  if (readErr && readErr.code !== 'PGRST116') throw new Error(readErr.message);
+  if (readErr && readErr.code !== 'PGRST116') {
+    if (docRef.col === 'cfg') _sgeMarkCfgPermissionDenied(readErr);
+    throw Object.assign(new Error(readErr.message), { code: readErr.code, status: readErr.status });
+  }
 
   const expanded = _expandDotNotation(partialData);
   const merged   = _deepMerge((existing && existing.data) || {}, expanded);
@@ -925,15 +937,22 @@ async function updateDoc(docRef, partialData) {
     .from(docRef.col)
     .upsert(row, { onConflict: 'id' });
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    if (docRef.col === 'cfg') _sgeMarkCfgPermissionDenied(error);
+    throw Object.assign(new Error(error.message), { code: error.code, status: error.status });
+  }
   _sgeInvalidateSupabaseReadCache(docRef.col, 'local-updateDoc');
 }
 
 // ── deleteDoc ─────────────────────────────────────────────────────
 async function deleteDoc(docRef) {
   if (!_supabaseWrite) throw new Error('[SGE-v6] Supabase não inicializado');
+  if (docRef.col === 'cfg') await _assertAuthenticatedCfgRead('cfg');
   const { error } = await _supabaseWrite.from(docRef.col).delete().eq('id', docRef.id);
-  if (error) throw new Error(error.message);
+  if (error) {
+    if (docRef.col === 'cfg') _sgeMarkCfgPermissionDenied(error);
+    throw Object.assign(new Error(error.message), { code: error.code, status: error.status });
+  }
   _sgeInvalidateSupabaseReadCache(docRef.col, 'local-deleteDoc');
 }
 
@@ -975,6 +994,11 @@ function writeBatch() {
         }
       }
 
+      // Bloquear cfg antes de iniciar qualquer pedido de escrita.
+      if (upsertByCol.has('cfg') || deleteByCol.has('cfg') || mergeOps.some(op => op.ref.col === 'cfg')) {
+        await _assertAuthenticatedCfgRead('cfg');
+      }
+
       // ── Executar tudo em paralelo ─────────────────────────────────
       const promises = [];
 
@@ -988,7 +1012,7 @@ function writeBatch() {
       for (const [col, rows] of upsertByCol) {
         promises.push(
           _supabaseWrite.from(col).upsert(rows, { onConflict: 'id' })
-            .then(({ error }) => { if (error) throw new Error('[batch upsert] ' + col + ': ' + error.message); })
+            .then(({ error }) => { if (error) throw Object.assign(new Error('[batch upsert] ' + col + ': ' + error.message), { code: error.code, status: error.status }); })
         );
       }
 
@@ -996,7 +1020,7 @@ function writeBatch() {
       for (const [col, ids] of deleteByCol) {
         promises.push(
           _supabaseWrite.from(col).delete().in('id', ids)
-            .then(({ error }) => { if (error) throw new Error('[batch delete] ' + col + ': ' + error.message); })
+            .then(({ error }) => { if (error) throw Object.assign(new Error('[batch delete] ' + col + ': ' + error.message), { code: error.code, status: error.status }); })
         );
       }
 
@@ -1005,7 +1029,12 @@ function writeBatch() {
         promises.push(setDoc(op.ref, op.data, op.opts));
       }
 
-      await Promise.all(promises);
+      try {
+        await Promise.all(promises);
+      } catch (error) {
+        _sgeMarkCfgPermissionDenied(error);
+        throw error;
+      }
       for (const col of new Set([...upsertByCol.keys(), ...deleteByCol.keys()])) {
         _sgeInvalidateSupabaseReadCache(col, 'local-writeBatch');
       }
