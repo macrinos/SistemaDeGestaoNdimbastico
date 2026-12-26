@@ -608,23 +608,25 @@
       const drawingFile = pkg.zip.file(drawingPath);
       if (!drawingFile) throw new Error('O desenho associado à folha ' + sheetName + ' não foi encontrado: ' + drawingPath);
       const drawingDoc = xmlDoc(await drawingFile.async('text'));
+      let drawingChanged = false;
       for (const rowNode of Array.from(drawingDoc.getElementsByTagNameNS(drawingNs, 'row'))) {
         const oldRow = Number(rowNode.textContent);
         if (!Number.isSafeInteger(oldRow) || oldRow < 0) continue;
         const newRow = shiftDrawingRowForDeletion(oldRow, at, count);
         if (newRow !== oldRow) {
           rowNode.textContent = String(newRow);
+          drawingChanged = true;
           changed++;
         }
       }
-      if (changed) pkg.zip.file(drawingPath, serialize(drawingDoc));
+      if (drawingChanged) pkg.zip.file(drawingPath, serialize(drawingDoc));
     }
     return changed;
   }
 
   async function trimSheet(pkg, sheetName, firstRow, capacity, rosterCount) {
     const excess = capacity - rosterCount;
-    if (excess <= 0) return 0;
+    if (excess <= 0) return { rowsRemoved: 0, drawingAnchorsUpdated: 0 };
     ensureAllSheetsParsed(pkg);
     const at = firstRow + rosterCount;
     deleteRowsInSheet(pkg.docs[sheetName], at, excess, sheetName);
