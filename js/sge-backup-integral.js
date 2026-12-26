@@ -260,11 +260,29 @@
       panel.querySelector('[data-role="bar"]').style.width=value+'%';
     } catch(error) { console.debug('[SGE] Painel de progresso indisponível:',error); }
   }
-  function finishProgress(title, detail, failed) {
+  function finishProgress(title, detail, outcome) {
     const currentPercent=_progressPanel?parseFloat(_progressPanel.querySelector('[data-role="percent"]').textContent)||0:0;
-    updateProgress(title,detail,failed?currentPercent:100);
-    if(_progressPanel) { const bar=_progressPanel.querySelector('[data-role="bar"]'); if(bar) bar.style.background=failed?'#dc6b6b':'#16a36a'; }
-    _progressHideTimer=setTimeout(()=>{if(_progressPanel)_progressPanel.style.display='none';_progressHideTimer=null;},failed?9000:4500);
+    const warning=outcome==='warning', failed=outcome===true;
+    updateProgress(title,detail,outcome?currentPercent:100);
+    if(_progressPanel) {
+      const bar=_progressPanel.querySelector('[data-role="bar"]');
+      if(bar) bar.style.background=warning?'#d69e2e':failed?'#dc6b6b':'#16a36a';
+    }
+    _progressHideTimer=setTimeout(()=>{if(_progressPanel)_progressPanel.style.display='none';_progressHideTimer=null;},outcome?9000:4500);
+  }
+  function finishRestoreProgress(operation, result) {
+    const status=result&&result.status;
+    if(status==='committed') finishProgress(operation+' concluída','Restauro remoto confirmado',false);
+    else if(status==='committed_with_asset_errors') finishProgress(operation+' concluída com avisos','Dados confirmados; alguns ficheiros falharam','warning');
+    else if(status) {
+      const details={
+        blocked:'Diagnóstico bloqueou o restauro remoto',
+        blocked_local_conflicts:'Conflitos locais impediram o restauro remoto',
+        cancelled:'Restauro remoto cancelado antes do início',
+        cancelled_after_diagnosis:'Preparação guardada; confirmação ainda pendente'
+      };
+      finishProgress(operation+' requer atenção',details[status]||('Estado remoto: '+status),'warning');
+    } else finishProgress(operation+' concluída','Recuperação local concluída',false);
   }
   async function client() {
     const sb = window._SB && window._SB.db && window._SB.db._supabaseClient;
@@ -891,7 +909,7 @@
       if(!restoreId) throw new Error('Este arquivo local ainda não tem o ID remoto associado. Indique o ID do processo staging para retomar.');
       const result=await restoreRemote(archive.manifest,archive.files,{archiveId,restoreId,resume:true});
       await saveRestoreCheckpoint(archiveId,{restoreId,remoteRestore:result.status,remoteRestoreDetails:result});
-      finishProgress('Retoma concluída','Estado remoto: '+result.status,false); return result;
+      finishRestoreProgress('Retoma',result); return result;
     } catch(error) {
       finishProgress('Retoma interrompida',error&&error.message||String(error),true); throw error;
     }
@@ -901,11 +919,8 @@
     updateProgress('A importar ZIP','A validar o ficheiro seleccionado',1);
     try {
       const result=await _importBackupUnlocked(file);
-      if(result===false) finishProgress('Importação cancelada','Nenhuma alteração foi aplicada',false);
-      else {
-        const remoteStatus=result&&result.remoteRestore;
-        finishProgress('Importação concluída',remoteStatus?'Recuperação local concluída · remoto: '+remoteStatus:'Recuperação local concluída',false);
-      }
+      if(result===false) finishProgress('Importação cancelada','Nenhuma alteração foi aplicada','warning');
+      else finishRestoreProgress('Importação',result&&result.remoteRestore?{status:result.remoteRestore}:null);
       return result;
     } catch(error) {
       finishProgress('Importação interrompida',error&&error.message||String(error),true); throw error;
@@ -988,11 +1003,10 @@
       if(typeof dbPut!=='function') throw new Error('A escrita local do SGE não está disponível.');
       const userEmailConflicts=[];
       const operationalTables=Object.entries(remoteToStore);
-      const operationalTotal=operationalTables.reduce((sum,[table])=>sum+(Array.isArray(parsed['dados/'+table+'.json'])?parsed['dados/'+table+'.json'].length:0),0);
-      let operationalDone=0;
+      let operationalTableIndex=0;
       for(const [table,store] of operationalTables) {
         const remoteRows=parsed['dados/'+table+'.json']||[];
-        updateProgress('A repor dados locais',table+' · a preparar '+remoteRows.length.toLocaleString('pt-PT')+' registos',Math.min(63,45+18*operationalDone/Math.max(1,operationalTotal)));
+        updateProgress('A repor dados locais',table+' · a preparar registos',45+18*operationalTableIndex/operationalTables.length);
         let restoredRows=buildLocalRestoreRows(table,remoteRows,local,store);
         if(store==='users') {
           // A store users tem um índice IndexedDB UNIQUE em email. Não remover
@@ -1005,10 +1019,14 @@
           restoredRows=resolved.rows;
           userEmailConflicts.push(...resolved.conflicts);
         }
-        for(const row of restoredRows) {
-          operationalDone++;
-          if(operationalDone%25===0||operationalDone===operationalTotal) updateProgress('A repor dados locais',operationalDone.toLocaleString('pt-PT')+'/'+operationalTotal.toLocaleString('pt-PT')+' registos',
-            Math.min(63,45+18*operationalDone/Math.max(1,operationalTotal)));
+        const restoredTotal=restoredRows.length;
+        for(let rowIndex=0;rowIndex<restoredTotal;rowIndex++) {
+          const row=restoredRows[rowIndex];
+          if(rowIndex%25===0||rowIndex+1===restoredTotal) {
+            const tableFraction=restoredTotal?(rowIndex+1)/restoredTotal:1;
+            updateProgress('A repor dados locais',table+' · '+(rowIndex+1).toLocaleString('pt-PT')+'/'+restoredTotal.toLocaleString('pt-PT')+' registos',
+              45+18*(operationalTableIndex+tableFraction)/operationalTables.length);
+          }
           let restored=row;
           // Credenciais nunca vêm do ZIP. Se já existirem neste dispositivo,
           // preservá-las exactamente como estão, sem as exportar nem alterar.
@@ -1029,6 +1047,9 @@
             throw error;
           }
         }
+        operationalTableIndex++;
+        updateProgress('A repor dados locais',table+' · '+restoredTotal.toLocaleString('pt-PT')+'/'+restoredTotal.toLocaleString('pt-PT')+' registos',
+          45+18*operationalTableIndex/operationalTables.length);
       }
       report.localUserEmailConflicts={
         count:userEmailConflicts.length,
