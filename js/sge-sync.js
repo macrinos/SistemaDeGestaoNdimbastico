@@ -2971,6 +2971,10 @@
     };
     await _dbPut('notas', pending);
     await _queueLocalRecord('notas', pending);
+    if (forceCreate) {
+      const queued = await _dbGet('sync_queue', 'notas/' + String(note.id)).catch(() => null);
+      if (!queued) throw new Error('A nota foi reposta localmente, mas não foi possível confirmar a sua persistência na fila de sincronização.');
+    }
     return pending;
   }
 
