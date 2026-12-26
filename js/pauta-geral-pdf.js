@@ -8,7 +8,7 @@
     '7':{kind:'transition',subjectColumns:4,labels:['MT1','MT2','MT3','MFD']},
     '8':{kind:'transition',subjectColumns:4,labels:['MT1','MT2','MT3','MFD']},
     '9':{kind:'exam',subjectColumns:5,labels:['MFD','NE / MEC','MFED','RECURSO','NOTA']},
-    EJA1:{kind:'transition',subjectColumns:3,labels:['MT1','MT2','MFD']},
+    EJA1:{kind:'transition',subjectColumns:4,labels:['MT1','MT2','MT3','MFD']},
     EJA2:{kind:'exam',subjectColumns:5,labels:['MFD','NE / MEC','MFED','RECURSO','NOTA']}
   };
   function classRank(value){
@@ -209,22 +209,6 @@
     const model=MODEL_LAYOUTS[group.classe];
     if(!model)throw new Error('Não existe modelo oficial de pauta para a classe '+group.classe+'.');
     if(model.kind==='exam')applyExamColumns(table,expectedDiscCount);
-    if(group.classe==='EJA1'){
-      const sub=table.tHead.rows[1];
-      const subCells=Array.from(sub.cells);
-      for(let d=expectedDiscCount-1;d>=0;d--){
-        const mt3=subCells[d*4+2];
-        if(!mt3)throw new Error('Não foi possível localizar MT3 da disciplina '+(d+1)+' no modelo EJA.');
-        mt3.remove();
-        Array.from(body.rows).forEach(row=>{
-          const studentMt3=row.cells[3+d*4+2];
-          if(!studentMt3)throw new Error('Não foi possível localizar a classificação MT3 do aluno na disciplina '+(d+1)+'.');
-          studentMt3.remove();
-        });
-        const subject=Array.from(table.tHead.rows[0].cells).filter(cell=>Number(cell.colSpan||1)>1)[d];
-        if(subject)subject.colSpan=3;
-      }
-    }
     const topHead=table.tHead.rows[0];
     const summaryHeads=Array.from(topHead.cells).slice(-2);
     if(summaryHeads[0])summaryHeads[0].textContent='MÉDIA';
