@@ -106,7 +106,7 @@ test('setDoc, updateDoc, deleteDoc e writeBatch verificam a sessão antes de toc
   assert.match(init, /async function setDoc\(docRef, data, options\) \{\s*if \(!_supabaseWrite\).*?if \(docRef\.col === 'cfg'\) await _assertAuthenticatedCfgRead\('cfg'\)/s);
   assert.match(init, /async function updateDoc\(docRef, partialData\) \{\s*if \(!_supabaseWrite\).*?if \(docRef\.col === 'cfg'\) await _assertAuthenticatedCfgRead\('cfg'\)/s);
   assert.match(init, /async function deleteDoc\(docRef\) \{\s*if \(!_supabaseWrite\).*?if \(docRef\.col === 'cfg'\) await _assertAuthenticatedCfgRead\('cfg'\)/s);
-  assert.match(init, /if \(upsertByCol\.has\('cfg'\) \|\| deleteByCol\.has\('cfg'\) \|\| mergeOps\.some\(op => op\.ref\.col === 'cfg'\)\)/);
+  assert.match(init, /const touchesCfg = upsertByCol\.has\('cfg'\) \|\| deleteByCol\.has\('cfg'\) \|\| mergeOps\.some\(op => op\.ref\.col === 'cfg'\)/);
   assert.match(init, /_sgeMarkCfgPermissionDenied\(error\)/);
 });
 
