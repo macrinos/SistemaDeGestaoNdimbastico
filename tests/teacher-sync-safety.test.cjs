@@ -145,7 +145,7 @@ test('o sistema principal não recupera professores eliminados a partir de conta
   assert.doesNotMatch(app, /if\(!professores\.length && !roster\)/);
   assert.match(app, /A lista central de professores não está disponível/);
   assert.match(app, /const professores=roster\?rosterTeachers\.map/);
-  assert.match(app, /if\s*\(!roster\)\s*return false/);
+  assert.match(app, /if\(!roster\|\|!roster\.dtm\|\|typeof roster\.dtm!==\'object\'\|\|Array\.isArray\(roster\.dtm\)\)\{clearAutomatic\(\);return false;\}/);
   assert.match(app, /removedTeacherAccountIds/);
   assert.match(app, /removedTeacherIds/);
   assert.match(app, /function _sgeActiveTeacherRoster\(roster\)/);
@@ -344,7 +344,7 @@ test('definições locais podem ser sincronizadas sem substituir um roster centr
   assert.match(fn, /DB=remote;[\s\S]*?DB\.cfg=settingsOnlyLocalChange[\s\S]*?Object\.assign\(\{\},DB\.cfg/);
   assert.match(fn, /if\(localYear\)DB\.ano=localYear/);
   assert.match(fn, /localStorage\.setItem\(PENDING_KEY,'1'\)/);
-  assert.match(fn, /: \(DB\.cfg&&typeof DB\.cfg==='object'&&!Array\.isArray\(DB\.cfg\)\?DB\.cfg:\{\}\)/);
+  assert.match(fn, /:\(DB\.cfg&&typeof DB\.cfg==='object'&&!Array\.isArray\(DB\.cfg\)\?DB\.cfg:\{\}\)/);
   assert.match(html, /if\(DB\.profs\.length===0&&remoteRosterHasOperationalData&&!allowSettingsOnlyForThisSave\)throw new Error/);
 });
 
