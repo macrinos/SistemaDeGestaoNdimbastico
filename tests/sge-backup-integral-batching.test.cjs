@@ -151,3 +151,25 @@ test('o backup só aceita a conta VIP com perfil admin activo', async () => {
   assert.equal(active.authCalls, 1);
   assert.equal(active.profileReads, 1);
 });
+
+test('o modelo de 113 mil linhas mantém todos os offsets e agrupa até 12 páginas mesmo com max-rows inferior a 1000', () => {
+  for (const serverMaxRows of [1000, 500, 350, 200]) {
+    const total = 113000;
+    let offset = 0, pageSize = 1000, pages = 0, batches = 0, pagesInBatch = 0;
+    while (offset < total) {
+      const returned = Math.min(serverMaxRows, pageSize, total - offset);
+      assert.ok(returned > 0);
+      offset += returned;
+      pages++;
+      pagesInBatch++;
+      if (returned < pageSize && offset < total) pageSize = returned;
+      if (pagesInBatch === 12 || offset === total) {
+        batches++;
+        pagesInBatch = 0;
+      }
+    }
+    const oldInvocations = Math.ceil(total / Math.min(500, serverMaxRows));
+    assert.equal(offset, total);
+    assert.ok(batches < oldInvocations * 0.2);
+  }
+});
