@@ -1323,7 +1323,9 @@ show();
   if(!roster||typeof roster!=='object')return false;
   const hasContent=value=>Array.isArray(value)?value.length>0:value&&typeof value==='object'?Object.keys(value).length>0:value!==null&&value!==undefined&&String(value).trim()!=='';
   const metadata=['forcaTrabalhoMeta','forcaModeloVersion','formacaoAcademicaVersion','planificacaoDocenteAno','planificacaoDocenteMeta','mapasComplementaresMeta'];
-  return (Array.isArray(roster.profs)&&roster.profs.length>0)||(Array.isArray(roster.forcaTrabalho)&&roster.forcaTrabalho.length>0)||(Array.isArray(roster.hs)&&roster.hs.length>0)||(Array.isArray(roster.planificacaoDocente)&&roster.planificacaoDocente.length>0)||(Array.isArray(roster.extra)&&roster.extra.length>0)||(roster.dtm&&typeof roster.dtm==='object'&&!Array.isArray(roster.dtm)&&Object.keys(roster.dtm).length>0)||(Array.isArray(roster.hr)&&JSON.stringify(roster.hr)!==JSON.stringify(HORARIOS_PADRAO))||metadata.some(key=>hasContent(roster[key]));
+  const known=['ano','cfg','profs','forcaTrabalho','hs','planificacaoDocente','extra','dtm','hr','removedTeacherIds','removedTeacherAccountIds','_cloudUpdatedAt','_localUpdatedAt',...metadata];
+  const unknownData=Object.keys(roster).some(key=>!known.includes(key)&&hasContent(roster[key]));
+  return (Array.isArray(roster.profs)&&roster.profs.length>0)||(Array.isArray(roster.forcaTrabalho)&&roster.forcaTrabalho.length>0)||(Array.isArray(roster.hs)&&roster.hs.length>0)||(Array.isArray(roster.planificacaoDocente)&&roster.planificacaoDocente.length>0)||(Array.isArray(roster.extra)&&roster.extra.length>0)||(roster.dtm&&typeof roster.dtm==='object'&&!Array.isArray(roster.dtm)&&Object.keys(roster.dtm).length>0)||(Array.isArray(roster.hr)&&JSON.stringify(roster.hr)!==JSON.stringify(HORARIOS_PADRAO))||metadata.some(key=>hasContent(roster[key]))||unknownData;
  }
  const TEACHER_MCN_PROJECT_ID='rqmkhnzuovpcgrsbbcdm';
  const TEACHER_MCN_DEFAULT_CONFIG={projectId:TEACHER_MCN_PROJECT_ID,label:'SGE Escolar',supabaseUrl:'https://rqmkhnzuovpcgrsbbcdm.supabase.co',supabaseAnonKey:'sb_publishable_aXz9XD6Q-1yOeqgmMhKR4w_Q4jRiAGo'};
