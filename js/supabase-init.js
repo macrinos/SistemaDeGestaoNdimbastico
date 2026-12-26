@@ -576,7 +576,8 @@ const _BIG_TABLES   = new Set(['alunos', 'notas', 'historico', 'comunicados_stor
 const _CHUNK_BIG    = 500;   // P2: chunk para tabelas grandes
 const _CHUNK_SMALL  = 2000;  // chunk para tabelas pequenas (users, cfg, etc.)
 
-async function _fetchAllPages(tableName, filters, orderByField, orderDir, limitN) {
+async function _fetchAllPages(tableName, filters, orderByField, orderDir, limitN, clientOverride) {
+  const readClient = clientOverride || _supabaseClient;
   // Separar filtros directos (colunas da row) de filtros JSONB (dentro de data)
   const directFilters = (filters || []).filter(([f]) => _DIRECT_COLS.has(f));
   const jsonbFilters  = (filters || []).filter(([f]) => !_DIRECT_COLS.has(f));
@@ -593,7 +594,7 @@ async function _fetchAllPages(tableName, filters, orderByField, orderDir, limitN
 
   while (true) {
     // P2: construir query com range preciso (limit/offset real no servidor)
-    let q = _supabaseClient.from(tableName).select('*');
+    let q = readClient.from(tableName).select('*');
 
     // Filtros directos (colunas da row — server-side eficiente)
     q = _applyFilters(q, directFilters);
@@ -769,7 +770,17 @@ async function getDocs(queryOrColRef, options = {}) {
   const orderDir = queryOrColRef.orderDir || 'desc';
   const limitN = queryOrColRef.limitN || null;
   await _assertAuthenticatedCfgRead(col);
-  const cacheable = !options.forceServer && _SGE_READ_CACHE_TABLES.has(col);
+  const scopeSensitive = _SGE_READ_CACHE_TABLES.has(col);
+  const scopeRetryCount = Number(options._sgeScopeRetryCount) || 0;
+  const retryForScopeChange = () => {
+    if (scopeRetryCount >= 1) {
+      const error = new Error('O projecto ou a sessão mudou durante a leitura. Repete a consulta depois de a ligação estabilizar.');
+      error.code = 'SGE_READ_SCOPE_CHANGED';
+      throw error;
+    }
+    return getDocs(queryOrColRef, { ...options, _sgeScopeRetryCount: scopeRetryCount + 1 });
+  };
+  const cacheable = !options.forceServer && scopeSensitive;
   const key = col + '|' + JSON.stringify([filters, orderByField, orderDir, limitN]);
   const now = Date.now();
   if (cacheable) {
@@ -781,24 +792,38 @@ async function getDocs(queryOrColRef, options = {}) {
     if (cached) _sgeReadCache.delete(key);
     const pending = _sgeReadInflight.get(key);
     if (pending) {
+      const pendingGeneration = _sgeReadCacheGeneration;
+      const pendingClient = _supabaseClient;
       _sgeTraceRead('getDocs', col, { filters, orderByField, limitN }, 'in-flight-shared');
-      return _sgeMakeSnapshot((await pending).map(_sgeCloneReadRow));
+      const pendingRows = await pending;
+      if (pendingGeneration !== _sgeReadCacheGeneration || pendingClient !== _supabaseClient) {
+        return retryForScopeChange();
+      }
+      return _sgeMakeSnapshot(pendingRows.map(_sgeCloneReadRow));
     }
   }
   _sgeTraceRead('getDocs', col, { filters, orderByField, limitN }, 'network');
   const cacheGeneration = _sgeReadCacheGeneration;
-  const request = _fetchAllPages(col, filters, orderByField, orderDir, limitN);
+  const clientAtStart = _supabaseClient;
+  const request = _fetchAllPages(col, filters, orderByField, orderDir, limitN, clientAtStart);
   if (cacheable) _sgeReadInflight.set(key, request);
+  let rows = null;
+  let retryScope = false;
   try {
-    const rows = await request;
-    if (cacheable && cacheGeneration === _sgeReadCacheGeneration) _sgeSetReadCache(key, { rows: rows.map(_sgeCloneReadRow), expiresAt: Date.now() + _SGE_READ_CACHE_TTL_MS });
-    return _sgeMakeSnapshot(rows);
+    rows = await request;
+    retryScope = clientAtStart !== _supabaseClient ||
+      (scopeSensitive && cacheGeneration !== _sgeReadCacheGeneration);
+    if (cacheable && !retryScope) _sgeSetReadCache(key, { rows: rows.map(_sgeCloneReadRow), expiresAt: Date.now() + _SGE_READ_CACHE_TTL_MS });
   } catch (error) {
-    if (col === 'cfg') _sgeMarkCfgPermissionDenied(error);
-    throw error;
+    retryScope = clientAtStart !== _supabaseClient ||
+      (scopeSensitive && cacheGeneration !== _sgeReadCacheGeneration);
+    if (!retryScope && col === 'cfg') _sgeMarkCfgPermissionDenied(error);
+    if (!retryScope) throw error;
   } finally {
     if (cacheable && _sgeReadInflight.get(key) === request) _sgeReadInflight.delete(key);
   }
+  if (retryScope) return retryForScopeChange();
+  return _sgeMakeSnapshot(rows);
 }
 
 async function getDocsFromServer(queryOrColRef) { return getDocs(queryOrColRef, { forceServer: true }); }
@@ -816,32 +841,54 @@ async function getDoc(docRef) {
     return { exists: () => !!d, data: () => d, id: docRef.id };
   }
   if (cacheable && cached) _sgeReadCache.delete(key);
-  let pending = cacheable && _sgeReadInflight.get(key);
+  const scopeRetryCount = Number(arguments[1] && arguments[1]._sgeScopeRetryCount) || 0;
+  const retryForScopeChange = () => {
+    if (scopeRetryCount >= 1) {
+      const error = new Error('O projecto ou a sessão mudou durante a leitura. Repete a consulta depois de a ligação estabilizar.');
+      error.code = 'SGE_READ_SCOPE_CHANGED';
+      throw error;
+    }
+    return getDoc(docRef, { _sgeScopeRetryCount: scopeRetryCount + 1 });
+  };
+  const pending = cacheable && _sgeReadInflight.get(key);
   if (pending) {
+    const pendingGeneration = _sgeReadCacheGeneration;
+    const pendingClient = _supabaseClient;
     _sgeTraceRead('getDoc', docRef.col, { id: docRef.id }, 'in-flight-shared');
-    const row = await pending;
-    const d = row ? _sbRowToDoc(_sgeCloneReadRow(row)) : null;
+    const pendingRow = await pending;
+    if (pendingGeneration !== _sgeReadCacheGeneration || pendingClient !== _supabaseClient) {
+      return retryForScopeChange();
+    }
+    const d = pendingRow ? _sbRowToDoc(_sgeCloneReadRow(pendingRow)) : null;
     return { exists: () => !!d, data: () => d, id: docRef.id };
   }
   _sgeTraceRead('getDoc', docRef.col, { id: docRef.id }, 'network');
   const cacheGeneration = _sgeReadCacheGeneration;
+  const clientAtStart = _supabaseClient;
   const request = (async () => {
-    const { data, error } = await _supabaseClient.from(docRef.col).select('*').eq('id', docRef.id).maybeSingle();
+    const { data, error } = await clientAtStart.from(docRef.col).select('*').eq('id', docRef.id).maybeSingle();
     if (error && error.code !== 'PGRST116') throw Object.assign(new Error(error.message), { code: error.code, status: error.status });
     return data || null;
   })();
   if (cacheable) _sgeReadInflight.set(key, request);
+  let row = null;
+  let retryScope = false;
   try {
-    const row = await request;
-    if (cacheable && cacheGeneration === _sgeReadCacheGeneration) _sgeSetReadCache(key, { row: row ? _sgeCloneReadRow(row) : null, expiresAt: Date.now() + _SGE_READ_CACHE_TTL_MS });
-    const d = row ? _sbRowToDoc(_sgeCloneReadRow(row)) : null;
-    return { exists: () => !!d, data: () => d, id: docRef.id };
+    row = await request;
+    retryScope = clientAtStart !== _supabaseClient ||
+      (cacheable && cacheGeneration !== _sgeReadCacheGeneration);
+    if (cacheable && !retryScope) _sgeSetReadCache(key, { row: row ? _sgeCloneReadRow(row) : null, expiresAt: Date.now() + _SGE_READ_CACHE_TTL_MS });
   } catch (error) {
-    if (docRef.col === 'cfg') _sgeMarkCfgPermissionDenied(error);
-    throw error;
+    retryScope = clientAtStart !== _supabaseClient ||
+      (cacheable && cacheGeneration !== _sgeReadCacheGeneration);
+    if (!retryScope && docRef.col === 'cfg') _sgeMarkCfgPermissionDenied(error);
+    if (!retryScope) throw error;
   } finally {
     if (cacheable && _sgeReadInflight.get(key) === request) _sgeReadInflight.delete(key);
   }
+  if (retryScope) return retryForScopeChange();
+  const d = row ? _sbRowToDoc(_sgeCloneReadRow(row)) : null;
+  return { exists: () => !!d, data: () => d, id: docRef.id };
 }
 
 // ── setDoc ────────────────────────────────────────────────────────
