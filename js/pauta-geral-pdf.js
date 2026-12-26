@@ -217,6 +217,9 @@
     const heading=Array.from(clone.querySelectorAll('div')).find(el=>
       el.children.length===0&&String(el.textContent||'').includes('NÚMERO'));
     if(!heading)throw new Error('O cabeçalho oficial da Pauta Geral não foi encontrado.');
+    heading.style.fontFamily='Arial,sans-serif';
+    heading.style.fontSize='14pt';
+    heading.style.fontWeight='bold';
     if(!String(heading.textContent||'').includes(String(sequence)))
       throw new Error('O cabeçalho oficial não recebeu o número sequencial '+sequence+'.');
 
