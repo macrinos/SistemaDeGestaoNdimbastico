@@ -142,6 +142,10 @@ test('o controlo global reduz chamadas repetidas e o painel usa uma única RPC',
   assert.match(sw, /log-ingest-reduction-20261226-v1/);
   assert.match(sync, /_AUTOMATIC_LOGS_CONTROL_REFRESH_MS = 60000/);
   assert.match(sync, /now - _automaticLogsControlCheckedAt < _AUTOMATIC_LOGS_CONTROL_REFRESH_MS/);
+  assert.match(sync, /_automaticLogsControlClient !== client \|\| _automaticLogsControlUserId !== userId/,
+    'o throttle é isolado por cliente Supabase e utilizador');
+  assert.match(sync, /_automaticLogsControlCheckedAt = 0;[\s\S]*_automaticLogsControlClient = null;[\s\S]*_automaticLogsControlUserId = ''/,
+    'logout limpa a identidade em cache do controlo global');
   assert.match(migration, /'automaticEnabled', COALESCE\([\s\S]*sge_log_automation_control/);
   assert.match(panel, /rpc\('sge_get_log_controls'\)/);
   assert.doesNotMatch(panel, /rpc\('sge_get_automatic_log_control'\)/);
@@ -157,7 +161,8 @@ test('o controlo global de automação é exclusivo do VIP e auditado no servido
   assert.match(sql, /IF NOT private\.sge_is_admin_vip\(\) THEN[\s\S]*automação global/);
   assert.match(sql, /'system','automatic_background'/);
   assert.match(sql, /REVOKE ALL ON public\.sge_log_automation_control FROM anon, authenticated, PUBLIC/);
-  assert.match(panel, /sge_get_automatic_log_control/);
+  assert.doesNotMatch(panel, /rpc\('sge_get_automatic_log_control'\)/,
+    'a leitura do estado global é agregada à RPC do painel');
   assert.match(panel, /sge_set_automatic_log_control/);
   assert.match(panel, /data-log-automation/);
   assert.match(panel, /const automaticEnabled = !!\(controlsResult\.data && controlsResult\.data\.automaticEnabled === true\)/,
