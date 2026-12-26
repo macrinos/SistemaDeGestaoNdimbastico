@@ -77,7 +77,7 @@ test('o Sync manual não provoca dois envios consecutivos quando há alteraçõe
 test('alterações apenas às definições preservam o roster remoto quando a lista local está vazia', () => {
   assert.match(html, /!rosterHasOperationalData\(DB\)/);
   assert.match(html, /settingsOnlyLocalChange[\s\S]*?Object\.assign\(\{\},DB\.cfg/);
-  assert.match(html, /if\(localYear\)DB\.ano=localYear/);
+  assert.match(html, /if\(localYear&&\(localYear!=='2026\/2027'\|\|!DB\.ano\)\)DB\.ano=localYear/);
 });
 
 test('ao carregar um roster sem alterações locais, as definições remotas prevalecem sobre defaults locais', () => {
