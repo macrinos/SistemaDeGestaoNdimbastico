@@ -47,6 +47,7 @@
         html2pdfLoadPromise=new Promise((resolve,reject)=>{
           let script=document.querySelector('script[data-sge-html2pdf]');
           if(script&&typeof window.html2pdf==='function'){resolve();return;}
+          if(script){script.remove();script=null;}
           if(!script){script=document.createElement('script');script.src='https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js';script.async=true;script.dataset.sgeHtml2pdf='true';}
           script.addEventListener('load',()=>typeof window.html2pdf==='function'?resolve():reject(new Error('html2pdf carregado sem disponibilizar a função.')),{once:true});
           script.addEventListener('error',()=>reject(new Error('Não foi possível carregar html2pdf. Verifique a ligação à Internet.')),{once:true});
@@ -61,6 +62,7 @@
         jsZipLoadPromise=new Promise((resolve,reject)=>{
           let script=document.querySelector('script[data-sge-jszip]');
           if(script&&typeof window.JSZip==='function'){resolve();return;}
+          if(script){script.remove();script=null;}
           if(!script){script=document.createElement('script');script.src='https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';script.async=true;script.dataset.sgeJszip='true';}
           script.addEventListener('load',()=>typeof window.JSZip==='function'?resolve():reject(new Error('JSZip carregado sem disponibilizar a função.')),{once:true});
           script.addEventListener('error',()=>reject(new Error('Não foi possível carregar JSZip. Verifique a ligação à Internet.')),{once:true});
@@ -203,6 +205,21 @@
     const model=MODEL_LAYOUTS[group.classe];
     if(!model)throw new Error('Não existe modelo oficial de pauta para a classe '+group.classe+'.');
     if(model.kind==='exam')applyExamColumns(table);
+    const topHead=table.tHead.rows[0];
+    const summaryHeads=Array.from(topHead.cells).slice(-2);
+    if(summaryHeads[0])summaryHeads[0].textContent='MÉDIA';
+    if(summaryHeads[1])summaryHeads[1].textContent='OBSERVAÇÃO';
+    const honourHead=document.createElement('th');
+    honourHead.rowSpan=table.tHead.rows.length;
+    honourHead.textContent='QUADRO DE HONRA';
+    honourHead.style.cssText=(summaryHeads[1]?.style.cssText||'')+';font-weight:bold;text-align:center';
+    topHead.appendChild(honourHead);
+    Array.from(body.rows).forEach(row=>{
+      const honourCell=document.createElement('td');
+      honourCell.textContent='';
+      honourCell.style.cssText='border:1px solid #555;text-align:center;font-family:Arial,sans-serif;font-size:14pt;';
+      row.appendChild(honourCell);
+    });
 
     const tableWrap=table.parentElement;
     const content=tableWrap?.parentElement;
@@ -252,7 +269,7 @@
     });
     // Larguras derivadas das 12 disciplinas e das 4/5 colunas definidas nos modelos XLSM.
     const subjectCount=12,subjectCols=subjectCount*model.subjectColumns;
-    const fixed=[12,18,88],summary=group.classe==='9'||group.classe==='EJA2'?42:34;
+    const fixed=[12,18,88],summary=50;
     const subjectWidth=(420-fixed.reduce((a,b)=>a+b,0)-summary)/subjectCols;
     Array.from(body.rows).forEach(row=>{
       Array.from(row.cells).forEach((cell,index)=>{
@@ -260,7 +277,7 @@
         else if(index===1)cell.style.width='18mm';
         else if(index===2)cell.style.width='88mm';
         else if(index<3+subjectCols)cell.style.width=subjectWidth.toFixed(3)+'mm';
-        else cell.style.width=(group.classe==='9'||group.classe==='EJA2'?'21mm':'17mm');
+        else cell.style.width=index===3+subjectCols?'14mm':index===4+subjectCols?'21mm':'15mm';
       });
     });
     const firstHeaderRow=head.rows[0];
@@ -270,7 +287,7 @@
         else if(index===1)cell.style.width='18mm';
         else if(index===2)cell.style.width='88mm';
         else if(index<3+subjectCount)cell.style.width=(subjectWidth*model.subjectColumns).toFixed(3)+'mm';
-        else cell.style.width=(group.classe==='9'||group.classe==='EJA2'?'21mm':'17mm');
+        else cell.style.width=index===3+subjectCount?'14mm':index===4+subjectCount?'21mm':'15mm';
       });
     }
     if(head.rows[1])Array.from(head.rows[1].cells).forEach(cell=>cell.style.width=subjectWidth.toFixed(3)+'mm');
