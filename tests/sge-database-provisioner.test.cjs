@@ -71,6 +71,9 @@ test('the project plan is taken from its organisation and is not sent as a depre
 test('schema installer pins the current incremental migrations and the complete 94-migration manifest', () => {
   assert.match(functionSource, /MIGRATION_SOURCE_COMMIT = "958f9480f1311331859bf5429dfee102b94821a2"/);
   assert.match(functionSource, /BASE_MIGRATION_SOURCE_COMMIT = "e68a307125fe4cb182e4f771e50687c61fad2a72"/);
+  assert.match(functionSource, /previous\.commit !== MIGRATION_SOURCE_COMMIT \|\| previous\.base_commit !== BASE_MIGRATION_SOURCE_COMMIT/);
+  assert.match(functionSource, /base_commit: BASE_MIGRATION_SOURCE_COMMIT/);
+  assert.match(functionSource, /marker\.source_commit !== \(BASE_MIGRATION_SOURCE_COMMIT \+ ":" \+ MIGRATION_SOURCE_COMMIT\)/);
   assert.match(functionSource, /EDGE_FUNCTION_SOURCE_COMMIT = "958f9480f1311331859bf5429dfee102b94821a2"/);
   const manifestBlock = functionSource.match(/const MIGRATION_PATHS = \[([\s\S]*?)\n\];/);
   assert.ok(manifestBlock, 'O manifesto de migrações deve estar declarado.');
