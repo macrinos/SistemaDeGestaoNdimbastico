@@ -1425,7 +1425,7 @@
       E6:'GOVERNO PROVINCIAL DE BENGUELA',
       E7:'GABINETE PROVINCIAL DA EDUCAÇÃO',
       E8:'DIRECÇÃO MUNICIPAL DA EDUCAÇÃO',
-      E9:'COLÉGIO Nº 0016 BLA RAÚL DAVID - CATUMBELA',
+      E9:String(window.S && window.S.escola || ''),
       E11:'TERMO DE FREQUÊNCIA E EXAME DO I CICLO DO ENSINO SECUNDÁRIO',
       W12:'Processo Nº',
       E13:'Nome do aluno:',
