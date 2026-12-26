@@ -197,6 +197,9 @@
     const table=clone.querySelector('table');
     if(!table)throw new Error('A tabela de classificações da Pauta Geral não foi encontrada.');
     const body=table.tBodies[0];
+    const subjectHeaders=Array.from(table.tHead?.rows?.[0]?.cells||[]).filter(cell=>Number(cell.colSpan||1)>1);
+    if(subjectHeaders.length!==12)
+      throw new Error('O modelo da pauta exige 12 disciplinas; foram encontradas '+subjectHeaders.length+'.');
     const rows=Array.from(body?.rows||[]);
     if(rows.length!==group.alunos.length)
       throw new Error('A lista impressa não coincide com a lista activa de alunos. Esperado: '+group.alunos.length+'; encontrado: '+rows.length+'.');
