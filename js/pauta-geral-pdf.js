@@ -73,7 +73,15 @@
       } else if((group.classe==='9'||group.classe==='EJA2') && sub && body){
         subjects.forEach(th=>th.colSpan=5);
         const currentLabels=Array.from(sub.cells);
-        currentLabels.forEach((cell,i)=>{cell.textContent=['MFD','NE/MEC','MFED','RECURSO','NOTA'][i%5];});
+        for(let d=subjects.length-1;d>=0;d--){
+          const anchor=currentLabels[d*4+3];
+          if(!anchor)continue;
+          const noteHead=document.createElement('th');
+          noteHead.textContent='NOTA';
+          noteHead.style.cssText=anchor.style.cssText;
+          anchor.after(noteHead);
+        }
+        Array.from(sub.cells).forEach((cell,i)=>{cell.textContent=['MFD','NE/MEC','MFED','RECURSO','NOTA'][i%5];});
         Array.from(body.rows).forEach(row=>{
           const cells=Array.from(row.cells),subjectCount=subjects.length;
           for(let d=subjectCount-1;d>=0;d--){
@@ -147,7 +155,8 @@
   function allGroups(alunos){
     const map=new Map();
     alunos.forEach(a=>{
-      const key=String(a.classe)+'\u0000'+String(a.turma);
+      if(!a || a.classe==null || a.turma==null || !String(a.classe).trim() || !String(a.turma).trim()) return;
+      const key=String(a.classe)+'\\u0000'+String(a.turma);
       if(!map.has(key)) map.set(key,{classe:String(a.classe),turma:String(a.turma),alunos:[]});
       map.get(key).alunos.push(a);
     });
