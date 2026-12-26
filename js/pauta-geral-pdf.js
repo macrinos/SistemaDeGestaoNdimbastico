@@ -388,8 +388,8 @@
     const expected=group.classe==='EJA1'?11:12;
     if(disciplines.length!==expected)throw new Error('O SGE disponibilizou '+disciplines.length+' disciplinas para '+group.classe+'; eram esperadas '+expected+'.');
     if(subjects.length!==12)throw new Error('O modelo Excel oficial deve conter 12 grupos disciplinares; foram encontrados '+subjects.length+'.');
-    const stats={neg:0,sem:0};
     group.alunos.forEach((student,index)=>{
+      let neg=0,sem=0;
       const row=firstDataRow+index;
       cellValue(ws.getCell(row,1),index+1);
       cellValue(ws.getCell(row,2),student.processo||'');
@@ -402,19 +402,18 @@
           const official=window._sgeNotaFinalOficial(student,disc,n,year,mfd,false);
           const vals=[n.mt1,n.mt2,n.mt3,official];
           vals.forEach((v,i)=>cellValue(ws.getCell(row,col+i),v==null?'':v));
-          if(official==null)stats.sem++;else if(Number(official)<10)stats.neg++;
+          if(official==null)sem++;else if(Number(official)<10)neg++;
         }else{
           const mfed=window.calcNotaFinalEJA({...n,rec:null},mfd);
           const official=window._sgeNotaFinalOficial(student,disc,n,year,mfd,true);
           const vals=[mfd,n.ne,mfed,n.rec,official];
           vals.forEach((v,i)=>cellValue(ws.getCell(row,col+i),v==null?'':v));
-          if(official==null)stats.sem++;else if(Number(official)<10)stats.neg++;
+          if(official==null)sem++;else if(Number(official)<10)neg++;
         }
       });
       const isExam=model.kind==='exam';
-      const situation=stats.sem>=5?'Desistido/a':(stats.neg>0?(isExam?'Não Apto/a':'Não Transita'):(isExam?'Apto/a':'Transita'));
+      const situation=sem>=5?'Desistido/a':(neg>0?(isExam?'Não Apto/a':'Não Transita'):(isExam?'Apto/a':'Transita'));
       const average=window.calcMediaGeral(student,notesMap,year);
-      const averageCol=ws.getColumn('A').number?null:null;
       const avgHeaderCol=(()=>{for(let c=1;c<=ws.columnCount;c++)if(norm(htmlCellText(ws.getCell(15,c).value))==='media')return c;return null;})();
       const honourCol=(()=>{for(let c=1;c<=ws.columnCount;c++)if(norm(htmlCellText(ws.getCell(15,c).value)).includes('quadro de honra'))return c;return null;})();
       const obsCol=(()=>{for(let c=1;c<=ws.columnCount;c++)if(norm(htmlCellText(ws.getCell(15,c).value))==='observacao')return c;return null;})();
@@ -435,50 +434,31 @@
     return host;
   }
   function renderWorksheetHtmlFiltered(ws,keepRows){
-    const maxCol=ws.columnCount;
-    const visibleCols=[];
+    const maxCol=ws.columnCount,visibleCols=[];
     for(let c=1;c<=maxCol;c++)if(!ws.getColumn(c).hidden)visibleCols.push(c);
-    const rowIndexes=[...keepRows].sort((a,b)=>a-b);
-    const rowMap=new Map(rowIndexes.map((r,i)=>[r,i]));
-    const merges=(ws.model?.merges||[]).map(parseRange).filter(Boolean);
+    const rowIndexes=[...keepRows].sort((a,b)=>a-b),merges=(ws.model?.merges||[]).map(parseRange).filter(Boolean);
     const mergeByStart=new Map(),covered=new Set();
     merges.forEach(m=>{
-      const cols=visibleCols.filter(c=>c>=m.c1&&c<=m.c2);
-      const rows=rowIndexes.filter(r=>r>=m.r1&&r<=m.r2);
+      const cols=visibleCols.filter(c=>c>=m.c1&&c<=m.c2),rows=rowIndexes.filter(r=>r>=m.r1&&r<=m.r2);
       if(!cols.length||!rows.length)return;
-      const startKey=rows[0]+':'+cols[0];
-      mergeByStart.set(startKey,{rowspan:rows.length,colspan:cols.length});
+      mergeByStart.set(rows[0]+':'+cols[0],{rowspan:rows.length,colspan:cols.length,masterRow:m.r1,masterCol:m.c1});
       rows.forEach((r,ri)=>cols.forEach((c,ci)=>{if(ri||ci)covered.add(r+':'+c);}));
     });
-    const colgroup='<colgroup>'+visibleCols.map(c=>'<col style="width:'+colWidthMm(ws.getColumn(c).width).toFixed(2)+'mm">').join('')+'</colgroup>';
+    const totalWidth=visibleCols.reduce((sum,c)=>sum+colWidthMm(ws.getColumn(c).width),0)||1;
+    const colgroup='<colgroup>'+visibleCols.map(c=>'<col style="width:'+((colWidthMm(ws.getColumn(c).width)/totalWidth)*100).toFixed(4)+'%">').join('')+'</colgroup>';
     const body=rowIndexes.map(r=>{
       const row=ws.getRow(r),height=row.height||13.2;
       let cells='';
       visibleCols.forEach(c=>{
         if(covered.has(r+':'+c))return;
-        const cell=row.getCell(c),merge=mergeByStart.get(r+':'+c)||{rowspan:1,colspan:1};
-        let value=htmlCellText(cell.value);
+        const merge=mergeByStart.get(r+':'+c)||{rowspan:1,colspan:1};
+        const cell=merge.masterRow?ws.getCell(merge.masterRow,merge.masterCol):row.getCell(c);
+        const value=htmlCellText(cell.value);
         cells+='<td rowspan="'+merge.rowspan+'" colspan="'+merge.colspan+'" style="'+excelCellCss(cell)+'">'+(value?esc(value).replace(/\n/g,'<br>'):'')+'</td>';
       });
       return '<tr style="height:'+rowHeightPt(height)+'pt">'+cells+'</tr>';
     }).join('');
     return '<table style="width:420mm;table-layout:fixed;border-collapse:collapse;border-spacing:0;background:#fff;color:#111;font-family:Arial,sans-serif">'+colgroup+'<tbody>'+body+'</tbody></table>';
-  }
-  async function pdfBlob(group,sequence,year,notas){
-    const clone=await makePrintClone(group,sequence,year,notas);
-    const host=document.createElement('div');
-    host.style.cssText='position:fixed;left:-30000px;top:0;width:420mm;margin:0;padding:0;background:#fff;z-index:-1;';
-    host.appendChild(clone);document.body.appendChild(host);
-    try{
-      return await window.html2pdf().set({
-        margin:0,
-        filename:'Pauta_'+safeName(group.classe)+'_'+safeName(group.turma)+'_'+safeName(year)+'.pdf',
-        image:{type:'jpeg',quality:0.98},
-        html2canvas:{scale:2,useCORS:true,logging:false,backgroundColor:'#ffffff',windowWidth:Math.ceil(420*96/25.4),scrollX:0,scrollY:0},
-        jsPDF:{unit:'mm',format:'a3',orientation:'landscape'},
-        pagebreak:{mode:['css','legacy'],avoid:['tr','thead']}
-      }).from(clone).outputPdf('blob');
-    }finally{host.remove();}
   }
   async function currentGroup(){
     const all=allGroups(await window.getAllAlunosAno());
