@@ -30,6 +30,7 @@ declare
   v_shift_update boolean := false;
   v_grade jsonb;
   v_created integer := 0;
+  v_updated integer := 0;
   v_skipped integer := 0;
   v_grade_count integer := 0;
   v_file text;
@@ -370,12 +371,16 @@ begin
       case when v_shift_update then 'Mudança segura de turno por reimportação: ' else 'Importação ' end || v_import.file_name, auth.uid()
     );
 
-    v_created := v_created + 1;
+    if v_shift_update then
+      v_updated := v_updated + 1;
+    else
+      v_created := v_created + 1;
+    end if;
   end loop;
 
   update public.academic_history_imports
   set import_status = 'committed',
-      accepted_rows = v_created,
+      accepted_rows = v_created + v_updated,
       rejected_rows = (select count(*) from public.academic_history_import_rows where import_id=p_import_id and match_status='rejected'),
       duplicate_rows = (select count(*) from public.academic_history_import_rows where import_id=p_import_id and match_status='duplicate'),
       committed_at = now(),
@@ -387,13 +392,15 @@ begin
     (entity_type, entity_id, action, after_data, actor_id)
   values (
     'import', p_import_id::text, 'committed',
-    jsonb_build_object('enrollments_created',v_created,'rows_skipped',v_skipped,'grades_created',v_grade_count),
+    jsonb_build_object('enrollments_created',v_created,'enrollments_updated',v_updated,
+                       'rows_skipped',v_skipped,'grades_created',v_grade_count),
     auth.uid()
   );
 
   return jsonb_build_object(
     'import_id',p_import_id,
     'enrollments_created',v_created,
+    'enrollments_updated',v_updated,
     'rows_skipped',v_skipped,
     'grades_created',v_grade_count,
     'status','committed'
