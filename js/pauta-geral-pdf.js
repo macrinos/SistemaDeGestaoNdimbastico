@@ -332,20 +332,20 @@
     return '';
   }
   function setFooterValues(ws,classe,turma,sequence,year,period){
-    const cfg=window.S||{};
-    cellValue(ws.getCell('A4'),cfg.cab1||'');
-    cellValue(ws.getCell('A5'),cfg.escola||'');
-    cellValue(ws.getCell('A7'),'PAUTA Nº '+sequence+' / '+year);
-    const classeLabel=classe==='EJA1'?'1.º ANO EJA':classe==='EJA2'?'2.º ANO EJA':classe+'.ª CLASSE';
-    cellValue(ws.getCell('A8'),'ANO LECTIVO: '+year+'                         '+classeLabel+'                         TURMA: '+turma+'                         PERÍODO: '+String(period||'').toUpperCase());
+    const cfg=window.S||{},signatureFormulaCells=[],footer=findTemplateFooterStart(ws);
+    for(let r=footer;r<=ws.rowCount;r++)for(let c=1;c<=ws.columnCount;c++){
+      const cell=ws.getCell(r,c),v=cell.value;
+      if(v&&typeof v==='object'&&v.formula)signatureFormulaCells.push({row:r,col:c,formula:String(v.formula)});
+      else if(typeof v==='string'&&v.trim().startsWith('='))signatureFormulaCells.push({row:r,col:c,formula:v.slice(1)});
+    }
     const dateParts=[cfg.pautaLocal,cfg.pautaDia,cfg.pautaMes,cfg.pautaAno].map(x=>String(x||'').trim());
     const dateText=dateParts.every(Boolean)?dateParts[0]+', AOS '+dateParts[1]+' DE '+dateParts[2]+' DE '+dateParts[3]:'__________________________, AOS _________ DE _________________________________ DE 20_______';
+    const classeLabel=classe==='EJA1'?'1.º ANO EJA':classe==='EJA2'?'2.º ANO EJA':classe+'.ª CLASSE';
     for(let r=1;r<=ws.rowCount;r++)for(let c=1;c<=ws.columnCount;c++){
       const cell=ws.getCell(r,c);
       if(cell.value&&typeof cell.value==='object'&&cell.value.formula)cell.value=null;
       else if(typeof cell.value==='string'&&cell.value.trim().startsWith('='))cell.value=null;
     }
-    // Repor os elementos dinâmicos do cabeçalho depois de limpar fórmulas externas.
     cellValue(ws.getCell('A4'),cfg.cab1||'');
     cellValue(ws.getCell('A5'),cfg.escola||'');
     cellValue(ws.getCell('A7'),'PAUTA Nº '+sequence+' / '+year);
@@ -353,27 +353,11 @@
     for(let r=1;r<=ws.rowCount;r++)for(let c=1;c<=ws.columnCount;c++){
       const cell=ws.getCell(r,c);
       if(typeof cell.value==='string'&&/^[\s_]*catumbela,\s*aos/i.test(cell.value))cellValue(cell,dateText);
-      if(typeof cell.value==='string'&&cell.value.includes('SUBDIRECTOR')){}
     }
-    // Assinaturas e identificação dos responsáveis: mantém as posições e células unidas do Excel.
-    const footer=findTemplateFooterStart(ws);
-    for(let r=footer;r<=ws.rowCount;r++){
-      for(let c=1;c<=ws.columnCount;c++){
-        const cell=ws.getCell(r,c);
-        const label=norm(htmlCellText(cell.value));
-        if(label.includes('subdirector')&&label.includes('pedagog'))cellValue(cell, 'O(A) SUBDIRECTOR(A) PEDAGÓGICO(A)');
-        if(label.includes('director')&&!label.includes('subdirector')&&label.includes('o (a)'))cellValue(cell,'O (A) DIRECTOR (A)');
-      }
-    }
-    const dir=String(cfg.dir||'').trim(),sped=String(cfg.sped||'').trim();
-    for(let r=footer;r<=ws.rowCount;r++){
-      for(let c=1;c<=ws.columnCount;c++){
-        const cell=ws.getCell(r,c);
-        const label=norm(htmlCellText(cell.value));
-        if(label.includes('subdirector')&&label.includes('pedagog')&&c>1)cellValue(cell,sped);
-        if(label.includes('director')&&!label.includes('subdirector')&&c>1)cellValue(cell,dir);
-      }
-    }
+    signatureFormulaCells.forEach(item=>{
+      if(item.formula.includes('J$5')||item.formula.includes('J5'))cellValue(ws.getCell(item.row,item.col),String(cfg.sped||'').trim());
+      else if(item.formula.includes('C$5')||item.formula.includes('C5'))cellValue(ws.getCell(item.row,item.col),String(cfg.dir||'').trim());
+    });
     return {footer,dateText};
   }
   async function makePrintClone(group,sequence,year,notas){
@@ -384,6 +368,7 @@
     const ws=workbook.getWorksheet(templateSheetName(group.classe));
     if(!ws)throw new Error('A folha do modelo oficial não foi encontrada: '+templateSheetName(group.classe)+'.');
     const footer=findTemplateFooterStart(ws),firstDataRow=16,capacity=footer-firstDataRow;
+    ws.getColumn(2).hidden=false;
     if(group.alunos.length>capacity){
       const extra=group.alunos.length-capacity;
       ws.insertRows(footer,Array.from({length:extra},()=>[]),'i');
