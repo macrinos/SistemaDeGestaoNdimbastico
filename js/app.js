@@ -4242,7 +4242,7 @@ async function loadCart(){
           <div class="cab-line">${S.cab2}</div>
           <div class="cab-line">${S.cab3}</div>
           <div class="cab-line">${S.cab4}</div>
-          <div class="escola-line">${S.cab5}</div>
+          <div class="escola-line">${S.escola||''}</div>
           <div class="tipo-line">CARTÃO DE ESTUDANTE</div>
         </div>
         <div class="cartao-body">
@@ -11753,7 +11753,7 @@ async function _gerarPacoteInterno(anoSel, chkLista, chkPT, chkPG, chkMP, chkTer
         try {
           const {ciclo,idxAtual,dd:ddC,npClasse,mFinais,mGeral}=await (window.calcNotasCiclo||calcNotasCiclo)(a);
           const tabela=(window.buildTabela||buildTabela)(ciclo,idxAtual,ddC,npClasse,mFinais,mGeral);
-          const colegio=Sv.certColegio||Sv.cab5||'____'; const certBBranco=Sv.certBBranco||false;
+          const colegio=Sv.escola||'____'; const certBBranco=Sv.certBBranco||false;
           const linhab=certBBranco?`b)&nbsp;<span style="display:inline-block;width:380px;border-bottom:1px solid #111">&nbsp;</span>`:`b)&nbsp;<em>${colegio}</em>`;
           let dn='';if(a.dnasc){const p=a.dnasc.split('-');dn=p.length===3?p[2]+'/'+p[1]+'/'+p[0]:a.dnasc;}
           htmlCompleto+=`<div class="page" style="font-family:${docFF_cert}">
