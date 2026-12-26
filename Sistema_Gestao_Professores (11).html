@@ -1391,8 +1391,11 @@ show();
      show();
      status('A lista central existe, mas há alterações locais ainda não validadas. Nada foi enviado nem substituído. Use ☁️ Sync para decidir explicitamente se pretende enviar a lista local.');
     }else{
+     const localSettings=DB.cfg&&typeof DB.cfg==='object'&&!Array.isArray(DB.cfg)?DB.cfg:{};
      DB=remote;
-     DB.cfg=DB.cfg&&typeof DB.cfg==='object'&&!Array.isArray(DB.cfg)?DB.cfg:{};
+     DB.cfg=Object.assign({},localSettings,DB.cfg&&typeof DB.cfg==='object'&&!Array.isArray(DB.cfg)?DB.cfg:{});
+     DB.cfg.col=DB.cfg.col||'Colégio Nº 4016 BLA Raúl David - Catumbela';
+     syncI4();
      DB._cloudUpdatedAt=result.updated_at||'';
      DB._localUpdatedAt=result.updated_at||'';
      cloudRosterReady=true;
@@ -1413,7 +1416,7 @@ show();
     try{localStorage.removeItem(ROSTER_STATE_KEY);}catch(_){}
     show();
     lastRemoteAt=Date.now();
-    status('A MCN ainda não tem um roster central. Os dados locais foram preservados. A primeira publicação exige confirmação no botão ☁️ Sync.');
+    status('A base activa ainda não tem um roster central. Os dados locais foram preservados. A primeira publicação exige confirmação no botão ☁️ Sync.');
    }else{
     throw new Error('O servidor devolveu um roster num formato inválido. Nenhum dado local foi enviado ou substituído.');
    }
