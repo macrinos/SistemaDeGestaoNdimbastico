@@ -49,7 +49,7 @@ begin
     jsonb_build_object(
       'enrollment',
         to_jsonb(e) || jsonb_build_object(
-          'director_name', private.academic_history_director_name(e.source_record_key)
+          'director_name', case when e.source_record_key like 'academic-year-closure:%' then private.academic_history_director_name(e.source_record_key) else null end
         ),
       'curriculum', jsonb_build_object('key',c.curriculum_key,'name',c.curriculum_name),
       'grades', coalesce((
