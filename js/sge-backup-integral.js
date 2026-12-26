@@ -386,7 +386,7 @@
       if (errors.some(e => e.startsWith(table+':'))) break;
       if (rows.length !== expectedCount) {
         errors.push(table + ': exportação parcial ('+rows.length+'/'+expectedCount+').');
-        continue;
+        break;
       }
       inspectLocalPendingRows(table,rows,local,localPendingConflicts,localPendingCounts);
       const path = 'dados/'+table+'.json';
