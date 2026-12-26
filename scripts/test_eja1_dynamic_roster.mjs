@@ -123,6 +123,19 @@ async function generate(count) {
   assert.equal(!!finalCells.get(nextStudentRef)?.formula, false, count + ' alunos: não pode existir uma linha de aluno excedente.');
   const dimensionEnd = Number((finalXml.match(/<dimension\b[^>]*ref="[^"]+:(?:\$?[A-Z]{1,3}\$?)(\d+)"/) || [])[1]);
   assert.equal(dimensionEnd, 23 + count, count + ' alunos: rodapé/dimensão da Pauta Final devem acompanhar a remoção ou expansão.');
+  let externalFinalReferences = 0;
+  for (const [entryName, entry] of Object.entries(zip.files)) {
+    if (entry.dir || !/^xl\/worksheets\/sheet\d+\.xml$/.test(entryName)) continue;
+    const xml = await entry.async('text');
+    for (const formula of xml.matchAll(/<f(?:\s[^>]*)?>([\s\S]*?)<\/f>/g)) {
+      for (const reference of formula[1].matchAll(/'Pauta Final'!\$?[A-Z]{1,3}\$?(\d+)/g)) {
+        externalFinalReferences++;
+        assert.ok(Number(reference[1]) <= 15 + count,
+          count + ' alunos: fórmula externa ainda aponta para linha removida da Pauta Final (' + entryName + ').');
+      }
+    }
+  }
+  assert.ok(externalFinalReferences > 0, count + ' alunos: o teste deve validar referências entre folhas.');
   const studentDataXml = await sheetXml(zip, map.sheets.studentData);
   const studentDataCells = cellsByRef(studentDataXml);
   assert.ok(studentDataCells.get('F5')?.formula, count + ' alunos: fórmula alternativa de data deve existir em F5.');
