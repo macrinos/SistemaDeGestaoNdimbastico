@@ -646,29 +646,99 @@ async function _fetchAllPages(tableName, filters, orderByField, orderDir, limitN
   return allRows;
 }
 
-// ── getDocs ───────────────────────────────────────────────────────
-async function getDocs(queryOrColRef) {
-  if (!_supabaseClient) throw new Error('[SGE-v6] Supabase não inicializado');
+// ── Cache curto e diagnóstico das leituras de utilizadores/configuração ──
+const _SGE_READ_CACHE_TABLES = new Set(['users','cfg']);
+const _SGE_READ_CACHE_TTL_MS = 3000;
+const _sgeReadCache = new Map();
+const _sgeReadInflight = new Map();
 
-  const col          = queryOrColRef.col;
-  const filters      = queryOrColRef.filters      || [];
-  const orderByField = queryOrColRef.orderByField || null;
-  const orderDir     = queryOrColRef.orderDir     || 'desc';
-  const limitN       = queryOrColRef.limitN       || null;
+function _sgeTraceRead(operation, table, detail, cacheState) {
+  let development = window.__SGE_DEV_MODE === true;
+  try {
+    development = development || location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+  } catch (_) {}
+  if (!development || !_SGE_READ_CACHE_TABLES.has(table)) return;
+  let sessionUser = null;
+  try { sessionUser = _supabaseClient && _supabaseClient.auth && _supabaseClient.auth.getSession
+    ? 'session-check-async' : 'no-auth-client'; } catch (_) {}
+  console.debug('[SGE-READ-TRACE]', {
+    operation, table, detail: detail || null, cache: cacheState || 'network',
+    activeTab: document.querySelector('.tab-pane.active')?.id || null,
+    session: sessionUser,
+    stack: new Error().stack
+  });
+}
 
-  const rows = await _fetchAllPages(col, filters, orderByField, orderDir, limitN);
+function _sgeInvalidateSupabaseReadCache(table, reason) {
+  const matches = key => !table || key.startsWith(String(table) + '|') || key.startsWith('doc|' + String(table) + '|');
+  for (const key of [..._sgeReadCache.keys()]) if (matches(key)) _sgeReadCache.delete(key);
+  for (const key of [..._sgeReadInflight.keys()]) if (matches(key)) _sgeReadInflight.delete(key);
+  _sgeTraceRead('invalidate', table || 'users', reason || 'unspecified', 'invalidated');
+}
+window._sgeInvalidateSupabaseReadCache = _sgeInvalidateSupabaseReadCache;
+
+async function _assertAuthenticatedCfgRead(table) {
+  if (table !== 'cfg') return;
+  const result = await _supabaseClient.auth.getSession();
+  const session = result && result.data && result.data.session;
+  const expiresAt = Number(session && session.expires_at || 0);
+  if (result && result.error || !session || !session.access_token ||
+      (expiresAt > 0 && expiresAt * 1000 <= Date.now() + 5000)) {
+    const error = new Error('Leitura remota de cfg bloqueada: é necessária uma sessão autenticada válida.');
+    error.code = 'SGE_AUTH_REQUIRED';
+    throw error;
+  }
+}
+
+function _sgeMakeSnapshot(rows) {
   const docs = rows.map(r => {
     const d = _sbRowToDoc(r);
     return { id: d.id, data: () => d, exists: () => true };
   });
-
   return {
-    empty:      docs.length === 0,
-    size:       docs.length,
+    empty: docs.length === 0,
+    size: docs.length,
     docs,
-    forEach:    fn => docs.forEach(fn),
+    forEach: fn => docs.forEach(fn),
     docChanges: () => docs.map(d => ({ type: 'added', doc: d }))
   };
+}
+
+// ── getDocs ───────────────────────────────────────────────────────
+async function getDocs(queryOrColRef) {
+  if (!_supabaseClient) throw new Error('[SGE-v6] Supabase não inicializado');
+  const col = queryOrColRef.col;
+  const filters = queryOrColRef.filters || [];
+  const orderByField = queryOrColRef.orderByField || null;
+  const orderDir = queryOrColRef.orderDir || 'desc';
+  const limitN = queryOrColRef.limitN || null;
+  await _assertAuthenticatedCfgRead(col);
+  const cacheable = _SGE_READ_CACHE_TABLES.has(col);
+  const key = col + '|' + JSON.stringify([filters, orderByField, orderDir, limitN]);
+  const now = Date.now();
+  if (cacheable) {
+    const cached = _sgeReadCache.get(key);
+    if (cached && cached.expiresAt > now) {
+      _sgeTraceRead('getDocs', col, { filters, orderByField, limitN }, 'cache-hit');
+      return _sgeMakeSnapshot(cached.rows.map(row => ({ ...row })));
+    }
+    if (cached) _sgeReadCache.delete(key);
+    const pending = _sgeReadInflight.get(key);
+    if (pending) {
+      _sgeTraceRead('getDocs', col, { filters, orderByField, limitN }, 'in-flight-shared');
+      return _sgeMakeSnapshot((await pending).map(row => ({ ...row })));
+    }
+  }
+  _sgeTraceRead('getDocs', col, { filters, orderByField, limitN }, 'network');
+  const request = _fetchAllPages(col, filters, orderByField, orderDir, limitN);
+  if (cacheable) _sgeReadInflight.set(key, request);
+  try {
+    const rows = await request;
+    if (cacheable) _sgeReadCache.set(key, { rows, expiresAt: Date.now() + _SGE_READ_CACHE_TTL_MS });
+    return _sgeMakeSnapshot(rows);
+  } finally {
+    if (cacheable && _sgeReadInflight.get(key) === request) _sgeReadInflight.delete(key);
+  }
 }
 
 async function getDocsFromServer(queryOrColRef) { return getDocs(queryOrColRef); }
@@ -676,17 +746,38 @@ async function getDocsFromServer(queryOrColRef) { return getDocs(queryOrColRef);
 // ── getDoc ────────────────────────────────────────────────────────
 async function getDoc(docRef) {
   if (!_supabaseClient) throw new Error('[SGE-v6] Supabase não inicializado');
-
-  const { data, error } = await _supabaseClient
-    .from(docRef.col)
-    .select('*')
-    .eq('id', docRef.id)
-    .maybeSingle();
-
-  if (error && error.code !== 'PGRST116') throw new Error(error.message);
-
-  const d = data ? _sbRowToDoc(data) : null;
-  return { exists: () => !!d, data: () => d, id: docRef.id };
+  await _assertAuthenticatedCfgRead(docRef.col);
+  const cacheable = _SGE_READ_CACHE_TABLES.has(docRef.col);
+  const key = 'doc|' + docRef.col + '|' + String(docRef.id);
+  const cached = cacheable && _sgeReadCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) {
+    _sgeTraceRead('getDoc', docRef.col, { id: docRef.id }, 'cache-hit');
+    const d = cached.row ? _sbRowToDoc({ ...cached.row }) : null;
+    return { exists: () => !!d, data: () => d, id: docRef.id };
+  }
+  if (cacheable && cached) _sgeReadCache.delete(key);
+  let pending = cacheable && _sgeReadInflight.get(key);
+  if (pending) {
+    _sgeTraceRead('getDoc', docRef.col, { id: docRef.id }, 'in-flight-shared');
+    const row = await pending;
+    const d = row ? _sbRowToDoc({ ...row }) : null;
+    return { exists: () => !!d, data: () => d, id: docRef.id };
+  }
+  _sgeTraceRead('getDoc', docRef.col, { id: docRef.id }, 'network');
+  const request = (async () => {
+    const { data, error } = await _supabaseClient.from(docRef.col).select('*').eq('id', docRef.id).maybeSingle();
+    if (error && error.code !== 'PGRST116') throw new Error(error.message);
+    return data || null;
+  })();
+  if (cacheable) _sgeReadInflight.set(key, request);
+  try {
+    const row = await request;
+    if (cacheable) _sgeReadCache.set(key, { row, expiresAt: Date.now() + _SGE_READ_CACHE_TTL_MS });
+    const d = row ? _sbRowToDoc({ ...row }) : null;
+    return { exists: () => !!d, data: () => d, id: docRef.id };
+  } finally {
+    if (cacheable && _sgeReadInflight.get(key) === request) _sgeReadInflight.delete(key);
+  }
 }
 
 // ── setDoc ────────────────────────────────────────────────────────
@@ -943,6 +1034,9 @@ function _muxGetOrCreate(col) {
   }
 
   async function _applyRealtimeEvent(listener, eventType, newRow, oldRow, notify = true) {
+    if (listener.ref && _SGE_READ_CACHE_TABLES.has(listener.ref.col)) {
+      _sgeInvalidateSupabaseReadCache(listener.ref.col, 'realtime-event');
+    }
     if (listener.needsRefresh) {
       await _refreshRealtimeListener(listener, notify);
       return;
@@ -1074,13 +1168,24 @@ function _muxGetOrCreate(col) {
   return entry;
 }
 
-function onSnapshot(queryOrDocRef, callback, errorCallback) {
+function onSnapshot(queryOrDocRef, callback, errorCallback, sessionChecked = false) {
   if (!_supabaseClient) {
     if (errorCallback) errorCallback(new Error('[SGE-v6] Supabase não inicializado'));
     return () => {};
   }
 
   const col = queryOrDocRef.col;
+  if (col === 'cfg' && !sessionChecked) {
+    let cancelled = false;
+    let innerUnsubscribe = null;
+    _assertAuthenticatedCfgRead(col).then(() => {
+      if (!cancelled) innerUnsubscribe = onSnapshot(queryOrDocRef, callback, errorCallback, true);
+    }).catch(error => { if (!cancelled && errorCallback) errorCallback(error); });
+    return () => {
+      cancelled = true;
+      if (typeof innerUnsubscribe === 'function') innerUnsubscribe();
+    };
+  }
   const listenId = ++_muxSeq;
   const entry = _muxGetOrCreate(col);
   const listener = {
@@ -1244,6 +1349,13 @@ window.cleanSupabaseData = cleanSupabaseData;
         db: { schema: 'public' }
       }
     );
+    if (_supabaseClient.auth && typeof _supabaseClient.auth.onAuthStateChange === 'function') {
+      _supabaseClient.auth.onAuthStateChange(event => {
+        if (['SIGNED_IN','SIGNED_OUT','TOKEN_REFRESHED','USER_UPDATED','PASSWORD_RECOVERY'].includes(event)) {
+          _sgeInvalidateSupabaseReadCache(null, 'auth-' + event.toLowerCase());
+        }
+      });
+    }
   } catch(eClient) {
     console.error('[SGE-v6] Erro ao criar cliente Supabase:', eClient);
     window._SB_CONFIG_MISSING = true;
