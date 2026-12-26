@@ -361,6 +361,53 @@
     });
     return {footer,dateText};
   }
+  function imageBufferBase64(buffer){
+    if(!buffer)return '';
+    if(typeof buffer==='string')return buffer;
+    const bytes=buffer instanceof Uint8Array?buffer:new Uint8Array(buffer);
+    let binary='';
+    for(let i=0;i<bytes.length;i+=0x8000)binary+=String.fromCharCode(...bytes.subarray(i,Math.min(i+0x8000,bytes.length)));
+    return btoa(binary);
+  }
+  function addTemplateImages(ws,workbook,host){
+    if(typeof ws.getImages!=='function')return;
+    const images=ws.getImages()||[];
+    if(!images.length)return;
+    const visibleCols=[];
+    for(let c=1;c<=ws.columnCount;c++)if(!ws.getColumn(c).hidden)visibleCols.push(c);
+    const widths=visibleCols.map(c=>colWidthMm(ws.getColumn(c).width));
+    const totalWidth=widths.reduce((a,b)=>a+b,0)||1,scale=420/totalWidth;
+    const xAt=col=>{
+      const whole=Math.max(0,Math.floor(col)),fraction=col-whole;
+      let x=0;
+      for(let i=0;i<visibleCols.length;i++){
+        if(visibleCols[i]-1<whole)x+=widths[i];
+        else if(visibleCols[i]-1===whole){x+=widths[i]*fraction;break;}
+      }
+      return x*scale;
+    };
+    const yAt=row=>{
+      let y=0;
+      for(let r=1;r<=Math.floor(row);r++)y+=rowHeightPt(ws.getRow(r).height||13.2)*25.4/72;
+      const fraction=row-Math.floor(row);
+      y+=rowHeightPt(ws.getRow(Math.floor(row)+1).height||13.2)*25.4/72*fraction;
+      return y*scale;
+    };
+    images.forEach(item=>{
+      try{
+        const media=workbook.getImage(item.imageId),range=item.range||{};
+        if(!media||!media.buffer||!range.tl||!range.br)return;
+        const x=xAt(range.tl.col),y=yAt(range.tl.row);
+        const width=Math.max(1,xAt(range.br.col)-x),height=Math.max(1,yAt(range.br.row)-y);
+        const ext=String(media.extension||'png').toLowerCase();
+        const mime=ext==='jpg'||ext==='jpeg'?'image/jpeg':ext==='gif'?'image/gif':'image/png';
+        const img=document.createElement('img');
+        img.alt='';img.src='data:'+mime+';base64,'+imageBufferBase64(media.buffer);
+        img.style.cssText='position:absolute;left:'+x.toFixed(2)+'mm;top:'+y.toFixed(2)+'mm;width:'+width.toFixed(2)+'mm;height:'+height.toFixed(2)+'mm;object-fit:contain;pointer-events:none;';
+        host.appendChild(img);
+      }catch(error){console.warn('[SGE-PAUTA] Não foi possível reproduzir uma imagem do modelo Excel:',error);}
+    });
+  }
   async function makePrintClone(group,sequence,year,notas){
     const model=MODEL_LAYOUTS[group.classe];
     if(!model)throw new Error('Não existe modelo oficial de pauta para a classe '+group.classe+'.');
@@ -430,8 +477,9 @@
     const html=renderWorksheetHtmlFiltered(ws,keep);
     const host=document.createElement('div');
     host.className='sge-pauta-modelo-excel';
-    host.style.cssText='width:420mm;max-width:none;margin:0;padding:0;background:#fff;color:#111;font-family:Arial,sans-serif;box-sizing:border-box;';
+    host.style.cssText='position:relative;width:420mm;max-width:none;margin:0;padding:0;background:#fff;color:#111;font-family:Arial,sans-serif;box-sizing:border-box;';
     host.innerHTML=html;
+    addTemplateImages(ws,workbook,host);
     return host;
   }
   function renderWorksheetHtmlFiltered(ws,keepRows){
