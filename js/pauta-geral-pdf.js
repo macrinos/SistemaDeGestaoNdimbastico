@@ -438,9 +438,11 @@
     const disciplines=window.discs(group.alunos[0]);
     const subjectColumns=model.subjectColumns;
     const subjects=[];
-    for(let col=4;col<=ws.columnCount;col+=subjectColumns){
+    const templateSubjectCount=12;
+    for(let index=0;index<templateSubjectCount;index++){
+      const col=4+(index*subjectColumns);
       const raw=htmlCellText(ws.getCell(14,col).value||ws.getCell(13,col).value);
-      if(!raw)break;
+      if(!raw)throw new Error('O modelo Excel oficial não contém o cabeçalho da disciplina '+(index+1)+' na posição esperada.');
       const disc=templateSubjectKey(raw,disciplines);
       subjects.push({col,disc});
     }
