@@ -680,6 +680,7 @@ function _sgeInvalidateSupabaseReadCache(table, reason) {
 window._sgeInvalidateSupabaseReadCache = _sgeInvalidateSupabaseReadCache;
 window._sgeAssertAuthenticatedCfgRead = _assertAuthenticatedCfgRead;
 window._sgeTraceSupabaseRead = _sgeTraceRead;
+window._sgeGetCachedSupabaseDoc = getDoc;
 
 async function _assertAuthenticatedCfgRead(table) {
   if (table !== 'cfg') return;
