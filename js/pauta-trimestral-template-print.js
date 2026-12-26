@@ -136,7 +136,7 @@
         if (!match) return true;
         const startCol = colNumber(match[1]), startRow = Number(match[2]);
         const endCol = colNumber(match[3]), endRow = Number(match[4]);
-        return !(startRow === 7 && endRow === 7 && startCol <= 15 && endCol >= 1);
+        return !(startRow <= 7 && endRow >= 7 && startCol <= 15 && endCol >= 1);
       });
       normalizedMerges.push('A7:O7');
       return { zip, sheetDoc, stylesDoc, rowMap, cols, merges:normalizedMerges, css:styleCss(stylesDoc), shared, images };
