@@ -2118,6 +2118,100 @@
       shift: String(dt.periodo || frequentShift || '')
     };
   }
+  function pautaShiftKey(value) {
+    const key = norm(value);
+    if (['manha','matutino','manha1'].includes(key)) return 'manha';
+    if (['tarde','vespertino'].includes(key)) return 'tarde';
+    if (['noite','noturno'].includes(key)) return 'noite';
+    return key;
+  }
+  function pautaClassOrder(value) {
+    const key = norm(value);
+    if (/^eja1?$/.test(key) || key === 'eja1') return 1001;
+    if (key === 'eja2') return 1002;
+    const match = String(value || '').match(/\\d+/);
+    return match ? Number(match[0]) : 900;
+  }
+  function calculatePautaNumber(allStudents, classCode, group, selectedShift) {
+    const selectedClass = String(classCode || '').trim();
+    const selectedGroup = String(group || '').trim();
+    const selectedShiftKey = pautaShiftKey(selectedShift);
+    if (!selectedClass || !selectedGroup || !selectedShiftKey) {
+      throw new Error('Não foi possível determinar a classe, turma e turno para numerar a pauta.');
+    }
+    const grouped = new Map();
+    (Array.isArray(allStudents) ? allStudents : []).forEach(student => {
+      const cls = String(student.classe || '').trim();
+      const turma = String(student.turma || '').trim();
+      if (!cls || !turma) return;
+      const key = cls + '\\u0000' + turma;
+      if (!grouped.has(key)) grouped.set(key, { classe: cls, turma, shifts: new Map() });
+      const shift = pautaShiftKey(student.periodo);
+      if (shift) {
+        const counts = grouped.get(key).shifts;
+        counts.set(shift, (counts.get(shift) || 0) + 1);
+      }
+    });
+    const selectedKey = selectedClass + '\\u0000' + selectedGroup;
+    if (!grouped.has(selectedKey)) grouped.set(selectedKey, { classe: selectedClass, turma: selectedGroup, shifts: new Map() });
+    const selected = grouped.get(selectedKey);
+    selected.shifts.set(selectedShiftKey, Number.MAX_SAFE_INTEGER);
+    const entries = [...grouped.values()].filter(item => {
+      let shift = '';
+      let count = -1;
+      for (const [key, value] of item.shifts) {
+        if (value > count) { shift = key; count = value; }
+      }
+      item.shift = shift;
+      return shift === selectedShiftKey;
+    });
+    entries.sort((a, b) => pautaClassOrder(a.classe) - pautaClassOrder(b.classe) ||
+      String(a.turma).localeCompare(String(b.turma), 'pt-PT', { numeric: true, sensitivity: 'base' }));
+    const index = entries.findIndex(item => item.classe === selectedClass && item.turma === selectedGroup);
+    if (index < 0) throw new Error('A turma seleccionada não foi encontrada na sequência de pautas do turno.');
+    return index + 1;
+  }
+  function writeFinalPautaHeader(pkg, map, pautaNumber, schoolYear) {
+    const doc = pkg.docs[map.sheets.finalGrade];
+    if (!doc) throw new Error('A folha «Pauta Final» não está disponível para preencher o cabeçalho.');
+    const cells = Array.from(doc.getElementsByTagNameNS(MAIN_NS, 'c'));
+    let pautaCell = null;
+    let municipalityCell = null;
+    let pautaText = '';
+    let municipalityText = '';
+    for (const cell of cells) {
+      const ref = cell.getAttribute('r');
+      if (!ref) continue;
+      const value = cellText(doc, ref, pkg.sharedStrings || '');
+      const normalized = norm(value);
+      if (!pautaCell && /pauta/.test(normalized) && /(n|no|num)/.test(normalized)) {
+        pautaCell = ref;
+        pautaText = value;
+      }
+      if (!municipalityCell && /municipio/.test(normalized)) {
+        municipalityCell = ref;
+        municipalityText = value;
+      }
+      if (pautaCell && municipalityCell) break;
+    }
+    if (!pautaCell) throw new Error('Não foi encontrado o campo «PAUTA Nº» no cabeçalho da folha «Pauta Final».');
+    const numberText = 'PAUTA Nº ' + pautaNumber + ' / ' + String(schoolYear || '');
+    if (municipalityCell && municipalityCell !== pautaCell) {
+      if (setCellValue(doc, pautaCell, numberText, 'text') === false) {
+        throw new Error('O campo «PAUTA Nº» contém uma fórmula e não pode ser preenchido automaticamente.');
+      }
+      if (setCellValue(doc, municipalityCell, 'MUNICÍPIO DA CATUMBELA', 'text') === false) {
+        throw new Error('O campo do município contém uma fórmula e não pode ser preenchido automaticamente.');
+      }
+    } else {
+      const line = numberText + '                              MUNICÍPIO DA CATUMBELA';
+      if (setCellValue(doc, pautaCell, line, 'text') === false) {
+        throw new Error('O cabeçalho da Pauta Final contém uma fórmula e não pode ser preenchido automaticamente.');
+      }
+    }
+    return { pautaNumber, schoolYear: String(schoolYear || ''), pautaCell, municipalityCell: municipalityCell || pautaCell, previousMunicipalityText: municipalityText, previousPautaText: pautaText };
+  }
+
   function setMeta(pkg, map, classCode, group, students, disciplines, classLanguageKind, overrides) {
     const doc = pkg.docs[map.sheets.metadata];
     const meta = map.metadata;
@@ -2385,6 +2479,9 @@
       reportProgress('a resolver professores');
       const teachers = await resolveTeachers(pkg, map, classCode, group, disciplines, users, configuration.teachers);
       reportProgress('professores resolvidos');
+      const pautaNumber = calculatePautaNumber(allStudents, classCode, group, configuration.metadata.shift);
+      const pautaHeader = writeFinalPautaHeader(pkg, map, pautaNumber, window.S.ano);
+      reportProgress('cabeçalho da Pauta Final preenchido', JSON.stringify(pautaHeader));
       setMeta(pkg, map, classCode, group, students, disciplines, classLanguageKind, configuration.metadata);
       reportProgress('metadados escritos');
       const growth = await expandForRoster(pkg, map, students.length);
