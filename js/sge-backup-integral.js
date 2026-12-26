@@ -685,6 +685,45 @@
     throw new Error('Os blocos já preparados de ' + table + ' não correspondem à divisão actual do ZIP. O processo foi preservado sem sobrescrever dados.');
   }
 
+  async function commitRemoteRestoreInBatches(sb,restoreId,progress) {
+    let commitResult=null;
+    for(let attempt=0;attempt<100;attempt++) {
+      const committed=await sb.rpc('sge_backup_restore_commit',{p_restore_id:restoreId});
+      if(committed.error||!committed.data) {
+        const statusCheck=await sb.rpc('sge_backup_restore_status',{p_restore_id:restoreId});
+        if(!statusCheck.error&&statusCheck.data&&statusCheck.data.status==='committed') {
+          return {
+            result:{...(statusCheck.data.result||{}),status:'committed',restore_id:restoreId},
+            diagnostic:statusCheck.data.diagnostic||null
+          };
+        }
+        throw new Error('A transacção remota não foi confirmada: '+
+          (committed.error&&committed.error.message||statusCheck.error&&statusCheck.error.message||'estado não confirmado'));
+      }
+      commitResult=committed.data;
+      if(commitResult.status==='committed') return {result:commitResult,diagnostic:null};
+      if(commitResult.status!=='in_progress') {
+        throw new Error('Estado inesperado durante o commit remoto: '+String(commitResult.status||'sem estado'));
+      }
+      const applied=Number(commitResult.applied_chunks||0);
+      const total=Number(commitResult.total_chunks||0);
+      const ratio=total>0?Math.min(1,applied/total):0;
+      progress('A confirmar restauro remoto',
+        applied.toLocaleString('pt-PT')+'/'+total.toLocaleString('pt-PT')+
+        ' blocos · '+Number(commitResult.applied_rows||0).toLocaleString('pt-PT')+
+        '/'+Number(commitResult.total_rows||0).toLocaleString('pt-PT')+' registos',
+        92+2*ratio);
+    }
+    const statusCheck=await sb.rpc('sge_backup_restore_status',{p_restore_id:restoreId});
+    if(!statusCheck.error&&statusCheck.data&&statusCheck.data.status==='committed') {
+      return {
+        result:{...(statusCheck.data.result||{}),status:'committed',restore_id:restoreId},
+        diagnostic:statusCheck.data.diagnostic||null
+      };
+    }
+    throw new Error('O restauro continua pendente após 100 lotes. A preparação e os blocos aplicados foram preservados para retoma.');
+  }
+
   async function restoreRemote(manifest, parsed, options) {
     options=options||{};
     const archiveId=options.archiveId||null;
@@ -846,17 +885,9 @@
           return {status:'cancelled_after_diagnosis',restoreId,diagnostic:diagnosticData,pendingLocalCount};
         }
         updateProgress('A confirmar restauro remoto','A aplicar transacção de dados',92);
-        const committed=await sb.rpc('sge_backup_restore_commit',{p_restore_id:restoreId});
-        commitResult=committed.data;
-        if(committed.error||!commitResult||commitResult.status!=='committed') {
-          const statusCheck=await sb.rpc('sge_backup_restore_status',{p_restore_id:restoreId});
-          if(statusCheck.error||!statusCheck.data||statusCheck.data.status!=='committed') {
-            throw new Error('A transacção remota não foi confirmada: '+
-              (committed.error&&committed.error.message||statusCheck.error&&statusCheck.error.message||'estado não confirmado'));
-          }
-          commitResult={...(statusCheck.data.result||{}),status:'committed',restore_id:restoreId};
-          diagnosticData=statusCheck.data.diagnostic||diagnosticData;
-        }
+        const commitOutcome=await commitRemoteRestoreInBatches(sb,restoreId,updateProgress);
+        commitResult=commitOutcome.result;
+        if(commitOutcome.diagnostic) diagnosticData=commitOutcome.diagnostic;
         businessCommitCompleted=true;
       }
 
