@@ -198,7 +198,7 @@
     if(!table)throw new Error('A tabela de classificações da Pauta Geral não foi encontrada.');
     const body=table.tBodies[0];
     const subjectHeaders=Array.from(table.tHead?.rows?.[0]?.cells||[]).filter(cell=>Number(cell.colSpan||1)>1);
-    const expectedDiscCount=12;
+    const expectedDiscCount=group.classe==='EJA1'?11:12;
     if(subjectHeaders.length!==expectedDiscCount)
       throw new Error('O modelo da pauta exige '+expectedDiscCount+' disciplinas; foram encontradas '+subjectHeaders.length+'.');
     const rows=Array.from(body?.rows||[]);
