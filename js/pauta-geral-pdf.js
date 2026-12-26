@@ -31,19 +31,53 @@
     return String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'')
       .replace(/[^a-zA-Z0-9._-]+/g,'_').replace(/^_+|_+$/g,'') || 'Pauta';
   }
+  let html2pdfLoadPromise=null;
+  let jsZipLoadPromise=null;
   async function loadPdfLibraries(withZip){
-    if(typeof window.html2pdf==='undefined'){
-      if(typeof window._carregarHtml2pdf==='function') await window._carregarHtml2pdf();
-      else throw new Error('O módulo html2pdf não está disponível.');
+    if(typeof window.html2pdf!=='function'){
+      if(!html2pdfLoadPromise){
+        html2pdfLoadPromise=new Promise((resolve,reject)=>{
+          const existing=document.querySelector('script[data-sge-html2pdf]');
+          const script=existing||document.createElement('script');
+          const finish=()=>{
+            if(typeof window.html2pdf==='function') resolve();
+            else reject(new Error('A biblioteca html2pdf foi carregada, mas não disponibilizou a função esperada.'));
+          };
+          script.addEventListener('load',finish,{once:true});
+          script.addEventListener('error',()=>reject(new Error('Não foi possível carregar html2pdf. Verifique a ligação à Internet ou o bloqueio do CDN.')),{once:true});
+          if(!existing){
+            script.src='https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js';
+            script.async=true;
+            script.dataset.sgeHtml2pdf='true';
+            document.head.appendChild(script);
+          }
+        }).catch(error=>{html2pdfLoadPromise=null;throw error;});
+      }
+      await html2pdfLoadPromise;
     }
+    if(typeof window.html2pdf!=='function') throw new Error('html2pdf não ficou disponível após o carregamento.');
     if(withZip && typeof window.JSZip==='undefined'){
-      await new Promise((resolve,reject)=>{
-        const script=document.createElement('script');
-        script.src='https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
-        script.onload=resolve; script.onerror=()=>reject(new Error('Não foi possível carregar a biblioteca ZIP.'));
-        document.head.appendChild(script);
-      });
+      if(!jsZipLoadPromise){
+        jsZipLoadPromise=new Promise((resolve,reject)=>{
+          const existing=document.querySelector('script[data-sge-jszip]');
+          const script=existing||document.createElement('script');
+          const finish=()=>{
+            if(typeof window.JSZip==='function') resolve();
+            else reject(new Error('A biblioteca ZIP foi carregada, mas não disponibilizou JSZip.'));
+          };
+          script.addEventListener('load',finish,{once:true});
+          script.addEventListener('error',()=>reject(new Error('Não foi possível carregar a biblioteca ZIP. Verifique a ligação à Internet ou o bloqueio do CDN.')),{once:true});
+          if(!existing){
+            script.src='https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
+            script.async=true;
+            script.dataset.sgeJszip='true';
+            document.head.appendChild(script);
+          }
+        }).catch(error=>{jsZipLoadPromise=null;throw error;});
+      }
+      await jsZipLoadPromise;
     }
+    if(withZip && typeof window.JSZip!=='function') throw new Error('JSZip não ficou disponível após o carregamento.');
   }
   function makePrintClone(group,sequence,year){
     const source=$('pg-print-area');
