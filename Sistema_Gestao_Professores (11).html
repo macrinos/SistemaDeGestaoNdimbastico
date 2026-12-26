@@ -1260,8 +1260,9 @@ show();
   :null;
  function assertActiveProject(){
   const currentId=String(localStorage.getItem('sge_active_database_project_id')||localStorage.getItem('sge_school_id')||'').trim();
+  const currentConfig=readActiveTeacherProject();
   if(!ACTIVE_PROJECT_ID||!client)throw new Error('Não existe uma base Supabase activa e validada no SGE. Seleccione e valide uma base antes de sincronizar.');
-  if(currentId!==ACTIVE_PROJECT_ID)throw new Error('A base de dados activa do SGE foi alterada. Feche e volte a abrir o Sistema de Gestão de Professores para ligar à nova base.');
+  if(currentId!==ACTIVE_PROJECT_ID||!currentConfig||currentConfig.supabaseUrl!==ACTIVE_PROJECT_CONFIG.supabaseUrl||currentConfig.supabaseAnonKey!==ACTIVE_PROJECT_CONFIG.supabaseAnonKey)throw new Error('A base de dados activa do SGE foi alterada. Feche e volte a abrir o Sistema de Gestão de Professores para ligar à nova base.');
  }
  let timer=null,booted=false,loading=false,syncing=false,lastRemoteAt=0,remoteGeneration=0,activeUserId='',remoteRosterExists=false,remoteRosterKnown=false,remoteRosterHasOperationalData=false;
  const ROSTER_STATE_KEY=projectStorageKey('rh_prof_v2_ready');
@@ -1492,9 +1493,9 @@ show();
   }catch(e){alert('Não foi possível sincronizar os professores.\n\n'+(e.message||String(e)));}
  });
  window.addEventListener('storage',event=>{
-  if(event.key==='sge_active_database_project_id'||event.key==='sge_school_id'){
-   const nextId=String(localStorage.getItem('sge_active_database_project_id')||localStorage.getItem('sge_school_id')||'').trim();
-   if(nextId!==ACTIVE_PROJECT_ID)location.reload();
+  if(['sge_active_database_project_id','sge_school_id','sge_database_projects_v1','sge_supabase_config'].includes(event.key)){
+   const nextConfig=readActiveTeacherProject();
+   if(!nextConfig||String(nextConfig.projectId)!==ACTIVE_PROJECT_ID||nextConfig.supabaseUrl!==ACTIVE_PROJECT_CONFIG.supabaseUrl||nextConfig.supabaseAnonKey!==ACTIVE_PROJECT_CONFIG.supabaseAnonKey)location.reload();
   }
  });
  start().catch(e=>gate(e.message||String(e)));
