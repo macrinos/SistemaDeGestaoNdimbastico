@@ -667,8 +667,17 @@ function _sgeTraceRead(operation, table, detail, cacheState) {
   let sessionUser = null;
   try { sessionUser = _supabaseClient && _supabaseClient.auth && _supabaseClient.auth.getSession
     ? 'session-check-async' : 'no-auth-client'; } catch (_) {}
+  const safeDetail = detail && typeof detail === 'object'
+    ? Object.fromEntries(Object.entries(detail).map(([key, value]) => {
+        if (key === 'filters' && Array.isArray(value)) {
+          return [key, value.map(filter => Array.isArray(filter) ? { field: filter[0], operator: filter[1] } : '[redacted]')];
+        }
+        if (key === 'id' || key === 'ids' || key === 'email' || key === 'userId') return [key, '[redacted]'];
+        return [key, value];
+      }))
+    : null;
   console.debug('[SGE-READ-TRACE]', {
-    operation, table, detail: detail || null, cache: cacheState || 'network',
+    operation, table, detail: safeDetail, cache: cacheState || 'network',
     activeTab: document.querySelector('.tab-pane.active')?.id || null,
     session: sessionUser,
     stack: new Error().stack
