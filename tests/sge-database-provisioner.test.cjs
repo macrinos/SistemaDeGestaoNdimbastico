@@ -184,6 +184,8 @@ test('project registration is shown only when the health provisioning state is r
 
 test('the roadmap and progress UI use the migration total returned by the provisioner', () => {
   assert.match(managerSource, /schemaMigrationTotal/);
+  assert.match(managerSource, /project\\.health\\.schema_install\\.total\\) \\|\\| 94/);
+  assert.doesNotMatch(managerSource, /\\|\\| 86\\b/);
   assert.match(managerSource, /progress\.total \|\| schemaMigrationTotal/);
   assert.doesNotMatch(managerSource, /\b(?:85|86) migrações oficiais\b/);
 });
