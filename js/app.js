@@ -13432,6 +13432,60 @@ async function restaurar(file){
   }catch(err){ (window.toast||function(){})('Erro: '+err.message,'error'); }
 }
 
+async function retomarRestauroPendente(){
+  const api=window.SGEIntegralBackup;
+  if(!api||typeof api.listRecoveryArchives!=='function'||typeof api.resumeRemoteRestore!=='function'){
+    toast('A recuperação integral ainda não está disponível. Actualize a página e tente novamente.','error',10000);
+    return false;
+  }
+  try{
+    const archives=await api.listRecoveryArchives();
+    const resumableStatuses=new Set(['staging','staging_preserved','ready_to_commit','cancelled_after_diagnosis','failed_or_needs_status_check','blocked']);
+    const pending=(Array.isArray(archives)?archives:[])
+      .filter(item=>item&&item.id&&item.restoreId&&resumableStatuses.has(String(item.remoteRestore||'').toLowerCase()))
+      .sort((a,b)=>{
+        const aDate=Date.parse(a.updatedAt||a.createdAt||'')||0;
+        const bDate=Date.parse(b.updatedAt||b.createdAt||'')||0;
+        return bDate-aDate;
+      });
+    if(!pending.length){
+      toast('Não existe nenhum restauro remoto pendente neste navegador.','info',7000);
+      return false;
+    }
+    let selected=pending[0];
+    if(pending.length>1){
+      const choices=pending.map((item,index)=>{
+        const date=item.createdAt?new Date(item.createdAt).toLocaleString('pt-PT'):'data não disponível';
+        return (index+1)+'. '+date+' · '+item.remoteRestore+' · '+item.restoreId;
+      }).join('\n');
+      const requested=window.prompt('Existem vários restauros pendentes. Para evitar aplicar um ZIP diferente do pretendido, introduza o ID exacto do processo que deseja retomar:\n\n'+choices);
+      if(requested===null)return false;
+      selected=pending.find(item=>String(item.restoreId)===String(requested).trim());
+      if(!selected){
+        toast('O ID indicado não corresponde a nenhum dos restauros pendentes. Nenhum dado foi alterado.','warning',9000);
+        return false;
+      }
+    }
+    const created=selected.createdAt?new Date(selected.createdAt).toLocaleString('pt-PT'):'data não disponível';
+    if(!confirm('Retomar o restauro remoto pendente?\n\nArquivo: '+created+'\nEstado: '+selected.remoteRestore+'\nID: '+selected.restoreId+'\n\nO sistema voltará a validar os dados e pedirá confirmação antes de os aplicar.'))return false;
+    const result=await api.resumeRemoteRestore(selected.id,selected.restoreId);
+    if(result&&['committed','committed_with_asset_errors'].includes(result.status)){
+      toast('Restauro remoto concluído. Os dados da base de destino foram actualizados.','success',8000);
+    }else if(result&&result.status==='blocked'){
+      const issues=Array.isArray(result.diagnostic&&result.diagnostic.issues)?result.diagnostic.issues:[];
+      const details=issues.slice(0,6).map(item=>String(item.code||'incompatibilidade')+(item.table?' · '+item.table:'')).join('; ');
+      toast('O diagnóstico bloqueou o restauro. Nenhum dado remoto foi aplicado.'+(details?' Causas: '+details+'.':' Consulte o diagnóstico completo.'),
+        'warning',12000);
+    }else{
+      toast('Restauro não concluído. Estado: '+String(result&&result.status||'desconhecido')+'. A preparação permanece disponível para retoma.','warning',10000);
+    }
+    return result;
+  }catch(error){
+    toast('Não foi possível retomar o restauro remoto: '+(error&&error.message||error),'error',10000);
+    return false;
+  }
+}
+
 // ========== CABEÇALHO E ASSINATURAS ==========
 // gerarCab(compact, docIdOverride, infoObj)
 // infoObj = { classe, turma, periodo, sala, dirTurma } — gera linha de info justificada
@@ -15309,6 +15363,9 @@ if (btnAddDt) btnAddDt.addEventListener('click', async ()=>{
   
   const btnRestore = document.getElementById('btn-restore');
   if (btnRestore) btnRestore.addEventListener('click',()=>$('restore-input').click());
+
+  const btnResumeRestore = document.getElementById('btn-resume-restore');
+  if (btnResumeRestore) btnResumeRestore.addEventListener('click',retomarRestauroPendente);
   
   const restoreInput = document.getElementById('restore-input');
   if (restoreInput) restoreInput.addEventListener('change',e=>{ if(e.target.files[0]) restaurar(e.target.files[0]); e.target.value=''; });
