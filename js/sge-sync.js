@@ -285,6 +285,9 @@
   }
 
   async function sincronizacaoInicial(options = {}) {
+    if (options && (options.manual || options.force) && typeof window._sgeInvalidateSupabaseReadCache === 'function') {
+      window._sgeInvalidateSupabaseReadCache(null, 'manual-sync-start');
+    }
     if (!(await _ensureResetGeneration())) return { ok: false, enviados: 0, falhas: 1, blocked: true };
     // Throttle: ignorar se a última sync foi há menos de 5 minutos
     const agora = Date.now();
@@ -302,15 +305,12 @@
       if (!client || typeof client.from !== 'function') {
         throw new Error('Cliente Supabase indisponível para sincronização incremental.');
       }
-      const { data: remoteMainRows, error: remoteMainError } = await client.from('cfg')
-        .select('id,data')
-        .eq('id', 'main')
-        .limit(1);
-      if (remoteMainError) {
-        throw new Error('Não foi possível confirmar o ano lectivo remoto: ' + remoteMainError.message);
+      if (typeof window._sgeGetCachedSupabaseDoc !== 'function') {
+        throw new Error('O leitor autenticado e cacheado de cfg ainda não está disponível.');
       }
-      const remoteYear = remoteMainRows && remoteMainRows[0] && remoteMainRows[0].data &&
-        remoteMainRows[0].data.v && remoteMainRows[0].data.v.ano;
+      const remoteMainDoc = await window._sgeGetCachedSupabaseDoc({ col: 'cfg', id: 'main' });
+      const remoteMainData = remoteMainDoc && remoteMainDoc.exists() ? remoteMainDoc.data() : null;
+      const remoteYear = remoteMainData && remoteMainData.v && remoteMainData.v.ano;
       const cursorKey = _syncChangeCursorKey();
       const cursorRaw = localStorage.getItem(cursorKey);
       const anoActivo = String(remoteYear || (window.S && window.S.ano) || '');
@@ -3131,6 +3131,9 @@
     if (!(await _ensureResetGeneration())) return { enviados: 0, falhas: 1, blocked: true };
     if (_miniPautaFlush) await _miniPautaFlush.catch(() => {});
     if (_fullSyncPromise) return _fullSyncPromise;
+    if (typeof window._sgeInvalidateSupabaseReadCache === 'function') {
+      window._sgeInvalidateSupabaseReadCache(null, 'manual-full-sync-start');
+    }
     const opts = options || {};
     const fb = _SB();
     if (!fb || !_isOnline() || !_currentUser() || _isSyncPaused() || _isQuotaBlocked()) {
