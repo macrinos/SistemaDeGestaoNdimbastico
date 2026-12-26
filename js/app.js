@@ -13440,7 +13440,7 @@ async function retomarRestauroPendente(){
   }
   try{
     const archives=await api.listRecoveryArchives();
-    const resumableStatuses=new Set(['staging','staging_preserved','ready_to_commit','cancelled_after_diagnosis','failed_or_needs_status_check']);
+    const resumableStatuses=new Set(['staging','staging_preserved','ready_to_commit','cancelled_after_diagnosis','failed_or_needs_status_check','blocked']);
     const pending=(Array.isArray(archives)?archives:[])
       .filter(item=>item&&item.id&&item.restoreId&&resumableStatuses.has(String(item.remoteRestore||'').toLowerCase()))
       .sort((a,b)=>{
@@ -13471,6 +13471,11 @@ async function retomarRestauroPendente(){
     const result=await api.resumeRemoteRestore(selected.id,selected.restoreId);
     if(result&&['committed','committed_with_asset_errors'].includes(result.status)){
       toast('Restauro remoto concluído. Os dados da base de destino foram actualizados.','success',8000);
+    }else if(result&&result.status==='blocked'){
+      const issues=Array.isArray(result.diagnostic&&result.diagnostic.issues)?result.diagnostic.issues:[];
+      const details=issues.slice(0,6).map(item=>String(item.code||'incompatibilidade')+(item.table?' · '+item.table:'')).join('; ');
+      toast('O diagnóstico bloqueou o restauro. Nenhum dado remoto foi aplicado.'+(details?' Causas: '+details+'.':' Consulte o diagnóstico completo.'),
+        'warning',12000);
     }else{
       toast('Restauro não concluído. Estado: '+String(result&&result.status||'desconhecido')+'. A preparação permanece disponível para retoma.','warning',10000);
     }
