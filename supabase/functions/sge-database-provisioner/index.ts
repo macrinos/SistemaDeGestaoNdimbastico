@@ -503,7 +503,7 @@ async function getOwnedConnection(connectionId: string, userId: string) {
 async function accessToken(connection: Json) {
   const context = requestContext(connection);
   if (context.accessToken) return await context.accessToken;
-  context.accessToken = (async () => {
+  const pendingAccessToken = (async () => {
     const expires = Date.parse(String(connection.token_expires_at || ""));
     if (Number.isFinite(expires) && expires > Date.now() + 90_000) {
       return await readSecret(connection.access_token_secret_id, connection);
@@ -547,8 +547,9 @@ async function accessToken(connection: Json) {
     }).eq("id", connection.id);
     return String(data.access_token);
   })();
+  context.accessToken = pendingAccessToken;
   try {
-    return await context.accessToken;
+    return await pendingAccessToken;
   } catch (error) {
     context.accessToken = null;
     throw error;
