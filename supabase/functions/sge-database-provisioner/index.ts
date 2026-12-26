@@ -161,6 +161,14 @@ function fail(message: string, status = 400): never {
   throw error;
 }
 
+function safeErrorDiagnostic(error: unknown) {
+  const raw = error instanceof Error ? error.message : String(error || "unknown error");
+  return raw
+    .replace(/Bearer\\s+[^\\s]+/gi, "Bearer [redacted]")
+    .replace(/(access_token|refresh_token|client_secret|secret_key|password|authorization)\\s*[:=]\\s*[^,\\s}]+/gi, "$1=[redacted]")
+    .slice(0, 400);
+}
+
 function clean(value: unknown, max = 160) {
   return String(value ?? "").trim().slice(0, max);
 }
@@ -1606,14 +1614,22 @@ Deno.serve(async (req: Request) => {
   const url = new URL(req.url);
   if (req.method === "GET" && (url.searchParams.has("code") || url.searchParams.has("error"))) {
     try { return await handleOAuthCallback(req); }
-    catch (_) { return new Response("Não foi possível concluir a ligação OAuth. Volta ao SGE e tenta novamente.", { status: 500 }); }
+    catch (error) {
+      console.error("[sge-database-provisioner] OAuth callback failed", {
+        name: error instanceof Error ? error.name : "UnknownError",
+        message: safeErrorDiagnostic(error)
+      });
+      return new Response("Não foi possível concluir a ligação OAuth. Volta ao SGE e tenta novamente.", { status: 500 });
+    }
   }
 
   if (req.method !== "POST") return json(req, 405, { error: "Método não permitido." });
 
+  let actionName = "unknown";
   try {
     const body = await req.json().catch(() => ({}));
-    const action = clean(body.action, 60);
+    actionName = clean(body.action, 60) || "unknown";
+    const action = actionName;
     const { user } = await requireVip(req);
 
     if (action === "configure") {
@@ -1669,6 +1685,14 @@ Deno.serve(async (req: Request) => {
   } catch (error) {
     const status = Number((error as any)?.status) || 500;
     const message = error instanceof Error ? error.message : "Erro interno do provisionador.";
+    if (status >= 500) {
+      console.error("[sge-database-provisioner] request failed", {
+        action: actionName,
+        status,
+        name: error instanceof Error ? error.name : "UnknownError",
+        message: safeErrorDiagnostic(error)
+      });
+    }
     return json(req, status, { error: status >= 500 ? "O provisionador encontrou um erro. Consulta o estado e tenta novamente." : message });
   }
 });
