@@ -104,7 +104,12 @@
           row.cells[0]?.after(td);
         });
         const obsHead=Array.from(top.cells).find(th=>String(th.textContent||'').includes('SITUAÇÃO'));
-        if(obsHead)obsHead.textContent='OBSERVAÇÃO';
+        const mediaHead=Array.from(top.cells).find(th=>String(th.textContent||'').includes('MED.'));
+        if(obsHead){obsHead.textContent='OBSERVAÇÃO';if(mediaHead)mediaHead.before(obsHead);}
+        Array.from(body?.rows||[]).forEach(row=>{
+          const mediaCell=row.cells[row.cells.length-2],obsCell=row.cells[row.cells.length-1];
+          if(mediaCell&&obsCell)mediaCell.before(obsCell);
+        });
         const obsCells=Array.from(body?.rows||[]).map(row=>row.cells[row.cells.length-2]);
         obsCells.forEach(cell=>{if(cell)cell.textContent=String(cell.textContent||'').replace('Apto/a','APROVADO').replace('Não Apto/a','REPROVADO');});
         const honour=document.createElement('th');
