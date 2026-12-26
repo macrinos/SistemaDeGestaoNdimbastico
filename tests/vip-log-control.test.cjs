@@ -144,6 +144,8 @@ test('o controlo global reduz chamadas repetidas e o painel usa uma única RPC',
   assert.match(sync, /now - _automaticLogsControlCheckedAt < _AUTOMATIC_LOGS_CONTROL_REFRESH_MS/);
   assert.match(sync, /_automaticLogsControlClient !== client \|\| _automaticLogsControlUserId !== userId/,
     'o throttle é isolado por cliente Supabase e utilizador');
+  assert.match(sync, /requestScopeVersion !== _automaticLogsControlScopeVersion/,
+    'respostas atrasadas de sessões/projectos anteriores são ignoradas');
   assert.match(sync, /_automaticLogsControlCheckedAt = 0;[\s\S]*_automaticLogsControlClient = null;[\s\S]*_automaticLogsControlUserId = ''/,
     'logout limpa a identidade em cache do controlo global');
   assert.match(migration, /'automaticEnabled', COALESCE\([\s\S]*sge_log_automation_control/);
