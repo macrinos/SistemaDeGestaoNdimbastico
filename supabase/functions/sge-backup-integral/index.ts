@@ -113,7 +113,7 @@ Deno.serve(async(req:Request)=>{
      const result=await query.range(offset,offset+pageLimit-1).abortSignal(signal);
      const {data,error,count}=result;
      if(error){
-      if((error as any).name==="AbortError"&&pages>0)break;
+      if((error as any).name==="AbortError"&&pages>0){pageTimedOut=true;break;}
       throw new Error("Falha ao exportar "+table+": "+error.message);
      }
      if(total===null){
@@ -122,14 +122,16 @@ Deno.serve(async(req:Request)=>{
      }
      pageRows=scrub(data||[]) as unknown[];
      const pageBytes=new TextEncoder().encode(JSON.stringify(pageRows)).length;
-     if(pageBytes>maxBytes-usedBytes){
+     if(pageBytes>maxBytes){
       if(pageLimit<=1)throw new Error("Uma linha de "+table+" excede o limite de bytes por invocação.");
       pageLimit=Math.max(1,Math.floor(pageLimit/2));
       continue;
      }
+     if(pageBytes>maxBytes-usedBytes){batchBudgetReached=true;break;}
      usedBytes+=pageBytes;
      break;
     }
+    if(pageTimedOut||batchBudgetReached)break;
     if(!pageRows.length&&offset<Number(total))throw new Error("A exportação de "+table+" terminou antes da contagem total ("+offset+"/"+total+").");
     rows.push(...pageRows);
     offset+=pageRows.length;
