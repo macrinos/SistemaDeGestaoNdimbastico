@@ -579,19 +579,59 @@ test('a retoma reconhece blocos antigos de 500 linhas e blocos adaptativos por b
 });
 
 
+function extractProgressHelpers(document, timers) {
+  const start=client.indexOf('  // Painel não modal;');
+  const end=client.indexOf('  async function client()',start);
+  assert.ok(start>=0&&end>start);
+  const source=client.slice(start,end);
+  return new Function('document','console','setTimeout','clearTimeout',
+    source+' return {updateProgress,finishProgress};'
+  )(document,{debug(){}},timers.setTimeout,timers.clearTimeout);
+}
+
 test('o painel flutuante acompanha exportação e importação sem interceptar a interface', () => {
-  assert.match(client, /panel\.id='sge-backup-progress'/);
-  assert.match(client, /'position:fixed'/);
-  assert.match(client, /'right:16px'/);
-  assert.match(client, /'bottom:16px'/);
-  assert.match(client, /'pointer-events:none'/);
-  assert.match(client, /function updateProgress\(title, detail, percent\)/);
-  assert.match(client, /function finishProgress\(title, detail, failed\)/);
-  assert.match(client, /updateProgress\('A exportar backup'/);
-  assert.match(client, /updateProgress\('A validar ZIP'/);
-  assert.match(client, /updateProgress\('A guardar recuperação'/);
-  assert.match(client, /updateProgress\('A preparar restauro remoto'/);
-  assert.match(client, /finishProgress\('Exportação concluída'/);
-  assert.match(client, /finishProgress\('Importação concluída'/);
-  assert.match(client, /style\.display='none'/);
+  const nodes=[];
+  const children={
+    '[data-role="title"]':{textContent:''},
+    '[data-role="detail"]':{textContent:''},
+    '[data-role="percent"]':{textContent:''},
+    '[data-role="bar"]':{style:{width:'',background:''}}
+  };
+  const document={
+    body:{appendChild(node){nodes.push(node);},contains(node){return nodes.includes(node);}},
+    createElement(){return {
+      style:{cssText:'',display:''},attrs:{},setAttribute(key,value){this.attrs[key]=value;},
+      innerHTML:'',querySelector(selector){return children[selector];}
+    };}
+  };
+  let pendingTimer=null;
+  const timers={
+    setTimeout(callback,ms){pendingTimer={callback,ms};return 1;},
+    clearTimeout(){pendingTimer=null;}
+  };
+  const {updateProgress,finishProgress}=extractProgressHelpers(document,timers);
+  updateProgress('A exportar backup','alunos · 30/100 registos',30);
+  const panel=nodes[0];
+  assert.ok(panel);
+  assert.equal(panel.style.display,'block');
+  assert.match(panel.style.cssText,/pointer-events:none/);
+  assert.equal(panel._unused,undefined);
+  assert.equal(children['[data-role="title"]'].textContent,'A exportar backup');
+  assert.equal(children['[data-role="percent"]'].textContent,'30%');
+  assert.equal(children['[data-role="bar"]'].style.width,'30%');
+
+  finishProgress('Exportação interrompida','Ligação perdida',true);
+  assert.equal(children['[data-role="percent"]'].textContent,'30%');
+  assert.equal(children['[data-role="bar"]'].style.background,'#dc6b6b');
+  assert.equal(pendingTimer.ms,9000);
+  pendingTimer.callback();
+  assert.equal(panel.style.display,'none');
+
+  updateProgress('A importar ZIP','A validar ficheiros',20);
+  finishProgress('Importação concluída','Recuperação local concluída',false);
+  assert.equal(children['[data-role="percent"]'].textContent,'100%');
+  assert.equal(children['[data-role="bar"]'].style.background,'#16a36a');
+  assert.equal(pendingTimer.ms,4500);
+  pendingTimer.callback();
+  assert.equal(panel.style.display,'none');
 });
