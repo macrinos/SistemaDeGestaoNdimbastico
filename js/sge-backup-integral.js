@@ -901,7 +901,10 @@
     try {
       const result=await _importBackupUnlocked(file);
       if(result===false) finishProgress('Importação cancelada','Nenhuma alteração foi aplicada',false);
-      else finishProgress('Importação concluída','Recuperação local e etapas remotas processadas',false);
+      else {
+        const remoteStatus=result&&result.remoteRestore;
+        finishProgress('Importação concluída',remoteStatus?'Recuperação local concluída · remoto: '+remoteStatus:'Recuperação local concluída',false);
+      }
       return result;
     } catch(error) {
       finishProgress('Importação interrompida',error&&error.message||String(error),true); throw error;
@@ -988,7 +991,7 @@
       let operationalDone=0;
       for(const [table,store] of operationalTables) {
         const remoteRows=parsed['dados/'+table+'.json']||[];
-        updateProgress('A repor dados locais',table+' · a preparar '+remoteRows.length.toLocaleString('pt-PT')+' registos',45+18*operationalDone/Math.max(1,operationalTotal));
+        updateProgress('A repor dados locais',table+' · a preparar '+remoteRows.length.toLocaleString('pt-PT')+' registos',Math.min(63,45+18*operationalDone/Math.max(1,operationalTotal)));
         let restoredRows=buildLocalRestoreRows(table,remoteRows,local,store);
         if(store==='users') {
           // A store users tem um índice IndexedDB UNIQUE em email. Não remover
@@ -1004,7 +1007,7 @@
         for(const row of restoredRows) {
           operationalDone++;
           if(operationalDone%25===0||operationalDone===operationalTotal) updateProgress('A repor dados locais',operationalDone.toLocaleString('pt-PT')+'/'+operationalTotal.toLocaleString('pt-PT')+' registos',
-            45+18*operationalDone/Math.max(1,operationalTotal));
+            Math.min(63,45+18*operationalDone/Math.max(1,operationalTotal)));
           let restored=row;
           // Credenciais nunca vêm do ZIP. Se já existirem neste dispositivo,
           // preservá-las exactamente como estão, sem as exportar nem alterar.
