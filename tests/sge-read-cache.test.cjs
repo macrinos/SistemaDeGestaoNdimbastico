@@ -47,7 +47,8 @@ test('leituras remotas de cfg são bloqueadas antes do REST sem sessão autentic
   assert.match(init, /await _assertAuthenticatedCfgRead\(col\)/);
   assert.match(init, /await _assertAuthenticatedCfgRead\(docRef\.col\)/);
   assert.match(init, /if \(col === 'cfg' && !sessionChecked\)/);
-  assert.match(sync, /await window\._sgeAssertAuthenticatedCfgRead\('cfg'\)/);
+  assert.match(sync, /window\._sgeGetCachedSupabaseDoc\(\{ col: 'cfg', id: 'main' \}\)/);
+  assert.match(init, /window\._sgeGetCachedSupabaseDoc = getDoc/);
 });
 
 test('as quatro Edge Functions incluem Access-Control-Max-Age sem alterar RLS', () => {
