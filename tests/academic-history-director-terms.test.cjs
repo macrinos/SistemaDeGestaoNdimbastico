@@ -33,6 +33,7 @@ test('consultas e materialização mantêm o campo da matrícula histórica',()=
  assert.match(history,/refreshOnline\?\{force:true,fallbackToCache:true\}:undefined/);
  assert.match(history,/fallbackToCache=force&&/);
  assert.match(history,/if\(fallbackRecords\)return fallbackRecords/);
+ assert.match(history,/if\(force&&fallbackToCache\)fallbackRecords=local\.records/);
 });
 
 test('consulta histórica obtém o Director a partir do resultado do encerramento',()=>{
