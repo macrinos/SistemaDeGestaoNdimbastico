@@ -1102,6 +1102,15 @@ function studentHistoryCacheContext(studentId){
  try{generation=localStorage.getItem('sge:academic-history:sync-generation:'+userId)||'0';}catch(_){}
  return {key:'__ah_student_history_'+userId+'_'+studentKey,generation};
 }
+function invalidateStudentHistoryCache(){
+ studentHistoryMemoryCache.clear();
+ const userId=String(window.currentUser&&window.currentUser.id||'anonymous').replace(/[^a-zA-Z0-9_-]/g,'_');
+ const key='sge:academic-history:sync-generation:'+userId;
+ try{
+  const current=Number(localStorage.getItem(key)||'0');
+  localStorage.setItem(key,String(Number.isFinite(current)?current+1:Date.now()));
+ }catch(_){}
+}
 async function getStudentHistory(currentStudentId,options){
  const force=!!(options&&options.force),context=studentHistoryCacheContext(currentStudentId);
  if(!force){
@@ -1535,6 +1544,7 @@ if(!window._academicHistoryTabClickBound){
 window.AcademicHistory={buildImportReportGroups,generateImportReport,
  version:VERSION,
  getStudentHistory,
+ invalidateStudentHistoryCache,
  saveManualTermData,
  getTermData,
  listSchoolYears,
