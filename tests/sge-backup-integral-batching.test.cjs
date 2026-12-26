@@ -620,6 +620,7 @@ test('o painel flutuante acompanha exportação e importação sem interceptar a
   assert.ok(panel);
   assert.equal(panel.style.display,'block');
   assert.match(panel.style.cssText,/pointer-events:none/);
+  assert.match(panel.style.cssText,/z-index:10001/); // acima do modal de backup (z-index 10000)
   assert.equal(children['[data-role="title"]'].textContent,'A exportar backup');
   assert.equal(children['[data-role="percent"]'].textContent,'30%');
   assert.equal(children['[data-role="bar"]'].style.width,'30%');
