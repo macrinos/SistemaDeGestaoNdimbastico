@@ -1007,9 +1007,8 @@ function writeBatch() {
       }
 
       // Bloquear cfg antes de iniciar qualquer pedido de escrita.
-      if (upsertByCol.has('cfg') || deleteByCol.has('cfg') || mergeOps.some(op => op.ref.col === 'cfg')) {
-        await _assertAuthenticatedCfgRead('cfg');
-      }
+      const touchesCfg = upsertByCol.has('cfg') || deleteByCol.has('cfg') || mergeOps.some(op => op.ref.col === 'cfg');
+      if (touchesCfg) await _assertAuthenticatedCfgRead('cfg');
 
       // ── Executar tudo em paralelo ─────────────────────────────────
       const promises = [];
@@ -1044,7 +1043,7 @@ function writeBatch() {
       try {
         await Promise.all(promises);
       } catch (error) {
-        _sgeMarkCfgPermissionDenied(error);
+        if (touchesCfg) _sgeMarkCfgPermissionDenied(error);
         throw error;
       }
       for (const col of new Set([...upsertByCol.keys(), ...deleteByCol.keys()])) {
