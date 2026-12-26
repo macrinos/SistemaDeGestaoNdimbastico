@@ -279,7 +279,25 @@
       return result;
     } finally { db.close(); }
   }
+  let _backupExportActive = false;
   async function exportBackup(auto) {
+    if (_backupExportActive) throw new Error('Já existe uma exportação integral neste separador.');
+    _backupExportActive = true;
+    try {
+      if (!navigator.locks || typeof navigator.locks.request !== 'function') {
+        throw new Error('Este navegador não disponibiliza bloqueio seguro entre separadores. Actualiza o navegador antes de iniciar o backup.');
+      }
+      let acquired = false;
+      const result = await navigator.locks.request('sge-backup-integral-export', { mode:'exclusive', ifAvailable:true }, async lock => {
+        if (!lock) throw new Error('Já existe uma exportação integral em curso noutro separador. Aguarda que termine.');
+        acquired = true;
+        return await _exportBackupUnlocked(auto);
+      });
+      if (!acquired) throw new Error('Não foi possível obter o bloqueio exclusivo da exportação.');
+      return result;
+    } finally { _backupExportActive = false; }
+  }
+  async function _exportBackupUnlocked(auto) {
     const JSZip = window.JSZip || (window.SGELazy && await window.SGELazy.loadFeature('backup-zip',['https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js']), window.JSZip);
     if (!JSZip) throw new Error('A biblioteca ZIP não está disponível.');
     const sb = await client();
@@ -305,31 +323,66 @@
       throw new Error('A lista de tabelas da assinatura do esquema não corresponde à lista de exportação. Backup cancelado.');
     }
     for (const [table, pk] of tableList) {
-      let rows = [], offset = 0, expectedCount = null;
+      let rows = [], cursor = null, expectedCount = null, offset = 0;
+      const seenKeys = new Set();
       while (true) {
         const {data,error} = await sb.functions.invoke('sge-backup-integral', {
-          body: { action:'export_page', table, offset, limit:CHUNK }
+          body: { action:'export_batch', table, cursor, max_pages:12, max_bytes:5*1024*1024, max_ms:8500 }
         });
         if (error || !data || data.error) {
           errors.push(table + ': ' + (data && data.error || error && error.message || 'resposta inválida do serviço de backup'));
           break;
         }
-        if (data.table !== table || Number(data.offset) !== offset || !Array.isArray(data.rows)) {
+        if (data.table !== table || Number(data.offset) !== offset || !Array.isArray(data.rows) ||
+            !Number.isSafeInteger(Number(data.total)) || Number(data.total) < 0 ||
+            Number(data.returned) !== data.rows.length || typeof data.complete !== 'boolean') {
           errors.push(table + ': resposta de paginação inválida.');
           break;
         }
-        if (offset === 0) expectedCount = Number(data.total);
+        if (expectedCount === null) expectedCount = Number(data.total);
+        else if (Number(data.total) !== expectedCount) {
+          errors.push(table + ': a contagem total mudou durante a exportação ('+expectedCount+'/'+data.total+').');
+          break;
+        }
+        if (data.rows.length === 0 && offset < expectedCount) {
+          errors.push(table + ': o servidor não devolveu linhas antes da contagem total ('+offset+'/'+expectedCount+').');
+          break;
+        }
+        for (const row of data.rows) {
+          const key = keyOf(row, pk);
+          if (seenKeys.has(key)) {
+            errors.push(table + ': foi detectada uma chave primária repetida durante a paginação.');
+            break;
+          }
+          seenKeys.add(key);
+        }
+        if (errors.some(e => e.startsWith(table+':'))) break;
         rows.push(...data.rows.map(scrub));
-        if (data.rows.length < CHUNK) {
-          if (!Number.isSafeInteger(expectedCount) || rows.length !== expectedCount) {
-            errors.push(table + ': paginação incompleta ('+rows.length+'/'+expectedCount+').');
+        offset += data.rows.length;
+        if (rows.length > expectedCount || offset > 5000000) {
+          errors.push(table + ': limite de segurança ou contagem excedida.');
+          break;
+        }
+        if (data.complete) {
+          if (data.next_cursor !== null || rows.length !== expectedCount || offset !== expectedCount) {
+            errors.push(table + ': a exportação foi declarada completa sem corresponder à contagem total ('+rows.length+'/'+expectedCount+').');
           }
           break;
         }
-        offset += data.rows.length;
-        if (offset > 5000000) { errors.push(table + ': limite de segurança de paginação excedido.'); break; }
+        if (!data.next_cursor || data.next_cursor.table !== table ||
+            Number(data.next_cursor.offset) !== offset || Number(data.next_cursor.total) !== expectedCount ||
+            !Number.isSafeInteger(Number(data.next_cursor.page_size)) ||
+            Number(data.next_cursor.page_size) < 1 || Number(data.next_cursor.page_size) > 1000) {
+          errors.push(table + ': cursor de continuação inválido ou sem progresso.');
+          break;
+        }
+        cursor = data.next_cursor;
       }
       if (errors.some(e => e.startsWith(table+':'))) continue;
+      if (rows.length !== expectedCount) {
+        errors.push(table + ': exportação parcial ('+rows.length+'/'+expectedCount+').');
+        continue;
+      }
       inspectLocalPendingRows(table,rows,local,localPendingConflicts,localPendingCounts);
       const path = 'dados/'+table+'.json';
       files[path] = JSON.stringify(rows);
