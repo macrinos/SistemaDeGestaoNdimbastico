@@ -585,7 +585,7 @@ function extractProgressHelpers(document, timers) {
   assert.ok(start>=0&&end>start);
   const source=client.slice(start,end);
   return new Function('document','console','setTimeout','clearTimeout',
-    source+' return {updateProgress,finishProgress};'
+    source+' return {updateProgress,finishProgress,finishRestoreProgress};'
   )(document,{debug(){}},timers.setTimeout,timers.clearTimeout);
 }
 
@@ -633,4 +633,16 @@ test('o painel flutuante acompanha exportação e importação sem interceptar a
   assert.equal(pendingTimer.ms,4500);
   pendingTimer.callback();
   assert.equal(panel.style.display,'none');
+
+  updateProgress('A preparar restauro remoto','Diagnóstico',88);
+  const helpers=extractProgressHelpers(document,timers);
+  helpers.finishRestoreProgress('Importação',{status:'blocked'});
+  assert.equal(children['[data-role="percent"]'].textContent,'88%');
+  assert.equal(children['[data-role="bar"]'].style.background,'#d69e2e');
+  assert.match(children['[data-role="title"]'].textContent,/requer atenção/);
+  assert.equal(pendingTimer.ms,9000);
+
+  helpers.finishRestoreProgress('Importação',{status:'committed_with_asset_errors'});
+  assert.equal(children['[data-role="percent"]'].textContent,'88%');
+  assert.equal(children['[data-role="bar"]'].style.background,'#d69e2e');
 });
