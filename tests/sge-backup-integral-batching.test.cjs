@@ -677,6 +677,9 @@ test('notas de ZIP sem commit remoto confirmado entram na fila manual como criaÃ
   assert.match(sync, /_syncCreatePending: forceCreate \|\| !previous/);
   assert.match(sync, /createOnly: !!noteData\._syncCreatePending/);
   assert.match(sync, /_dbGet\('sync_queue', 'notas\/' \+ String\(note\.id\)\)/);
+  assert.match(sync, /queuedData\._syncMutationId !== pending\._syncMutationId/);
+  assert.match(sync, /queuedData\._syncCreatePending !== true/);
+  assert.match(sync, /_NOTE_SYNC_FIELDS\.every\(field => Object\.is/);
 });
 
 test('o progresso dos registos locais usa o total realmente preparado por tabela', () => {
