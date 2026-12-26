@@ -60,3 +60,15 @@ test('erros 5xx ficam diagnosticáveis sem expor tokens ou segredos', () => {
   assert.match(edge, /OAuth callback failed/);
   assert.match(edge, /message: safeErrorDiagnostic\(error\)/);
 });
+
+test('diagnósticos redigem Basic Authorization e segredos em JSON ou texto', () => {
+  assert.match(edge, /Basic\\s\+\[A-Za-z0-9\+\/=._-\]\+/);
+  assert.match(edge, /\(\["']\?\(\?:access_token\|refresh_token\|client_secret\|secret_key\|password\|authorization\)/);
+});
+
+test('o refresh token rotativo fica actualizado na cache logo após a primeira escrita Vault', () => {
+  const refreshWrite = edge.indexOf('await updateSecret(connection.refresh_token_secret_id, data.refresh_token)');
+  const refreshCache = edge.indexOf('context.secrets.set(connection.refresh_token_secret_id, Promise.resolve(String(data.refresh_token)))');
+  const accessWrite = edge.indexOf('await updateSecret(connection.access_token_secret_id, data.access_token)');
+  assert.ok(refreshWrite >= 0 && refreshCache > refreshWrite && accessWrite > refreshCache);
+});
