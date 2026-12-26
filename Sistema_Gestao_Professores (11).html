@@ -772,7 +772,7 @@ function dash(){
 }
 function defs(){const c=DB.cfg,i=(l,v,f)=>`<p>${l}<br><input style="width:460px" value="${esc(v)}" data-e=${E.push(f)-1}></p>`;
  return `<div class=bx><h3>Definições</h3>${i('Ano Lectivo (ex.: 2026/2027)',DB.ano,v=>DB.ano=v)}${i('Nome do Colégio (cabeçalhos dos mapas)',c.col,v=>c.col=v)}${i('Director da Escola',c.dir,v=>c.dir=v)}${i('Subdirector Pedagógico',c.sub,v=>c.sub=v)}<p><b>Rodapé dos mapas (dados do Colégio)</b></p>${i('Linha 1',c.i1,v=>{c.i1=v;syncI4()})}${i('Linha 2',c.i2,v=>{c.i2=v;syncI4()})}${i('Linha 3',c.i3,v=>{c.i3=v;syncI4()})}${i('Linha 4 (telefones)',c.i4,v=>{c.i4=v;syncI4()})}${i('Linha de data — Lista/Planificação/Distribuição/Docentes',c.dp,v=>c.dp=v)}${i('Linha de data — Coordenadores',c.dc,v=>c.dc=v)}${i('Linha de data — Frente ao Aluno',c.df,v=>c.df=v)}${i('Linha de data — Directores de Turma',c.dd,v=>c.dd=v)}
- <p class=bar><button onclick="save();alert('Dados guardados neste navegador. Faça também um backup (JSON).')">Guardar dados</button><button onclick="bkp()">Backup / Exportar (JSON)</button><label class=btn>Importar / Restaurar (JSON)<input type=file accept=.json hidden onchange="imp(this)"></label><button class=g onclick="xAllMaps()">Exportar todos os mapas (Excel)</button><button class=r onclick="if(confirm('Repor os dados originais do modelo?')){localStorage.removeItem(KEY);location.reload()}">Repor modelo original</button></p><p>Os dados são guardados automaticamente neste navegador.</p></div>`}
+ <p class=bar><button onclick="window.__SGE_SAVE_TEACHER_SETTINGS()">Guardar dados</button><button onclick="bkp()">Backup / Exportar (JSON)</button><label class=btn>Importar / Restaurar (JSON)<input type=file accept=.json hidden onchange="imp(this)"></label><button class=g onclick="xAllMaps()">Exportar todos os mapas (Excel)</button><button class=r onclick="if(confirm('Repor os dados originais do modelo?')){localStorage.removeItem(KEY);location.reload()}">Repor modelo original</button></p><p>As alterações são guardadas localmente. Use «Guardar dados» para as persistir também na base de dados do projecto activo.</p></div>`}
 function imp(i){const f=i.files[0];if(!f)return;f.text().then(t=>{try{const imported=JSON.parse(t);if(!imported||typeof imported!=='object'||!Array.isArray(imported.profs))throw new Error('O backup não contém uma lista válida de professores.');if(cloudRosterReady&&!confirm('Restaurar este backup irá substituir a lista local e preparar o envio da lista completa para a base activa do SGE ('+(ACTIVE_PROJECT_CONFIG?ACTIVE_PROJECT_CONFIG.label:ACTIVE_PROJECT_ID)+'). Pretende continuar?'))return;DB=imported;save();show()}catch(e){alert('Não foi possível restaurar o backup: '+(e.message||String(e)))}})}
 function dl(b,n){const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=n;a.click()}
 const MAPK=s=>s.key;
@@ -1615,6 +1615,32 @@ show();
   activeUserId=session.user.id;booted=true;show();
   status('Dados locais carregados. Não foram feitas consultas ao Supabase. A validação e sincronização remotas só acontecem quando carregar em ☁️ Sync.');
  }
+ window.__SGE_SAVE_TEACHER_SETTINGS=async function(){
+  if(!booted){alert('A ligação ainda não está autorizada.');return;}
+  if(savingSettings)return;
+  savingSettings=true;
+  save();
+  try{
+   status('A validar a sessão e a guardar as definições no Supabase…');
+   await validateRemoteAccess();
+   const settings={ano:String(DB.ano||''),cfg:DB.cfg&&typeof DB.cfg==='object'&&!Array.isArray(DB.cfg)?DB.cfg:{}};
+   const result=await invoke('save_teacher_settings',{settings});
+   const updatedAt=result.updated_at||new Date().toISOString();
+   DB._cloudUpdatedAt=updatedAt;
+   DB._localUpdatedAt=updatedAt;
+   try{
+    localStorage.setItem(KEY,JSON.stringify(DB));
+    if(cloudRosterReady)localStorage.setItem(ROSTER_STATE_KEY,JSON.stringify({userId:activeUserId,generation:remoteGeneration,updatedAt}));
+   }catch(_){}
+   status('✓ Definições guardadas na base de dados e neste navegador.');
+   alert('Definições guardadas com sucesso na base de dados.');
+  }catch(error){
+   const message=error&&error.message||String(error);
+   status('As definições continuam guardadas neste navegador, mas não foi possível persistir na base de dados: '+message,true);
+   alert('Não foi possível guardar as definições na base de dados.\n\n'+message+'\n\nAs alterações continuam guardadas neste navegador.');
+  }finally{savingSettings=false;}
+ };
+ let savingSettings=false;
  const syncButton=btn();
  if(syncButton)syncButton.addEventListener('click',async function(){
   if(!booted){status('A ligação ainda não está autorizada.',true);return;}
