@@ -24,6 +24,25 @@ const admin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
   auth: { persistSession: false, autoRefreshToken: false }
 });
 
+const REQUEST_CONTEXT = Symbol("sge-provisioner-request-context");
+function requestContext(owner: Json) {
+  const holder = owner as any;
+  if (!holder[REQUEST_CONTEXT]) {
+    Object.defineProperty(holder, REQUEST_CONTEXT, {
+      value: { config: null as Json | null, secrets: new Map<string, Promise<string>>(), accessToken: null as Promise<string> | null },
+      configurable: false
+    });
+  }
+  return holder[REQUEST_CONTEXT] as {
+    config: Json | null;
+    secrets: Map<string, Promise<string>>;
+    accessToken: Promise<string> | null;
+  };
+}
+function bindRequestConfig(owner: Json, config: Json) {
+  requestContext(owner).config = config;
+}
+
 const MIGRATION_SOURCE_COMMIT = "e68a307125fe4cb182e4f771e50687c61fad2a72";
 const MIGRATION_PATCH_COMMIT = "8c105d169859ecd0f244a5088533379c15159bb2";
 const RESET_GENERATION_MIGRATION_PATH = "supabase/migrations/20261225090000_sge_reset_generation_rpc.sql";
@@ -234,10 +253,22 @@ async function storeSecret(value: string, name: string) {
   return String(data);
 }
 
-async function readSecret(id: string) {
-  const { data, error } = await admin.rpc("sge_db_manager_read_secret", { p_secret_id: id });
-  if (error || typeof data !== "string" || !data) throw error || new Error("Segredo não encontrado.");
-  return data;
+async function readSecret(id: string, owner?: Json) {
+  const context = owner ? requestContext(owner) : null;
+  const cached = context?.secrets.get(id);
+  if (cached) return await cached;
+  const pending = (async () => {
+    const { data, error } = await admin.rpc("sge_db_manager_read_secret", { p_secret_id: id });
+    if (error || typeof data !== "string" || !data) throw error || new Error("Segredo não encontrado.");
+    return data;
+  })();
+  if (context) context.secrets.set(id, pending);
+  try {
+    return await pending;
+  } catch (error) {
+    if (context) context.secrets.delete(id);
+    throw error;
+  }
 }
 
 async function updateSecret(id: string, value: string) {
@@ -299,8 +330,8 @@ async function configureOAuth(req: Request, body: Json, userId: string) {
   return { configured: true, redirect_uri: redirectUri, return_origin: returnUrl };
 }
 
-async function startOAuth(req: Request, userId: string) {
-  const config = await requireConfigured();
+async function startOAuth(req: Request, userId: string, configOverride?: Json) {
+  const config = configOverride || await requireConfigured();
   sameOrigin(req, String(config.return_url));
   const state = randomToken(32);
   const verifier = randomToken(48);
@@ -462,26 +493,30 @@ async function getOwnedConnection(connectionId: string, userId: string) {
 }
 
 async function accessToken(connection: Json) {
-  const expires = Date.parse(String(connection.token_expires_at || ""));
-  if (Number.isFinite(expires) && expires > Date.now() + 90_000) {
-    return await readSecret(connection.access_token_secret_id);
-  }
-  if (!connection.refresh_token_secret_id) fail("A ligação Supabase expirou. Volta a autorizar a aplicação.", 401);
+  const context = requestContext(connection);
+  if (context.accessToken) return await context.accessToken;
+  context.accessToken = (async () => {
+    const expires = Date.parse(String(connection.token_expires_at || ""));
+    if (Number.isFinite(expires) && expires > Date.now() + 90_000) {
+      return await readSecret(connection.access_token_secret_id, connection);
+    }
+    if (!connection.refresh_token_secret_id) fail("A ligação Supabase expirou. Volta a autorizar a aplicação.", 401);
 
-  const config = await requireConfigured();
-  const [clientSecret, refreshToken] = await Promise.all([
-    readSecret(config.oauth_client_secret_id),
-    readSecret(connection.refresh_token_secret_id)
-  ]);
-  const response = await fetch("https://api.supabase.com/v1/oauth/token", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/x-www-form-urlencoded",
-      "Accept": "application/json",
-      "Authorization": "Basic " + btoa(config.oauth_client_id + ":" + clientSecret)
-    },
-    body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: refreshToken })
-  });
+    const config = context.config || await requireConfigured();
+    context.config = config;
+    const [clientSecret, refreshToken] = await Promise.all([
+      readSecret(config.oauth_client_secret_id, connection),
+      readSecret(connection.refresh_token_secret_id, connection)
+    ]);
+    const response = await fetch("https://api.supabase.com/v1/oauth/token", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "application/json",
+        "Authorization": "Basic " + btoa(config.oauth_client_id + ":" + clientSecret)
+      },
+      body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: refreshToken })
+    });
   const data = await response.json().catch(() => ({}));
   if (!response.ok || !data.access_token || !data.refresh_token) {
     await admin.from("sge_database_connections").update({ revoked_at: new Date().toISOString() }).eq("id", connection.id);
@@ -490,17 +525,26 @@ async function accessToken(connection: Json) {
 
   // Guardar primeiro o refresh token rotativo: se a escrita do access token
   // falhar, a próxima chamada ainda consegue renovar a sessão.
-  await updateSecret(connection.refresh_token_secret_id, data.refresh_token);
-  await updateSecret(connection.access_token_secret_id, data.access_token);
-  await admin.from("sge_database_connections").update({
-    token_expires_at: new Date(Date.now() + Math.max(60, Number(data.expires_in) || 3600) * 1000).toISOString(),
-    granted_scopes: data.scope ? String(data.scope).split(/\s+/).filter(Boolean) : connection.granted_scopes,
-    project_refs: Object.prototype.hasOwnProperty.call(data, "project_refs")
-      ? data.project_refs
-      : connection.project_refs,
-    updated_at: new Date().toISOString()
-  }).eq("id", connection.id);
-  return String(data.access_token);
+    await updateSecret(connection.refresh_token_secret_id, data.refresh_token);
+    await updateSecret(connection.access_token_secret_id, data.access_token);
+    context.secrets.set(connection.refresh_token_secret_id, Promise.resolve(String(data.refresh_token)));
+    context.secrets.set(connection.access_token_secret_id, Promise.resolve(String(data.access_token)));
+    await admin.from("sge_database_connections").update({
+      token_expires_at: new Date(Date.now() + Math.max(60, Number(data.expires_in) || 3600) * 1000).toISOString(),
+      granted_scopes: data.scope ? String(data.scope).split(/\s+/).filter(Boolean) : connection.granted_scopes,
+      project_refs: Object.prototype.hasOwnProperty.call(data, "project_refs")
+        ? data.project_refs
+        : connection.project_refs,
+      updated_at: new Date().toISOString()
+    }).eq("id", connection.id);
+    return String(data.access_token);
+  })();
+  try {
+    return await context.accessToken;
+  } catch (error) {
+    context.accessToken = null;
+    throw error;
+  }
 }
 
 function assertProjectGrant(connection: Json, path: string, method = "GET") {
@@ -1317,9 +1361,9 @@ async function installAuthAndVip(connection: Json, userId: string, projectId: st
     fail("As chaves do projecto ainda não estão disponíveis. Actualiza o estado do projecto e confirma o âmbito secrets:read.", 409);
   }
 
-  const secretKey = await readSecret(record.secret_key_secret_id);
+  const secretKey = await readSecret(record.secret_key_secret_id, connection);
   const publishableKey = String(record.publishable_key);
-  const appConfig = await requireConfigured();
+  const appConfig = requestContext(connection).config || await requireConfigured();
   const returnOrigin = safeReturnOrigin(appConfig.return_url);
 
   await managementRequest(connection, "/projects/" + encodeURIComponent(record.project_ref) + "/config/auth", {
@@ -1503,7 +1547,7 @@ async function verifyManualSchema(connection: Json, userId: string, projectId: s
   if (record.status !== "active") fail("O projecto ainda não está ACTIVE_HEALTHY.", 409);
   if (!record.secret_key_secret_id) fail("A chave secreta do projecto ainda não está disponível.", 409);
 
-  const secretKey = await readSecret(record.secret_key_secret_id);
+  const secretKey = await readSecret(record.secret_key_secret_id, connection);
   const markerRows = await projectRestRequest(
     record.project_ref,
     secretKey,
@@ -1538,8 +1582,7 @@ async function verifyManualSchema(connection: Json, userId: string, projectId: s
   return { verified: true, migration_count: MIGRATION_PATHS.length, source_commit: MIGRATION_SOURCE_COMMIT };
 }
 
-async function getStatus(userId: string) {
-  const config = await getConfig();
+async function getStatus(userId: string, config: Json | null) {
   const [connections, projects] = await Promise.all([
     admin.from("sge_database_connections").select("id,label,granted_scopes,project_refs,token_expires_at,revoked_at,created_at")
       .eq("owner_user_id", userId).is("revoked_at", null).order("created_at", { ascending: false }),
@@ -1580,11 +1623,12 @@ Deno.serve(async (req: Request) => {
     const config = await requireConfigured();
     sameOrigin(req, String(config.return_url));
 
-    if (action === "status") return json(req, 200, await getStatus(user.id));
-    if (action === "connect") return json(req, 200, await startOAuth(req, user.id));
+    if (action === "status") return json(req, 200, await getStatus(user.id, config));
+    if (action === "connect") return json(req, 200, await startOAuth(req, user.id, config));
 
     const connectionId = clean(body.connection_id, 80);
     const connection = await getOwnedConnection(connectionId, user.id);
+    bindRequestConfig(connection, config);
 
     if (action === "export_manual_sql") {
       requireScopes(connection, ["projects:read"]);
