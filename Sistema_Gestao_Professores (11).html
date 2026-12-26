@@ -1325,6 +1325,122 @@ show();
   const metadata=['forcaTrabalhoMeta','forcaModeloVersion','formacaoAcademicaVersion','planificacaoDocenteAno','planificacaoDocenteMeta','mapasComplementaresMeta'];
   return (Array.isArray(roster.profs)&&roster.profs.length>0)||(Array.isArray(roster.forcaTrabalho)&&roster.forcaTrabalho.length>0)||(Array.isArray(roster.hs)&&roster.hs.length>0)||(Array.isArray(roster.planificacaoDocente)&&roster.planificacaoDocente.length>0)||(Array.isArray(roster.extra)&&roster.extra.length>0)||(roster.dtm&&typeof roster.dtm==='object'&&!Array.isArray(roster.dtm)&&Object.keys(roster.dtm).length>0)||(Array.isArray(roster.hr)&&JSON.stringify(roster.hr)!==JSON.stringify(HORARIOS_PADRAO))||metadata.some(key=>hasContent(roster[key]));
  }
+ const TEACHER_MCN_PROJECT_ID='rqmkhnzuovpcgrsbbcdm';
+ const TEACHER_MCN_DEFAULT_CONFIG={projectId:TEACHER_MCN_PROJECT_ID,label:'SGE Escolar',supabaseUrl:'https://rqmkhnzuovpcgrsbbcdm.supabase.co',supabaseAnonKey:'sb_publishable_aXz9XD6Q-1yOeqgmMhKR4w_Q4jRiAGo'};
+ function readMcnTeacherProject(){
+  let registry=[];try{registry=JSON.parse(localStorage.getItem('sge_database_projects_v1')||'[]')}catch(_){}
+  const stored=Array.isArray(registry)?registry.find(item=>item&&String(item.projectId)===TEACHER_MCN_PROJECT_ID):null;
+  const cfg=stored||TEACHER_MCN_DEFAULT_CONFIG;
+  let parsed;
+  try{parsed=new URL(cfg.supabaseUrl)}catch(_){throw new Error('A configuração da base MCN não é válida.')}
+  if(String(cfg.projectId)!==TEACHER_MCN_PROJECT_ID||parsed.protocol!=='https:'||parsed.hostname!=='rqmkhnzuovpcgrsbbcdm.supabase.co'||!cfg.supabaseAnonKey){
+   throw new Error('A configuração da base MCN não corresponde ao projecto principal.');
+  }
+  return cfg;
+ }
+ async function assertTeacherVipSession(projectClient,label){
+  const sessionResult=await projectClient.auth.getSession();
+  const session=sessionResult&&sessionResult.data&&sessionResult.data.session;
+  if(sessionResult.error||!session||!session.user)throw new Error('Não existe uma sessão autenticada na '+label+'.');
+  const userResult=await projectClient.auth.getUser(session.access_token);
+  const user=userResult&&userResult.data&&userResult.data.user;
+  if(userResult.error||!user||String(user.email||'').trim().toLowerCase()!=='macrinondimba@gmail.com'){
+   throw new Error('A recuperação automática exige a sessão do Administrador VIP na '+label+'.');
+  }
+  const profileResult=await projectClient.from('profiles').select('id,email,role,status').eq('id',user.id).maybeSingle();
+  const profile=profileResult&&profileResult.data;
+  if(profileResult.error||!profile||profile.role!=='admin'||profile.status!=='active'||String(profile.email||'').trim().toLowerCase()!=='macrinondimba@gmail.com'){
+   throw new Error('O Administrador VIP não está activo na '+label+'.');
+  }
+  return user;
+ }
+ async function readMcnTeacherRoster(){
+  const cfg=readMcnTeacherProject();
+  const sourceClient=window.supabase.createClient(cfg.supabaseUrl,cfg.supabaseAnonKey,{
+   auth:{storageKey:'sb-'+TEACHER_MCN_PROJECT_ID+'-auth-token',persistSession:true,autoRefreshToken:false,detectSessionInUrl:false}
+  });
+  try{
+   let sessionResult=await sourceClient.auth.getSession();
+   let session=sessionResult&&sessionResult.data&&sessionResult.data.session;
+   if(sessionResult.error||!session)throw new Error('A sessão da MCN não está disponível. Inicie sessão na base principal e volte a abrir este módulo.');
+   if(session.expires_at&&Number(session.expires_at)*1000<=Date.now()+60000){
+    const refreshed=await sourceClient.auth.refreshSession();
+    if(refreshed.error||!refreshed.data||!refreshed.data.session)throw new Error('A sessão VIP da MCN expirou. Inicie novamente sessão na base principal.');
+    session=refreshed.data.session;
+   }
+   await assertTeacherVipSession(sourceClient,'base MCN');
+   const result=await sourceClient.functions.invoke('manage-users',{body:{action:'get_teacher_roster'}});
+   if(result.error)throw new Error(result.error.message||'Não foi possível ler a lista central da MCN.');
+   if(result.data&&result.data.error)throw new Error(result.data.error);
+   return result.data&&result.data.roster||null;
+  }finally{
+   try{sourceClient.auth.stopAutoRefresh()}catch(_){}
+   try{sourceClient.removeAllChannels()}catch(_){}
+  }
+ }
+ async function autoRestoreTeacherRosterFromMCN(){
+  if(!booted||ACTIVE_PROJECT_ID===TEACHER_MCN_PROJECT_ID||navigator.onLine===false)return false;
+  let pending=false,localDirty=false;
+  try{pending=localStorage.getItem(PENDING_KEY)==='1';localDirty=localStorage.getItem(LOCAL_DIRTY_KEY)==='1'}catch(_){}
+  if(pending||localDirty||rosterHasOperationalData(DB)){
+   status('A recuperação automática da MCN foi suspensa para preservar dados locais ou alterações pendentes.');
+   return false;
+  }
+  try{
+   status('A verificar se a nova base já contém professores…');
+   await validateRemoteAccess();
+   await assertTeacherVipSession(client,'base de destino');
+   const targetResult=await invoke('get_teacher_roster');
+   const targetRoster=targetResult&&targetResult.roster;
+   if(targetRoster!==null&&targetRoster!==undefined){
+    if(!Array.isArray(targetRoster.profs))throw new Error('O roster da nova base tem um formato inesperado. Nenhum dado foi alterado.');
+    if(targetRoster.profs.length>0||rosterHasOperationalData(targetRoster)){
+     remoteRosterExists=true;
+     remoteRosterHasOperationalData=rosterHasOperationalData(targetRoster);
+     status('A nova base já contém dados de professores ou atribuições. A recuperação da MCN não foi executada.');
+     return false;
+    }
+   }
+   const sourceRoster=await readMcnTeacherRoster();
+   if(!sourceRoster||!Array.isArray(sourceRoster.profs)||sourceRoster.profs.length===0){
+    status('A MCN não devolveu registos de professores para recuperar. A nova base permanece intacta.');
+    return false;
+   }
+   const imported=JSON.parse(JSON.stringify(sourceRoster));
+   imported.profs=imported.profs.map(teacher=>{
+    if(!teacher||typeof teacher!=='object')return teacher;
+    const copy={...teacher};delete copy.authUserId;return copy;
+   });
+   if(Array.isArray(imported.forcaTrabalho))imported.forcaTrabalho=imported.forcaTrabalho.map(row=>{
+    if(!row||typeof row!=='object')return row;
+    const copy={...row};delete copy.authUserId;return copy;
+   });
+   delete imported.removedTeacherAccountIds;
+   delete imported.removedTeacherIds;
+   const saved=await invoke('save_teacher_roster',{roster:imported,restore_from_mcn:true});
+   if(!saved||saved.restoredFromMcn!==true)throw new Error('O servidor não confirmou a recuperação inicial da MCN.');
+   DB=imported;
+   DB._cloudUpdatedAt=saved.updated_at||new Date().toISOString();
+   DB._localUpdatedAt=DB._cloudUpdatedAt;
+   cloudRosterReady=true;
+   remoteRosterKnown=true;
+   remoteRosterExists=true;
+   remoteRosterHasOperationalData=rosterHasOperationalData(DB);
+   settingsOnlySyncAllowed=false;
+   try{
+    localStorage.setItem(KEY,JSON.stringify(DB));
+    localStorage.setItem(ROSTER_STATE_KEY,JSON.stringify({userId:activeUserId,generation:remoteGeneration,updatedAt:DB._cloudUpdatedAt}));
+    localStorage.removeItem(PENDING_KEY);
+    localStorage.removeItem(LOCAL_DIRTY_KEY);
+   }catch(_){}
+   show();
+   status('✓ '+DB.profs.length+' professores e respectivos horários, atribuições, direcções de turma e restantes dados foram recuperados da MCN.');
+   return true;
+  }catch(error){
+   status('A recuperação automática da MCN não foi concluída: '+(error&&error.message||String(error)),true);
+   return false;
+  }
+ }
  async function saveRemote(options){
   if(!booted)throw new Error('A ligação ainda não foi autorizada.');
   const allowSettingsOnlyForThisSave=settingsOnlySyncAllowed;
@@ -1513,7 +1629,7 @@ show();
    if(!nextConfig||String(nextConfig.projectId)!==ACTIVE_PROJECT_ID||nextConfig.supabaseUrl!==ACTIVE_PROJECT_CONFIG.supabaseUrl||nextConfig.supabaseAnonKey!==ACTIVE_PROJECT_CONFIG.supabaseAnonKey)location.reload();
   }
  });
- start().catch(e=>gate(e.message||String(e)));
+ start().then(()=>autoRestoreTeacherRosterFromMCN()).catch(e=>gate(e.message||String(e)));
 })();
 </script>
 </body></html>
