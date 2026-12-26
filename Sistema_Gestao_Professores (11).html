@@ -42,7 +42,7 @@ const DIAS=['2ª Feira','3ª Feira','4ª Feira','5ª Feira','6ª Feira'],LH=['RE
 let DB,tab=0,filtro='TODOS',hsel=1,E=[],cloudRosterReady=false;
 try{DB=JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){}
 DB=DB||{ano:'2026/2027',cfg:{},profs:[],hs:[],extra:[],dtm:{},hr:HORARIOS_PADRAO.slice()};
-let dirty=false;const LOCAL_DIRTY_KEY='rh_prof_v2_local_dirty_rqmkhnzuovpcgrsbbcdm';const save=c=>{try{DB._localUpdatedAt=new Date().toISOString();localStorage.setItem(KEY,JSON.stringify(DB));if(cloudRosterReady){localStorage.setItem(PENDING_KEY,'1');localStorage.removeItem(LOCAL_DIRTY_KEY)}else if(!c){localStorage.setItem(LOCAL_DIRTY_KEY,'1')}}catch(e){}if(!c)dirty=true;if(cloudRosterReady)try{if(window.__SGE_TEACHERS_QUEUE_SYNC)window.__SGE_TEACHERS_QUEUE_SYNC()}catch(e){}};
+let dirty=false;const LOCAL_DIRTY_KEY=projectStorageKey('rh_prof_v2_local_dirty');const save=c=>{try{DB._localUpdatedAt=new Date().toISOString();localStorage.setItem(KEY,JSON.stringify(DB));if(cloudRosterReady){localStorage.setItem(PENDING_KEY,'1');localStorage.removeItem(LOCAL_DIRTY_KEY)}else if(!c){localStorage.setItem(LOCAL_DIRTY_KEY,'1')}}catch(e){}if(!c)dirty=true;if(cloudRosterReady)try{if(window.__SGE_TEACHERS_QUEUE_SYNC)window.__SGE_TEACHERS_QUEUE_SYNC()}catch(e){}};
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 DB.cfg=DB.cfg&&typeof DB.cfg==='object'&&!Array.isArray(DB.cfg)?DB.cfg:{};DB.cfg.col=DB.cfg.col||'Colégio Nº 4016 BLA Raúl David - Catumbela';DB.hs=Array.isArray(DB.hs)?DB.hs:[];DB.forcaTrabalho=Array.isArray(DB.forcaTrabalho)?DB.forcaTrabalho:[];
 const AL=()=>DB.ano.replace('/','-'),cl=(a,b)=>a.localeCompare(b,'pt',{numeric:true});
@@ -774,7 +774,7 @@ function dash(){
 function defs(){const c=DB.cfg,i=(l,v,f)=>`<p>${l}<br><input style="width:460px" value="${esc(v)}" data-e=${E.push(f)-1}></p>`;
  return `<div class=bx><h3>Definições</h3>${i('Ano Lectivo (ex.: 2026/2027)',DB.ano,v=>DB.ano=v)}${i('Nome do Colégio (cabeçalhos dos mapas)',c.col,v=>c.col=v)}${i('Director da Escola',c.dir,v=>c.dir=v)}${i('Subdirector Pedagógico',c.sub,v=>c.sub=v)}<p><b>Rodapé dos mapas (dados do Colégio)</b></p>${i('Linha 1',c.i1,v=>{c.i1=v;syncI4()})}${i('Linha 2',c.i2,v=>{c.i2=v;syncI4()})}${i('Linha 3',c.i3,v=>{c.i3=v;syncI4()})}${i('Linha 4 (telefones)',c.i4,v=>{c.i4=v;syncI4()})}${i('Linha de data — Lista/Planificação/Distribuição/Docentes',c.dp,v=>c.dp=v)}${i('Linha de data — Coordenadores',c.dc,v=>c.dc=v)}${i('Linha de data — Frente ao Aluno',c.df,v=>c.df=v)}${i('Linha de data — Directores de Turma',c.dd,v=>c.dd=v)}
  <p class=bar><button onclick="save();alert('Dados guardados neste navegador. Faça também um backup (JSON).')">Guardar dados</button><button onclick="bkp()">Backup / Exportar (JSON)</button><label class=btn>Importar / Restaurar (JSON)<input type=file accept=.json hidden onchange="imp(this)"></label><button class=g onclick="xAllMaps()">Exportar todos os mapas (Excel)</button><button class=r onclick="if(confirm('Repor os dados originais do modelo?')){localStorage.removeItem(KEY);location.reload()}">Repor modelo original</button></p><p>Os dados são guardados automaticamente neste navegador.</p></div>`}
-function imp(i){const f=i.files[0];if(!f)return;f.text().then(t=>{try{const imported=JSON.parse(t);if(!imported||typeof imported!=='object'||!Array.isArray(imported.profs))throw new Error('O backup não contém uma lista válida de professores.');if(cloudRosterReady&&!confirm('Restaurar este backup irá substituir a lista local e preparar o envio da lista completa para a MCN. Pretende continuar?'))return;DB=imported;save();show()}catch(e){alert('Não foi possível restaurar o backup: '+(e.message||String(e)))}})}
+function imp(i){const f=i.files[0];if(!f)return;f.text().then(t=>{try{const imported=JSON.parse(t);if(!imported||typeof imported!=='object'||!Array.isArray(imported.profs))throw new Error('O backup não contém uma lista válida de professores.');if(cloudRosterReady&&!confirm('Restaurar este backup irá substituir a lista local e preparar o envio da lista completa para a base activa do SGE ('+(ACTIVE_PROJECT_CONFIG?ACTIVE_PROJECT_CONFIG.label:ACTIVE_PROJECT_ID)+'). Pretende continuar?'))return;DB=imported;save();show()}catch(e){alert('Não foi possível restaurar o backup: '+(e.message||String(e)))}})}
 function dl(b,n){const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=n;a.click()}
 const MAPK=s=>s.key;
 function mk(wb,s,C){if(s.key==='dt')return composeDT(TPLW,wb,C,s.rows);if(s.key==='hor')return composeH(TPLW,wb,s.list,C);if(s.key)return compose(TPLW,wb,s.key,(s.tr||s.rows).filter(r=>r.sep||!r.x),C,null,s.ex);fill(wb,s,s.name)}
@@ -1308,7 +1308,7 @@ show();
   if(pending||localDirty)throw new Error('Existem alterações locais por sincronizar. Sincronize-as antes de executar esta operação.');
   const result=await invoke(action,{expectedUpdatedAt:DB._cloudUpdatedAt,...(action==='delete_teacher'?{teacherId:String(teacherId)}:{})});
   if(!result.roster||!Array.isArray(result.roster.profs))throw new Error('O servidor não devolveu uma lista válida. Actualize o módulo antes de continuar.');
-  DB=result.roster;DB._cloudUpdatedAt=result.updated_at||new Date().toISOString();DB._localUpdatedAt=DB._cloudUpdatedAt;
+  DB=result.roster;DB.cfg=DB.cfg&&typeof DB.cfg==='object'&&!Array.isArray(DB.cfg)?DB.cfg:{};DB._cloudUpdatedAt=result.updated_at||new Date().toISOString();DB._localUpdatedAt=DB._cloudUpdatedAt;
   try{
    localStorage.setItem(KEY,JSON.stringify(DB));
    localStorage.setItem(ROSTER_STATE_KEY,JSON.stringify({userId:activeUserId,generation:remoteGeneration,updatedAt:DB._cloudUpdatedAt}));
@@ -1328,11 +1328,12 @@ show();
   const manual=!!(options&&options.manual);
   if(!cloudRosterReady){
    if(!manual)throw new Error('O roster ainda não foi validado. A sincronização automática está bloqueada.');
+   const projectLabel=String(ACTIVE_PROJECT_CONFIG.label||ACTIVE_PROJECT_ID);
    const message=!remoteRosterKnown
-    ?'Ainda não foi possível confirmar se a MCN já tem uma lista central. O envio poderá substituir dados existentes. Confirma que pretende enviar a lista LOCAL completa?'
+    ?'Ainda não foi possível confirmar se a base '+projectLabel+' já tem uma lista central. O envio poderá substituir dados existentes. Confirma que pretende enviar a lista LOCAL completa?'
     :remoteRosterExists
-     ?'A lista local ainda não foi validada nesta instalação. Enviar agora irá substituir a lista central de professores da MCN. Confirma que pretende enviar a lista LOCAL completa?'
-     :'A MCN ainda não tem uma lista central de professores. Confirma que pretende criar a lista central a partir dos dados guardados LOCALMENTE neste dispositivo?';
+     ?'A lista local ainda não foi validada nesta instalação. Enviar agora irá substituir a lista central de professores da base '+projectLabel+'. Confirma que pretende enviar a lista LOCAL completa?'
+     :'A base '+projectLabel+' ainda não tem uma lista central de professores. Confirma que pretende criar a lista central a partir dos dados guardados LOCALMENTE neste dispositivo?';
    if(!window.confirm(message))throw new Error('Envio inicial cancelado. Os dados continuam guardados neste dispositivo.');
   }
   if(syncing)return;
@@ -1391,6 +1392,7 @@ show();
      status('A lista central existe, mas há alterações locais ainda não validadas. Nada foi enviado nem substituído. Use ☁️ Sync para decidir explicitamente se pretende enviar a lista local.');
     }else{
      DB=remote;
+     DB.cfg=DB.cfg&&typeof DB.cfg==='object'&&!Array.isArray(DB.cfg)?DB.cfg:{};
      DB._cloudUpdatedAt=result.updated_at||'';
      DB._localUpdatedAt=result.updated_at||'';
      cloudRosterReady=true;
@@ -1465,7 +1467,7 @@ show();
  async function start(){
   if(!ACTIVE_PROJECT_CONFIG){gate('Não foi possível identificar uma base Supabase activa e validada no SGE. Seleccione e valide a base no sistema principal e volte a abrir este módulo.');return;}
   if(!window.supabase||!window.supabase.createClient){gate('A biblioteca Supabase não carregou. Actualize o módulo e tente novamente.');return;}
-  let stored=null;try{stored=JSON.parse(localStorage.getItem('sb-rqmkhnzuovpcgrsbbcdm-auth-token')||'null');}catch(_){}
+  let stored=null;try{stored=JSON.parse(localStorage.getItem('sb-'+ACTIVE_PROJECT_ID+'-auth-token')||'null');}catch(_){}
   const session=stored&&stored.session?stored.session:stored;
   if(!session||!session.user||!session.user.id){gate('Não foi encontrada uma sessão local nesta origem. Entre primeiro no sistema principal e abra novamente este módulo.');return;}
   activeUserId=session.user.id;booted=true;show();
