@@ -651,6 +651,7 @@ const _SGE_READ_CACHE_TABLES = new Set(['users','cfg']);
 const _SGE_READ_CACHE_TTL_MS = 3000;
 const _sgeReadCache = new Map();
 const _sgeReadInflight = new Map();
+let _sgeReadCacheGeneration = 0;
 
 function _sgeTraceRead(operation, table, detail, cacheState) {
   let development = window.__SGE_DEV_MODE === true;
@@ -670,12 +671,15 @@ function _sgeTraceRead(operation, table, detail, cacheState) {
 }
 
 function _sgeInvalidateSupabaseReadCache(table, reason) {
+  _sgeReadCacheGeneration++;
   const matches = key => !table || key.startsWith(String(table) + '|') || key.startsWith('doc|' + String(table) + '|');
   for (const key of [..._sgeReadCache.keys()]) if (matches(key)) _sgeReadCache.delete(key);
   for (const key of [..._sgeReadInflight.keys()]) if (matches(key)) _sgeReadInflight.delete(key);
   _sgeTraceRead('invalidate', table || 'users', reason || 'unspecified', 'invalidated');
 }
 window._sgeInvalidateSupabaseReadCache = _sgeInvalidateSupabaseReadCache;
+window._sgeAssertAuthenticatedCfgRead = _assertAuthenticatedCfgRead;
+window._sgeTraceSupabaseRead = _sgeTraceRead;
 
 async function _assertAuthenticatedCfgRead(table) {
   if (table !== 'cfg') return;
@@ -730,11 +734,12 @@ async function getDocs(queryOrColRef) {
     }
   }
   _sgeTraceRead('getDocs', col, { filters, orderByField, limitN }, 'network');
+  const cacheGeneration = _sgeReadCacheGeneration;
   const request = _fetchAllPages(col, filters, orderByField, orderDir, limitN);
   if (cacheable) _sgeReadInflight.set(key, request);
   try {
     const rows = await request;
-    if (cacheable) _sgeReadCache.set(key, { rows, expiresAt: Date.now() + _SGE_READ_CACHE_TTL_MS });
+    if (cacheable && cacheGeneration === _sgeReadCacheGeneration) _sgeReadCache.set(key, { rows, expiresAt: Date.now() + _SGE_READ_CACHE_TTL_MS });
     return _sgeMakeSnapshot(rows);
   } finally {
     if (cacheable && _sgeReadInflight.get(key) === request) _sgeReadInflight.delete(key);
@@ -764,6 +769,7 @@ async function getDoc(docRef) {
     return { exists: () => !!d, data: () => d, id: docRef.id };
   }
   _sgeTraceRead('getDoc', docRef.col, { id: docRef.id }, 'network');
+  const cacheGeneration = _sgeReadCacheGeneration;
   const request = (async () => {
     const { data, error } = await _supabaseClient.from(docRef.col).select('*').eq('id', docRef.id).maybeSingle();
     if (error && error.code !== 'PGRST116') throw new Error(error.message);
@@ -772,7 +778,7 @@ async function getDoc(docRef) {
   if (cacheable) _sgeReadInflight.set(key, request);
   try {
     const row = await request;
-    if (cacheable) _sgeReadCache.set(key, { row, expiresAt: Date.now() + _SGE_READ_CACHE_TTL_MS });
+    if (cacheable && cacheGeneration === _sgeReadCacheGeneration) _sgeReadCache.set(key, { row, expiresAt: Date.now() + _SGE_READ_CACHE_TTL_MS });
     const d = row ? _sbRowToDoc({ ...row }) : null;
     return { exists: () => !!d, data: () => d, id: docRef.id };
   } finally {
@@ -1186,6 +1192,7 @@ function onSnapshot(queryOrDocRef, callback, errorCallback, sessionChecked = fal
       if (typeof innerUnsubscribe === 'function') innerUnsubscribe();
     };
   }
+  _sgeTraceRead('onSnapshot', col, { filters: queryOrDocRef.filters || [], limitN: queryOrDocRef.limitN || null }, 'subscribe');
   const listenId = ++_muxSeq;
   const entry = _muxGetOrCreate(col);
   const listener = {
