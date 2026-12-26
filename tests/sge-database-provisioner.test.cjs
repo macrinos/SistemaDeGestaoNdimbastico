@@ -69,9 +69,9 @@ test('the project plan is taken from its organisation and is not sent as a depre
 });
 
 test('schema installer pins the current incremental migrations and the complete 94-migration manifest', () => {
-  assert.match(functionSource, /MIGRATION_SOURCE_COMMIT = "d1f04c375f40d0532a4d8da7a8b51c4a670bf11"/);
+  assert.match(functionSource, /MIGRATION_SOURCE_COMMIT = "958f9480f1311331859bf5429dfee102b94821a2"/);
   assert.match(functionSource, /BASE_MIGRATION_SOURCE_COMMIT = "e68a307125fe4cb182e4f771e50687c61fad2a72"/);
-  assert.match(functionSource, /EDGE_FUNCTION_SOURCE_COMMIT = "d1f04c375f40d0532a4d8da7a8b51c4a670bf11"/);
+  assert.match(functionSource, /EDGE_FUNCTION_SOURCE_COMMIT = "958f9480f1311331859bf5429dfee102b94821a2"/);
   const manifestBlock = functionSource.match(/const MIGRATION_PATHS = \[([\s\S]*?)\n\];/);
   assert.ok(manifestBlock, 'O manifesto de migrações deve estar declarado.');
   const manifestEntries = [...manifestBlock[1].matchAll(/"supabase\/migrations\/\d{14}_[^"]+\.sql"/g)].map(match => match[0]);
@@ -112,7 +112,7 @@ test('stale running migration batches become ambiguous instead of being replayed
 });
 
 test('Edge Functions are deployed from the current main commit and stale deployment progress is not trusted', () => {
-  assert.match(functionSource, /EDGE_FUNCTION_SOURCE_COMMIT = "d1f04c375f40d0532a4d8da7a8b51c4a670bf11"/);
+  assert.match(functionSource, /EDGE_FUNCTION_SOURCE_COMMIT = "958f9480f1311331859bf5429dfee102b94821a2"/);
   assert.match(functionSource, /const sourceCommit = migrationSourceCommitForPath\(path\)/);
   assert.match(functionSource, /previous\.commit === EDGE_FUNCTION_SOURCE_COMMIT/);
   assert.match(manageUsersSource, /restore_mcn_teacher_roster/);
