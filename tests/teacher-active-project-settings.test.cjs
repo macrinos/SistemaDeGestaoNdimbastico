@@ -68,6 +68,56 @@ test('o arranque continua sem consultas remotas e a validação ocorre apenas no
   assert.match(handler, /await saveRemote\(\{manual:true\}\)/);
 });
 
+test('Guardar dados persiste apenas ano lectivo e definições no Supabase, sem substituir o roster', () => {
+  assert.match(html, /onclick="window\.__SGE_SAVE_TEACHER_SETTINGS\(\)">Guardar dados/);
+  assert.match(html, /invoke\('save_teacher_settings',\{settings\}\)/);
+  assert.match(html, /await validateRemoteAccess\(\)/);
+  assert.match(html, /As definições continuam guardadas neste navegador, mas não foi possível persistir na base de dados/);
+  const edge = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts'), 'utf8');
+  const at = edge.indexOf('if(action==="save_teacher_settings"){');
+  const end = edge.indexOf('if(action==="reconcile_deleted_teacher"){', at);
+  assert.ok(at >= 0 && end > at, 'Acção save_teacher_settings não encontrada.');
+  const action = edge.slice(at, end);
+  assert.match(action, /next\.ano=nextYear/);
+  assert.match(action, /next\.cfg=nextCfg/);
+  assert.match(action, /if\(cfg\.col==="Colégio Nº 4016 BLA Raúl David - Catumbela"&&currentCfg\.col\)nextCfg\.col=currentCfg\.col/);
+  assert.match(action, /ano==="2026\/2027"&&currentYear\?currentYear:ano/);
+  assert.match(action, /settings:\{ano:next\.ano,cfg:next\.cfg\}/);
+  assert.match(html, /if\(result\.settings\.cfg&&typeof result\.settings\.cfg==='object'/);
+  assert.match(action, /JSON\.parse\(JSON\.stringify\(old\.data\)\)/);
+  assert.match(action, /\.eq\("updated_at",old\.updated_at\)/);
+  assert.doesNotMatch(action, /syncTeacherRoster|next\.profs\s*=/);
+  const restoreAt = edge.indexOf('if(action==="restore_mcn_teacher_roster"||action==="save_teacher_roster"){');
+  const restoreEnd = edge.indexOf('if(action==="sync_teachers"){', restoreAt);
+  assert.ok(restoreAt >= 0 && restoreEnd > restoreAt, 'Fluxo de recuperação inicial da MCN não encontrado.');
+  const restore = edge.slice(restoreAt, restoreEnd);
+  assert.match(restore, /destinationCfg=existing\?\.cfg/);
+  assert.match(restore, /roster\.cfg=Object\.assign\(\{\},roster\.cfg/);
+  assert.match(restore, /if\(destinationYear\)roster\.ano=destinationYear/);
+});
+
+test('a exportação conjunta inclui todos os mapas e fichas individuais num único livro Excel', () => {
+  assert.match(html, /async function xAllMaps\(\)/);
+  assert.match(html, /fill\(wb,ft,'Força de Trabalho'\)/);
+  assert.match(html, /mk\(wb,\{key:'hor',list:schedules\},C\)/);
+  assert.match(html, /\[3,4,5,6,7,8,9\]\.forEach/);
+  assert.match(html, /fichaWb\(p,wb,name\)/);
+  assert.match(html, /Todos_os_Mapas_dos_Professores_/);
+  assert.match(html, /finally\{filtro=previous\.filtro;FTF=previous\.FTF;FTQ=previous\.FTQ;fsel=previous\.fsel;fhor=previous\.fhor;E=previous\.E\}/);
+  assert.match(html, /function fichaWb\(professor,workbook,sheetName\)/);
+  assert.match(html, /onclick="xAllMaps\(\)">Exportar todos os mapas e fichas \(Excel\)/);
+  assert.match(html, /const raw=\('Ficha - '/);
+  assert.match(html, /\.replace\(\/\\s\+\/g,' '\)/);
+});
+
+test('Guardar dados não activa consultas remotas no arranque do módulo', () => {
+  const startAt = html.indexOf('async function start(){');
+  const endAt = html.indexOf('const syncButton=btn();', startAt);
+  assert.ok(startAt >= 0 && endAt > startAt);
+  const start = html.slice(startAt, endAt);
+  assert.doesNotMatch(start, /client\.from\(|client\.functions\.invoke\(|client\.auth\.getSession\(/);
+});
+
 test('o Sync manual não provoca dois envios consecutivos quando há alterações pendentes', () => {
   assert.match(html, /async function refreshRemote\(options\)/);
   assert.match(html, /if\(!\(options&&options\.manual\)&&autoSyncEnabled\(\)\)/);

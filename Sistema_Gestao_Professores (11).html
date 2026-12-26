@@ -710,7 +710,7 @@ function fotoUp(id,inp){const f=inp.files[0];if(!f)return;const r=new FileReader
 function fotoDel(id){delete byId(id).foto;save();show()}
 (()=>{const d=document.createElement('div');d.id='pvm';d.style.cssText='display:none;position:fixed;inset:0;background:#000b;z-index:50;overflow:auto;padding:14px';d.innerHTML='<div class=bar style="justify-content:center;background:#fff;padding:8px;border-radius:8px;position:sticky;top:0"><b>Pré-visualização da ficha</b><button class=g onclick="fichaXl()">Baixar Excel</button><button onclick="wd()">Baixar Word</button><button onclick="document.getElementById(\'pvm\').style.display=\'none\';pr()">Baixar PDF / Imprimir</button><button class=r onclick="document.getElementById(\'pvm\').style.display=\'none\'">Fechar</button></div><div id=pvc style="margin-top:10px"></div>';document.body.appendChild(d);const s=document.createElement('style');s.textContent='#pvc .ficha{box-shadow:0 2px 10px #0008}.ro .po{display:inline}@media print{#pvm{display:none!important}}';document.head.appendChild(s)})();
 function previewFicha(){document.getElementById('pvc').innerHTML=ficha(byId(fsel),true);document.getElementById('pvm').style.display='block'}
-async function fichaWb(){const p=fichaSincronizarFontes(byId(fsel)),f=info(p),wb=new ExcelJS.Workbook(),ws=wb.addWorksheet('Ficha'),B={style:'thin'},bd={top:B,left:B,bottom:B,right:B},dt=dtLabel(p),isT=isTec(p),fx=['Serviço Administrativo','Professor Doente',...DIRF].includes(p.func),
+async function fichaWb(professor,workbook,sheetName){const p=fichaSincronizarFontes(professor||byId(fsel)),f=info(p),wb=workbook||new ExcelJS.Workbook(),ws=wb.addWorksheet(sheetName||'Ficha'),B={style:'thin'},bd={top:B,left:B,bottom:B,right:B},dt=dtLabel(p),isT=isTec(p),fx=['Serviço Administrativo','Professor Doente',...DIRF].includes(p.func),
  cargo=[dt?'Director de Turma: '+dt:'',(+p.cargo===6||p.coord)?'Coordenador de Disciplina: '+(p.coord||p.ds[0]||''):'',fx?p.func:''].filter(Boolean).join(' · ')||'Sem cargo';
  [26,16,18,18,18,18,18].forEach((w,i)=>ws.getColumn(i+1).width=w);ws.pageSetup={orientation:'portrait',paperSize:9,fitToPage:true,fitToWidth:1,fitToHeight:0,margins:{left:.4,right:.4,top:.4,bottom:.4,header:.2,footer:.2}};ws.views=[{showGridLines:false}];
  let r=1;const put=(r,c1,c2,v,o={})=>{if(c2>c1)ws.mergeCells(r,c1,r,c2);const x=ws.getCell(r,c1);x.value=v===''?null:v;x.font={name:'Times New Roman',size:o.size||11,bold:!!o.b,color:o.w?{argb:'FFFFFFFF'}:undefined};x.alignment={horizontal:o.al||'left',vertical:'middle',wrapText:true};if(o.fill)x.fill={type:'pattern',pattern:'solid',fgColor:{argb:o.fill}};if(o.bd)for(let c=c1;c<=c2;c++)ws.getCell(r,c).border=bd};
@@ -772,7 +772,7 @@ function dash(){
 }
 function defs(){const c=DB.cfg,i=(l,v,f)=>`<p>${l}<br><input style="width:460px" value="${esc(v)}" data-e=${E.push(f)-1}></p>`;
  return `<div class=bx><h3>Definições</h3>${i('Ano Lectivo (ex.: 2026/2027)',DB.ano,v=>DB.ano=v)}${i('Nome do Colégio (cabeçalhos dos mapas)',c.col,v=>c.col=v)}${i('Director da Escola',c.dir,v=>c.dir=v)}${i('Subdirector Pedagógico',c.sub,v=>c.sub=v)}<p><b>Rodapé dos mapas (dados do Colégio)</b></p>${i('Linha 1',c.i1,v=>{c.i1=v;syncI4()})}${i('Linha 2',c.i2,v=>{c.i2=v;syncI4()})}${i('Linha 3',c.i3,v=>{c.i3=v;syncI4()})}${i('Linha 4 (telefones)',c.i4,v=>{c.i4=v;syncI4()})}${i('Linha de data — Lista/Planificação/Distribuição/Docentes',c.dp,v=>c.dp=v)}${i('Linha de data — Coordenadores',c.dc,v=>c.dc=v)}${i('Linha de data — Frente ao Aluno',c.df,v=>c.df=v)}${i('Linha de data — Directores de Turma',c.dd,v=>c.dd=v)}
- <p class=bar><button onclick="save();alert('Dados guardados neste navegador. Faça também um backup (JSON).')">Guardar dados</button><button onclick="bkp()">Backup / Exportar (JSON)</button><label class=btn>Importar / Restaurar (JSON)<input type=file accept=.json hidden onchange="imp(this)"></label><button class=g onclick="xAllMaps()">Exportar todos os mapas (Excel)</button><button class=r onclick="if(confirm('Repor os dados originais do modelo?')){localStorage.removeItem(KEY);location.reload()}">Repor modelo original</button></p><p>Os dados são guardados automaticamente neste navegador.</p></div>`}
+ <p class=bar><button onclick="window.__SGE_SAVE_TEACHER_SETTINGS()">Guardar dados</button><button onclick="bkp()">Backup / Exportar (JSON)</button><label class=btn>Importar / Restaurar (JSON)<input type=file accept=.json hidden onchange="imp(this)"></label><button class=g onclick="xAllMaps()">Exportar todos os mapas e fichas (Excel)</button><button class=r onclick="if(confirm('Repor os dados originais do modelo?')){localStorage.removeItem(KEY);location.reload()}">Repor modelo original</button></p><p>As alterações são guardadas localmente. Use «Guardar dados» para as persistir também na base de dados do projecto activo.</p></div>`}
 function imp(i){const f=i.files[0];if(!f)return;f.text().then(t=>{try{const imported=JSON.parse(t);if(!imported||typeof imported!=='object'||!Array.isArray(imported.profs))throw new Error('O backup não contém uma lista válida de professores.');if(cloudRosterReady&&!confirm('Restaurar este backup irá substituir a lista local e preparar o envio da lista completa para a base activa do SGE ('+(ACTIVE_PROJECT_CONFIG?ACTIVE_PROJECT_CONFIG.label:ACTIVE_PROJECT_ID)+'). Pretende continuar?'))return;DB=imported;save();show()}catch(e){alert('Não foi possível restaurar o backup: '+(e.message||String(e)))}})}
 function dl(b,n){const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=n;a.click()}
 const MAPK=s=>s.key;
@@ -801,7 +801,34 @@ function fill(wb,s,nm){const ws=wb.addWorksheet(nm.slice(0,28)),nc=s.cols.length
 async function xl(arr,fn){if(!window.ExcelJS||!window.TPLW)return alert('Molde ainda a carregar ou biblioteca Excel indisponível (verifique a Internet).');const wb=new ExcelJS.Workbook(),C=CTX();arr.forEach(s=>mk(wb,s,C));const buf=await wb.xlsx.writeBuffer();dl(new Blob([window.JSZip?await injectShapes(buf,wb):buf]),fn+'.xlsx')}
 const xAll1=()=>CUR.fxl?fichaXl():xl([CUR],CUR.name);
 function xAll(){const keep=hsel,a=[...DB.profs.filter(p=>p.hor),...DB.hs.filter(x=>x.hor)].map(hp);xl([{key:'hor',list:a}],'Horarios_dos_Professores')}
-function xAllMaps(){const keep=filtro;filtro='TODOS';const a=TABS.slice(3,10).map(t=>t[1]());filtro=keep;xl(a,'Mapas_Professores_'+AL())}
+async function xAllMaps(){
+ if(!window.ExcelJS||!window.TPLW)return alert('Molde ainda a carregar ou biblioteca Excel indisponível (verifique a Internet).');
+ const previous={filtro,FTF,FTQ,fsel,fhor,E},wb=new ExcelJS.Workbook(),C=CTX();
+ try{
+  FTF='TODOS';FTQ='';
+  const ft=forcaView();
+  fill(wb,ft,'Força de Trabalho');
+  const schedules=[...(DB.profs||[]).filter(p=>p.hor),...(DB.hs||[]).filter(p=>p.hor)].map(hp);
+  mk(wb,{key:'hor',list:schedules},C);
+  filtro='TODOS';
+  [3,4,5,6,7,8,9].forEach(i=>{
+   const tab=TABS[i],s=tab&&typeof tab[1]==='function'?tab[1]():null;
+   if(!s)throw new Error('Não foi possível preparar o mapa «'+(tab&&tab[0]||i)+'».');
+   mk(wb,s,C);
+  });
+  const used=new Set(wb.worksheets.map(ws=>ws.name.toLowerCase()));
+  (DB.profs||[]).forEach(p=>{
+   const raw=('Ficha - '+(p.nome||p.id||'Professor')).replace(/[\\\/:*?\[\]]/g,' ').replace(/\s+/g,' ').trim();
+   const base=(raw||'Ficha').slice(0,31);let name=base,n=2;
+   while(used.has(name.toLowerCase())){const suffix=' ('+(n++)+')';name=base.slice(0,31-suffix.length)+suffix}
+   used.add(name.toLowerCase());
+   fichaWb(p,wb,name);
+  });
+  const buf=await wb.xlsx.writeBuffer();
+  dl(new Blob([window.JSZip?await injectShapes(buf,wb):buf]),'Todos_os_Mapas_dos_Professores_'+AL()+'.xlsx');
+ }catch(error){alert('Não foi possível exportar todos os mapas: '+(error&&error.message||String(error)))}
+ finally{filtro=previous.filtro;FTF=previous.FTF;FTQ=previous.FTQ;fsel=previous.fsel;fhor=previous.fhor;E=previous.E}
+}
 // ---- importação de horários (Excel / Word)
 function parseXl(ws){
  const rows=[];ws.eachRow({includeEmpty:true},(row,r)=>{const cells=[];row.eachCell({includeEmpty:true},(cell,i)=>cells[i]=txt(cell.value).trim());rows.push({r,cells});});
@@ -1615,6 +1642,36 @@ show();
   activeUserId=session.user.id;booted=true;show();
   status('Dados locais carregados. Não foram feitas consultas ao Supabase. A validação e sincronização remotas só acontecem quando carregar em ☁️ Sync.');
  }
+ window.__SGE_SAVE_TEACHER_SETTINGS=async function(){
+  if(!booted){alert('A ligação ainda não está autorizada.');return;}
+  if(savingSettings)return;
+  savingSettings=true;
+  save();
+  try{
+   status('A validar a sessão e a guardar as definições no Supabase…');
+   await validateRemoteAccess();
+   const settings={ano:String(DB.ano||''),cfg:DB.cfg&&typeof DB.cfg==='object'&&!Array.isArray(DB.cfg)?DB.cfg:{}};
+   const result=await invoke('save_teacher_settings',{settings});
+   if(result.settings&&typeof result.settings==='object'){
+    if(result.settings.ano)DB.ano=result.settings.ano;
+    if(result.settings.cfg&&typeof result.settings.cfg==='object'&&!Array.isArray(result.settings.cfg))DB.cfg=result.settings.cfg;
+   }
+   const updatedAt=result.updated_at||new Date().toISOString();
+   DB._cloudUpdatedAt=updatedAt;
+   DB._localUpdatedAt=updatedAt;
+   try{
+    localStorage.setItem(KEY,JSON.stringify(DB));
+    if(cloudRosterReady)localStorage.setItem(ROSTER_STATE_KEY,JSON.stringify({userId:activeUserId,generation:remoteGeneration,updatedAt}));
+   }catch(_){}
+   status('✓ Definições guardadas na base de dados e neste navegador.');
+   alert('Definições guardadas com sucesso na base de dados.');
+  }catch(error){
+   const message=error&&error.message||String(error);
+   status('As definições continuam guardadas neste navegador, mas não foi possível persistir na base de dados: '+message,true);
+   alert('Não foi possível guardar as definições na base de dados.\n\n'+message+'\n\nAs alterações continuam guardadas neste navegador.');
+  }finally{savingSettings=false;}
+ };
+ let savingSettings=false;
  const syncButton=btn();
  if(syncButton)syncButton.addEventListener('click',async function(){
   if(!booted){status('A ligação ainda não está autorizada.',true);return;}
