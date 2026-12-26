@@ -370,8 +370,12 @@ window.SGEProjectRegistry = {
             String(profile.email || '').trim().toLowerCase() !== 'macrinondimba@gmail.com') {
           throw new Error('O perfil VIP deste projecto não está activo.');
         }
+        _sgeTraceRead('project-validation-cfg-probe', 'cfg', { purpose: 'active-project-permission-check' }, 'network');
         const cfgProbe = await probe.from('cfg').select('id').limit(1);
-        if (cfgProbe.error) throw new Error('A tabela cfg não está acessível com a sessão VIP: ' + cfgProbe.error.message);
+        if (cfgProbe.error) {
+          _sgeMarkCfgPermissionDenied(cfgProbe.error);
+          throw new Error('A tabela cfg não está acessível com a sessão VIP: ' + cfgProbe.error.message);
+        }
         validationLevel = 'authenticated';
       }
 
@@ -614,7 +618,7 @@ async function _fetchAllPages(tableName, filters, orderByField, orderDir, limitN
     q = q.range(from, to);
 
     const { data, error } = await q;
-    if (error) throw new Error(error.message);
+    if (error) throw Object.assign(new Error(error.message), { code: error.code, status: error.status });
 
     const rows = data || [];
     allRows    = allRows.concat(rows);
@@ -652,6 +656,7 @@ const _SGE_READ_CACHE_TTL_MS = 3000;
 const _sgeReadCache = new Map();
 const _sgeReadInflight = new Map();
 let _sgeReadCacheGeneration = 0;
+let _sgeCfgPermissionDeniedGeneration = -1;
 
 function _sgeTraceRead(operation, table, detail, cacheState) {
   let development = window.__SGE_DEV_MODE === true;
@@ -670,6 +675,20 @@ function _sgeTraceRead(operation, table, detail, cacheState) {
   });
 }
 
+function _sgeMarkCfgPermissionDenied(error) {
+  const code = String(error && error.code || '');
+  const message = String(error && error.message || error || '');
+  if (code !== '42501' && !/permission denied for table cfg/i.test(message)) return false;
+  _sgeCfgPermissionDeniedGeneration = _sgeReadCacheGeneration;
+  for (const key of [..._sgeReadCache.keys()]) {
+    if (key.startsWith('cfg|') || key.startsWith('doc|cfg|')) _sgeReadCache.delete(key);
+  }
+  for (const key of [..._sgeReadInflight.keys()]) {
+    if (key.startsWith('cfg|') || key.startsWith('doc|cfg|')) _sgeReadInflight.delete(key);
+  }
+  return true;
+}
+
 function _sgeInvalidateSupabaseReadCache(table, reason) {
   _sgeReadCacheGeneration++;
   const matches = key => !table || key.startsWith(String(table) + '|') || key.startsWith('doc|' + String(table) + '|');
@@ -684,6 +703,11 @@ window._sgeGetCachedSupabaseDoc = getDoc;
 
 async function _assertAuthenticatedCfgRead(table) {
   if (table !== 'cfg') return;
+  if (_sgeCfgPermissionDeniedGeneration === _sgeReadCacheGeneration) {
+    const denied = new Error('Leitura remota de cfg bloqueada nesta sessão: o servidor já confirmou ausência de privilégio SELECT. Uma nova tentativa exige mudança de sessão, projecto ou Sync manual.');
+    denied.code = 'SGE_CFG_PERMISSION_DENIED';
+    throw denied;
+  }
   const result = await _supabaseClient.auth.getSession();
   const session = result && result.data && result.data.session;
   const expiresAt = Number(session && session.expires_at || 0);
@@ -715,7 +739,7 @@ function _sgeMakeSnapshot(rows) {
 }
 
 // ── getDocs ───────────────────────────────────────────────────────
-async function getDocs(queryOrColRef) {
+async function getDocs(queryOrColRef, options = {}) {
   if (!_supabaseClient) throw new Error('[SGE-v6] Supabase não inicializado');
   const col = queryOrColRef.col;
   const filters = queryOrColRef.filters || [];
@@ -723,7 +747,7 @@ async function getDocs(queryOrColRef) {
   const orderDir = queryOrColRef.orderDir || 'desc';
   const limitN = queryOrColRef.limitN || null;
   await _assertAuthenticatedCfgRead(col);
-  const cacheable = _SGE_READ_CACHE_TABLES.has(col);
+  const cacheable = !options.forceServer && _SGE_READ_CACHE_TABLES.has(col);
   const key = col + '|' + JSON.stringify([filters, orderByField, orderDir, limitN]);
   const now = Date.now();
   if (cacheable) {
@@ -747,12 +771,15 @@ async function getDocs(queryOrColRef) {
     const rows = await request;
     if (cacheable && cacheGeneration === _sgeReadCacheGeneration) _sgeReadCache.set(key, { rows: rows.map(_sgeCloneReadRow), expiresAt: Date.now() + _SGE_READ_CACHE_TTL_MS });
     return _sgeMakeSnapshot(rows);
+  } catch (error) {
+    if (col === 'cfg') _sgeMarkCfgPermissionDenied(error);
+    throw error;
   } finally {
     if (cacheable && _sgeReadInflight.get(key) === request) _sgeReadInflight.delete(key);
   }
 }
 
-async function getDocsFromServer(queryOrColRef) { return getDocs(queryOrColRef); }
+async function getDocsFromServer(queryOrColRef) { return getDocs(queryOrColRef, { forceServer: true }); }
 
 // ── getDoc ────────────────────────────────────────────────────────
 async function getDoc(docRef) {
@@ -778,15 +805,18 @@ async function getDoc(docRef) {
   const cacheGeneration = _sgeReadCacheGeneration;
   const request = (async () => {
     const { data, error } = await _supabaseClient.from(docRef.col).select('*').eq('id', docRef.id).maybeSingle();
-    if (error && error.code !== 'PGRST116') throw new Error(error.message);
+    if (error && error.code !== 'PGRST116') throw Object.assign(new Error(error.message), { code: error.code, status: error.status });
     return data || null;
   })();
   if (cacheable) _sgeReadInflight.set(key, request);
   try {
     const row = await request;
     if (cacheable && cacheGeneration === _sgeReadCacheGeneration) _sgeReadCache.set(key, { row: row ? _sgeCloneReadRow(row) : null, expiresAt: Date.now() + _SGE_READ_CACHE_TTL_MS });
-    const d = row ? _sbRowToDoc({ ...row }) : null;
+    const d = row ? _sbRowToDoc(_sgeCloneReadRow(row)) : null;
     return { exists: () => !!d, data: () => d, id: docRef.id };
+  } catch (error) {
+    if (docRef.col === 'cfg') _sgeMarkCfgPermissionDenied(error);
+    throw error;
   } finally {
     if (cacheable && _sgeReadInflight.get(key) === request) _sgeReadInflight.delete(key);
   }
@@ -857,6 +887,7 @@ async function setDoc(docRef, data, options) {
     .upsert(row, { onConflict: 'id' });
 
   if (error) throw new Error(error.message);
+  _sgeInvalidateSupabaseReadCache(docRef.col, 'local-setDoc');
 }
 
 // ── updateDoc ─────────────────────────────────────────────────────
@@ -884,6 +915,7 @@ async function updateDoc(docRef, partialData) {
     .upsert(row, { onConflict: 'id' });
 
   if (error) throw new Error(error.message);
+  _sgeInvalidateSupabaseReadCache(docRef.col, 'local-updateDoc');
 }
 
 // ── deleteDoc ─────────────────────────────────────────────────────
@@ -891,6 +923,7 @@ async function deleteDoc(docRef) {
   if (!_supabaseWrite) throw new Error('[SGE-v6] Supabase não inicializado');
   const { error } = await _supabaseWrite.from(docRef.col).delete().eq('id', docRef.id);
   if (error) throw new Error(error.message);
+  _sgeInvalidateSupabaseReadCache(docRef.col, 'local-deleteDoc');
 }
 
 // ── writeBatch ────────────────────────────────────────────────────
@@ -962,6 +995,9 @@ function writeBatch() {
       }
 
       await Promise.all(promises);
+      for (const col of new Set([...upsertByCol.keys(), ...deleteByCol.keys()])) {
+        _sgeInvalidateSupabaseReadCache(col, 'local-writeBatch');
+      }
     }
   };
   return batch;
@@ -1046,9 +1082,6 @@ function _muxGetOrCreate(col) {
   }
 
   async function _applyRealtimeEvent(listener, eventType, newRow, oldRow, notify = true) {
-    if (listener.ref && _SGE_READ_CACHE_TABLES.has(listener.ref.col)) {
-      _sgeInvalidateSupabaseReadCache(listener.ref.col, 'realtime-event');
-    }
     if (listener.needsRefresh) {
       await _refreshRealtimeListener(listener, notify);
       return;
@@ -1097,6 +1130,7 @@ function _muxGetOrCreate(col) {
   }
 
   async function _notifyAll(eventType, newRow, oldRow) {
+    if (_SGE_READ_CACHE_TABLES.has(col)) _sgeInvalidateSupabaseReadCache(col, 'realtime-event');
     for (const [, listener] of entry.listeners) {
       try {
         if (!listener.ready) {
@@ -1362,6 +1396,7 @@ window.cleanSupabaseData = cleanSupabaseData;
         db: { schema: 'public' }
       }
     );
+    _sgeInvalidateSupabaseReadCache(null, 'supabase-client-initialized-' + String(supabaseConfig.projectId || 'unknown'));
     if (_supabaseClient.auth && typeof _supabaseClient.auth.onAuthStateChange === 'function') {
       _supabaseClient.auth.onAuthStateChange(event => {
         if (['SIGNED_IN','SIGNED_OUT','TOKEN_REFRESHED','USER_UPDATED','PASSWORD_RECOVERY'].includes(event)) {
