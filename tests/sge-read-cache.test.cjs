@@ -58,3 +58,32 @@ test('as quatro Edge Functions incluem Access-Control-Max-Age sem alterar RLS', 
     assert.match(source, /Access-Control-Max-Age["']?\s*:\s*["']600["']/ , relative);
   }
 });
+
+test('leituras server-only ignoram cache e os pedidos em curso cacheados', () => {
+  assert.match(init, /async function getDocs\(queryOrColRef, options = \{\}\)/);
+  assert.match(init, /const cacheable = !options\.forceServer && _SGE_READ_CACHE_TABLES\.has\(col\)/);
+  assert.match(init, /getDocsFromServer\(queryOrColRef\) \{ return getDocs\(queryOrColRef, \{ forceServer: true \}\); \}/);
+});
+
+test('Realtime invalida também documentos individuais e escritas locais invalidam users/cfg', () => {
+  assert.match(init, /async function _notifyAll\(eventType, newRow, oldRow\) \{\s*if \(_SGE_READ_CACHE_TABLES\.has\(col\)\) _sgeInvalidateSupabaseReadCache\(col, 'realtime-event'\)/);
+  assert.match(init, /_sgeInvalidateSupabaseReadCache\(docRef\.col, 'local-setDoc'\)/);
+  assert.match(init, /_sgeInvalidateSupabaseReadCache\(docRef\.col, 'local-updateDoc'\)/);
+  assert.match(init, /_sgeInvalidateSupabaseReadCache\(docRef\.col, 'local-deleteDoc'\)/);
+  assert.match(init, /_sgeInvalidateSupabaseReadCache\(col, 'local-writeBatch'\)/);
+});
+
+test('uma falha PostgreSQL 42501 bloqueia novas leituras cfg até uma fronteira explícita', () => {
+  assert.match(init, /let _sgeCfgPermissionDenied = false/);
+  assert.match(init, /code !== '42501' && !\/permission denied for table cfg\/i\.test\(message\)/);
+  assert.match(init, /if \(_sgeCfgPermissionDenied\) \{/);
+  assert.match(init, /_sgeCfgPermissionDenied = false/);
+  assert.match(init, /manual-sync\|auth-\|supabase-client-bootstrap/);
+  assert.match(init, /Object\.assign\(new Error\(error\.message\), \{ code: error\.code, status: error\.status \}\)/);
+});
+
+test('o cache é limpo antes da validação do projecto activo', () => {
+  assert.match(init, /_sgeInvalidateSupabaseReadCache\(null, 'supabase-client-bootstrap'\);\s*\/\/ 1\. Determinar config activa/);
+  assert.match(init, /_sgeMarkCfgPermissionDenied\(cfgProbe\.error\)/);
+  assert.match(init, /project-validation-cfg-probe/);
+});
