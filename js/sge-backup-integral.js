@@ -260,10 +260,10 @@
       panel.querySelector('[data-role="bar"]').style.width=value+'%';
     } catch(error) { console.debug('[SGE] Painel de progresso indisponível:',error); }
   }
-  function finishProgress(title, detail, outcome) {
+  function finishProgress(title, detail, outcome, complete) {
     const currentPercent=_progressPanel?parseFloat(_progressPanel.querySelector('[data-role="percent"]').textContent)||0:0;
     const warning=outcome==='warning', failed=outcome===true;
-    updateProgress(title,detail,outcome?currentPercent:100);
+    updateProgress(title,detail,outcome&&!complete?currentPercent:100);
     if(_progressPanel) {
       const bar=_progressPanel.querySelector('[data-role="bar"]');
       if(bar) bar.style.background=warning?'#d69e2e':failed?'#dc6b6b':'#16a36a';
@@ -273,7 +273,7 @@
   function finishRestoreProgress(operation, result) {
     const status=result&&result.status;
     if(status==='committed') finishProgress(operation+' concluída','Restauro remoto confirmado',false);
-    else if(status==='committed_with_asset_errors') finishProgress(operation+' concluída com avisos','Dados confirmados; alguns ficheiros falharam','warning');
+    else if(status==='committed_with_asset_errors') finishProgress(operation+' concluída com avisos','Dados confirmados; alguns ficheiros falharam','warning',true);
     else if(status) {
       const details={
         blocked:'Diagnóstico bloqueou o restauro remoto',
