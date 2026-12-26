@@ -28,8 +28,8 @@ test('getDocs e getDoc partilham pedidos em curso e usam cache curta para users/
   assert.match(init, /_SGE_READ_CACHE_TTL_MS = 3000/);
   assert.match(init, /_sgeReadInflight\.get\(key\)/);
   assert.match(init, /in-flight-shared/);
-  assert.match(init, /_sgeReadCache\.set\(key, \{ rows: rows\.map\(_sgeCloneReadRow\), expiresAt: Date\.now\(\) \+ _SGE_READ_CACHE_TTL_MS \}\)/);
-  assert.match(init, /_sgeReadCache\.set\(key, \{ row: row \? _sgeCloneReadRow\(row\) : null/);
+  assert.match(init, /_sgeSetReadCache\(key, \{ rows: rows\.map\(_sgeCloneReadRow\), expiresAt: Date\.now\(\) \+ _SGE_READ_CACHE_TTL_MS \}\)/);
+  assert.match(init, /_sgeSetReadCache\(key, \{ row: row \? _sgeCloneReadRow\(row\) : null/);
   assert.match(init, /function _sgeCloneReadRow\(row\)/);
 });
 
@@ -114,4 +114,10 @@ test('o trace não expõe valores de filtros, IDs ou emails', () => {
   assert.match(init, /const safeDetail = detail && typeof detail === 'object'/);
   assert.match(init, /field: filter\[0\], operator: filter\[1\]/);
   assert.match(init, /key === 'id' \|\| key === 'ids' \|\| key === 'email' \|\| key === 'userId'/);
+});
+
+test('a cache curta remove entradas expiradas e limita a memória a 256 consultas', () => {
+  assert.match(init, /function _sgeSetReadCache\(key, value\)/);
+  assert.match(init, /entry\.expiresAt <= now/);
+  assert.match(init, /_sgeReadCache\.size >= 256/);
 });
