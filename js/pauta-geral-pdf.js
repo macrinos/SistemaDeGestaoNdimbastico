@@ -105,7 +105,7 @@
         });
         const obsHead=Array.from(top.cells).find(th=>String(th.textContent||'').includes('SITUAÇÃO'));
         if(obsHead)obsHead.textContent='OBSERVAÇÃO';
-        const obsCells=Array.from(body?.rows||[]).map(row=>row.cells[row.cells.length-1]);
+        const obsCells=Array.from(body?.rows||[]).map(row=>row.cells[row.cells.length-2]);
         obsCells.forEach(cell=>{if(cell)cell.textContent=String(cell.textContent||'').replace('Apto/a','APROVADO').replace('Não Apto/a','REPROVADO');});
         const honour=document.createElement('th');
         honour.rowSpan=2;honour.textContent='QUADRO DE HONRA';
