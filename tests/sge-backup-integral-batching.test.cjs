@@ -345,7 +345,7 @@ function extractCfgRestore() {
   const end = client.indexOf("for(const store of ['sync_queue','sync_deletions'])", start);
   assert.ok(start >= 0 && end > start, 'O bloco de restauro cfg deve existir.');
   const source = client.slice(start, end);
-  return new Function('parsed', 'local', 'dbPut', 'window', 'scrub',
+  return new Function('parsed', 'local', 'dbPut', 'window', 'scrub', 'updateProgress',
     'return (async () => {' + source + ' return { cfgByKey, mainSettings }; })();');
 }
 
@@ -368,7 +368,8 @@ test('a fotografia remota do ZIP prevalece sobre cfg local não pendente com tim
     },
     async (store, row) => { applied.push({ store, row }); },
     { _sgeApplyRemoteSettings: value => { appliedSettings = value; } },
-    testScrub
+    testScrub,
+    () => {}
   );
 
   assert.equal(result.mainSettings.v.escola, 'Escola da origem');
