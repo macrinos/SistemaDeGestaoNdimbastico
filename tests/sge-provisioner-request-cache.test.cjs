@@ -55,7 +55,7 @@ test('os estados HTTP 401, 403, 404, 409 e 500 mantêm semântica explícita', (
 test('erros 5xx ficam diagnosticáveis sem expor tokens ou segredos', () => {
   assert.match(edge, /function safeErrorDiagnostic\(error: unknown\)/);
   assert.match(edge, /Bearer\s+\[redacted\]/);
-  assert.match(edge, /client_secret\|secret_key\|password\|authorization/);
+  assert.match(edge, /client_secret\|secret_key\|secret\|password\|authorization\|code_verifier/);
   assert.match(edge, /if \(status >= 500\) \{[\s\S]*console\.error/);
   assert.match(edge, /OAuth callback failed/);
   assert.match(edge, /message: safeErrorDiagnostic\(error\)/);
@@ -63,7 +63,7 @@ test('erros 5xx ficam diagnosticáveis sem expor tokens ou segredos', () => {
 
 test('diagnósticos redigem Basic Authorization e segredos em JSON ou texto', () => {
   assert.match(edge, /Basic\\s\+\[A-Za-z0-9\+\/=._-\]\+/);
-  assert.match(edge, /\(\["']\?\(\?:access_token\|refresh_token\|client_secret\|secret_key\|password\|authorization\)/);
+  assert.match(edge, /\(\["']\?\(\?:access_token\|refresh_token\|client_secret\|secret_key\|secret\|password\|authorization\|code_verifier\|authorization_code\|oauth_code\|api_key\|apikey\|private_key\)/);
 });
 
 test('o refresh token rotativo fica actualizado na cache logo após a primeira escrita Vault', () => {
