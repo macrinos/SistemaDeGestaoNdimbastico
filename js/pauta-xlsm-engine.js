@@ -2184,7 +2184,7 @@
       if (!ref) continue;
       const value = cellText(doc, ref, pkg.sharedStrings || '');
       const normalized = norm(value);
-      if (!pautaCell && /pauta/.test(normalized) && /(n|no|num)/.test(normalized)) {
+      if (!pautaCell && /^pautan(?:o|umero)?/.test(normalized)) {
         pautaCell = ref;
         pautaText = value;
       }
