@@ -1325,7 +1325,9 @@ show();
   const metadata=['forcaTrabalhoMeta','forcaModeloVersion','formacaoAcademicaVersion','planificacaoDocenteAno','planificacaoDocenteMeta','mapasComplementaresMeta'];
   const known=['ano','ver','lastBackup','cfg','profs','forcaTrabalho','hs','planificacaoDocente','extra','dtm','hr','removedTeacherIds','removedTeacherAccountIds','_cloudUpdatedAt','_localUpdatedAt',...metadata];
   const unknownData=Object.keys(roster).some(key=>!known.includes(key)&&hasContent(roster[key]));
-  return (Array.isArray(roster.profs)&&roster.profs.length>0)||(Array.isArray(roster.forcaTrabalho)&&roster.forcaTrabalho.length>0)||(Array.isArray(roster.hs)&&roster.hs.length>0)||(Array.isArray(roster.planificacaoDocente)&&roster.planificacaoDocente.length>0)||(Array.isArray(roster.extra)&&roster.extra.length>0)||(roster.dtm&&typeof roster.dtm==='object'&&!Array.isArray(roster.dtm)&&Object.keys(roster.dtm).length>0)||(Array.isArray(roster.hr)&&JSON.stringify(roster.hr)!==JSON.stringify(HORARIOS_PADRAO))||metadata.some(key=>hasContent(roster[key]))||unknownData;
+  const operational=['profs','forcaTrabalho','hs','planificacaoDocente','extra','dtm','removedTeacherIds','removedTeacherAccountIds'];
+  const customHours=Array.isArray(roster.hr)?JSON.stringify(roster.hr)!==JSON.stringify(HORARIOS_PADRAO):hasContent(roster.hr);
+  return operational.some(key=>hasContent(roster[key]))||customHours||metadata.some(key=>hasContent(roster[key]))||unknownData;
  }
  const TEACHER_MCN_PROJECT_ID='rqmkhnzuovpcgrsbbcdm';
  const TEACHER_MCN_DEFAULT_CONFIG={projectId:TEACHER_MCN_PROJECT_ID,label:'SGE Escolar',supabaseUrl:'https://rqmkhnzuovpcgrsbbcdm.supabase.co',supabaseAnonKey:'sb_publishable_aXz9XD6Q-1yOeqgmMhKR4w_Q4jRiAGo'};
