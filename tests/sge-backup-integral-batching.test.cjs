@@ -88,3 +88,65 @@ test('o formato ZIP e os blocos de restauro de 500 linhas permanecem compatívei
   assert.match(client, /\['2\.0\.0','3\.0\.0'\]/);
   assert.match(client, /p_chunk_index:task\.index/);
 });
+
+function extractRequireVip() {
+  const start = edge.indexOf('async function requireVip(req:Request)');
+  const end = edge.indexOf('\n}', start) + 2;
+  assert.ok(start >= 0 && end > start);
+  return new Function('createClient', 'url', 'anon', 'admin', 'return (' + edge.slice(start, end) + ')');
+}
+
+function mockVip({ user, authError, profile, profileError }) {
+  let authCalls = 0, profileReads = 0;
+  const createClient = () => ({
+    auth: { getUser: async () => { authCalls++; return { data: { user }, error: authError || null }; } }
+  });
+  const admin = {
+    from(table) {
+      assert.equal(table, 'profiles');
+      return {
+        select() { return this; },
+        eq() { return this; },
+        maybeSingle: async () => { profileReads++; return { data: profile || null, error: profileError || null }; }
+      };
+    }
+  };
+  const factory = extractRequireVip();
+  return {
+    requireVip: factory(createClient, 'https://example.supabase.co', 'anon-test', admin),
+    get authCalls() { return authCalls; },
+    get profileReads() { return profileReads; }
+  };
+}
+
+test('a sessão expirada e um utilizador não VIP são rejeitados antes de ler o perfil', async () => {
+  const request = { headers: { get: () => 'Bearer test-token' } };
+  const expired = mockVip({ user: null, authError: new Error('expired') });
+  await assert.rejects(() => expired.requireVip(request), /Sessão inválida ou expirada/);
+  assert.equal(expired.authCalls, 1);
+  assert.equal(expired.profileReads, 0);
+
+  const nonVip = mockVip({ user: { id: 'u-2', email: 'other@example.com' } });
+  await assert.rejects(() => nonVip.requireVip(request), /Administrador VIP/);
+  assert.equal(nonVip.authCalls, 1);
+  assert.equal(nonVip.profileReads, 0);
+});
+
+test('o backup só aceita a conta VIP com perfil admin activo', async () => {
+  const request = { headers: { get: () => 'Bearer test-token' } };
+  const inactive = mockVip({
+    user: { id: 'vip-id', email: 'macrinondimba@gmail.com' },
+    profile: { id: 'vip-id', role: 'admin', status: 'disabled' }
+  });
+  await assert.rejects(() => inactive.requireVip(request), /Administrador VIP activo/);
+  assert.equal(inactive.profileReads, 1);
+
+  const active = mockVip({
+    user: { id: 'vip-id', email: 'macrinondimba@gmail.com' },
+    profile: { id: 'vip-id', role: 'admin', status: 'active' }
+  });
+  const user = await active.requireVip(request);
+  assert.equal(user.id, 'vip-id');
+  assert.equal(active.authCalls, 1);
+  assert.equal(active.profileReads, 1);
+});
