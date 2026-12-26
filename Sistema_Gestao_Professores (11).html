@@ -1263,7 +1263,7 @@ show();
   if(!ACTIVE_PROJECT_ID||!client)throw new Error('Não existe uma base Supabase activa e validada no SGE. Seleccione e valide uma base antes de sincronizar.');
   if(currentId!==ACTIVE_PROJECT_ID)throw new Error('A base de dados activa do SGE foi alterada. Feche e volte a abrir o Sistema de Gestão de Professores para ligar à nova base.');
  }
- let timer=null,booted=false,loading=false,syncing=false,lastRemoteAt=0,remoteGeneration=0,activeUserId='',remoteRosterExists=false,remoteRosterKnown=false,remoteRosterCount=0,remoteRosterHasOperationalData=false;
+ let timer=null,booted=false,loading=false,syncing=false,lastRemoteAt=0,remoteGeneration=0,activeUserId='',remoteRosterExists=false,remoteRosterKnown=false,remoteRosterHasOperationalData=false;
  const ROSTER_STATE_KEY=projectStorageKey('rh_prof_v2_ready');
  const LOCAL_DIRTY_KEY=projectStorageKey('rh_prof_v2_local_dirty');
  const btn=()=>document.getElementById('btn-cloud-sync');
@@ -1355,7 +1355,6 @@ show();
    }catch(_){}
    lastRemoteAt=Date.now();
    remoteRosterExists=true;
-   remoteRosterCount=DB.profs.length;
    remoteRosterHasOperationalData=rosterHasOperationalData(DB);
    status('✓ '+Number(result.teachers||DB.profs.length)+' registos e definições sincronizados. Perfis actualizados: '+Number(result.synced||0)+'. Contas removidas: '+Number(result.removed||0)+'.');
    return result;
@@ -1380,7 +1379,6 @@ show();
    try{pending=localStorage.getItem(PENDING_KEY)==='1';localDirty=localStorage.getItem(LOCAL_DIRTY_KEY)==='1';}catch(_){}
    if(remote&&Array.isArray(remote.profs)){
     remoteRosterExists=true;
-    remoteRosterCount=remote.profs.length;
     remoteRosterHasOperationalData=rosterHasOperationalData(remote);
     if(cloudRosterReady&&pending){
      if(autoSyncEnabled()){
@@ -1416,7 +1414,6 @@ show();
     }
    }else if(remote===null||remote===undefined){
     remoteRosterExists=false;
-    remoteRosterCount=0;
     remoteRosterHasOperationalData=false;
     cloudRosterReady=false;
     try{localStorage.removeItem(ROSTER_STATE_KEY);}catch(_){}
