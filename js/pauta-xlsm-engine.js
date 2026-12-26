@@ -2129,7 +2129,7 @@
     const key = norm(value);
     if (/^eja1?$/.test(key) || key === 'eja1') return 1001;
     if (key === 'eja2') return 1002;
-    const match = String(value || '').match(/\\d+/);
+    const match = String(value || '').match(/\d+/);
     return match ? Number(match[0]) : 900;
   }
   function calculatePautaNumber(allStudents, classCode, group, selectedShift) {
@@ -2144,7 +2144,7 @@
       const cls = String(student.classe || '').trim();
       const turma = String(student.turma || '').trim();
       if (!cls || !turma) return;
-      const key = cls + '\\u0000' + turma;
+      const key = cls + '\u0000' + turma;
       if (!grouped.has(key)) grouped.set(key, { classe: cls, turma, shifts: new Map() });
       const shift = pautaShiftKey(student.periodo);
       if (shift) {
@@ -2152,7 +2152,7 @@
         counts.set(shift, (counts.get(shift) || 0) + 1);
       }
     });
-    const selectedKey = selectedClass + '\\u0000' + selectedGroup;
+    const selectedKey = selectedClass + '\u0000' + selectedGroup;
     if (!grouped.has(selectedKey)) grouped.set(selectedKey, { classe: selectedClass, turma: selectedGroup, shifts: new Map() });
     const selected = grouped.get(selectedKey);
     selected.shifts.set(selectedShiftKey, Number.MAX_SAFE_INTEGER);
