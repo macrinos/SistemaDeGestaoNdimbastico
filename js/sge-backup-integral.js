@@ -383,7 +383,7 @@
         }
         cursor = data.next_cursor;
       }
-      if (errors.some(e => e.startsWith(table+':'))) continue;
+      if (errors.some(e => e.startsWith(table+':'))) break;
       if (rows.length !== expectedCount) {
         errors.push(table + ': exportação parcial ('+rows.length+'/'+expectedCount+').');
         continue;
