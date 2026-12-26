@@ -75,7 +75,7 @@ select jsonb_build_object('version',1,'schema','public',
     'primary_key',primary_key,'foreign_keys',foreign_keys,'other_constraints',other_constraints,'unique_indexes',unique_indexes,'rls_enabled',rls_enabled,'rls_forced',rls_forced,'policies',policies,'triggers',triggers) order by table_name),'[]'::jsonb))
 from tables;
 $function$
-
+;
 
 CREATE OR REPLACE FUNCTION public.sge_backup_restore_diagnose(p_restore_id uuid)
  RETURNS jsonb
@@ -270,5 +270,4 @@ begin
   ) where id=p_restore_id;
   return (select diagnostic from public.sge_backup_restore_jobs where id=p_restore_id);
 end;
-$function$
-
+$function$;
