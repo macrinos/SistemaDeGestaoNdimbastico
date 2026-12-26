@@ -21,7 +21,6 @@ body{display:flex;flex-direction:column;height:100vh}header{display:grid;grid-te
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script>
 const HORARIOS_PADRAO=['7:30/8:15','8:20/9:05','9:10/9:55','10:05/10:50','10:55/11:40','11:45/12:30'];
-const MCN_PROJECT_ID='rqmkhnzuovpcgrsbbcdm';
 function readActiveTeacherProject(){
  const activeId=String(localStorage.getItem('sge_active_database_project_id')||localStorage.getItem('sge_school_id')||'').trim();
  let registry=[];try{registry=JSON.parse(localStorage.getItem('sge_database_projects_v1')||'[]')}catch(_){}
