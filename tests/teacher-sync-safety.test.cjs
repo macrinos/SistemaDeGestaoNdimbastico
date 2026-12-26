@@ -36,7 +36,7 @@ test('a validação remota só é chamada pelo botão de sincronização manual'
 
 test('o envio bloqueia listas locais vazias ou inválidas', () => {
   assert.match(html, /if\(!Array\.isArray\(DB\.profs\)\)throw new Error/);
-  assert.match(html, /if\(DB\.profs\.length===0&&remoteRosterHasOperationalData\)throw new Error/);
+  assert.match(html, /if\(DB\.profs\.length===0&&remoteRosterHasOperationalData&&!allowSettingsOnlyForThisSave\)throw new Error/);
 });
 
 test('refreshRemote comunica falha e impede o envio subsequente', () => {
@@ -345,4 +345,10 @@ test('definições locais podem ser sincronizadas sem substituir um roster centr
   assert.match(fn, /localStorage\.setItem\(PENDING_KEY,'1'\)/);
   assert.match(fn, /: \(DB\.cfg&&typeof DB\.cfg==='object'&&!Array\.isArray\(DB\.cfg\)\?DB\.cfg:\{\}\)/);
   assert.match(html, /if\(DB\.profs\.length===0&&remoteRosterHasOperationalData\)throw new Error/);
+});
+
+test('a autorização para sincronizar apenas definições é consumida numa única tentativa', () => {
+  assert.match(html, /const allowSettingsOnlyForThisSave=settingsOnlySyncAllowed/);
+  assert.match(html, /settingsOnlySyncAllowed=false/);
+  assert.match(html, /!allowSettingsOnlyForThisSave/);
 });
