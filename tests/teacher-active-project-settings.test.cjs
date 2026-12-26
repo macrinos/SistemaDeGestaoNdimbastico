@@ -37,7 +37,7 @@ test('as definições são editadas no DB.cfg e guardadas localmente através do
 
 test('o Sync envia o roster completo, incluindo cfg, para a base activa', () => {
   const at = html.indexOf('async function saveRemote(options)');
-  const end = html.indexOf('async function refreshRemote()', at);
+  const end = html.indexOf('async function refreshRemote(options)', at);
   assert.ok(at >= 0 && end > at, 'saveRemote() não encontrada.');
   const save = html.slice(at, end);
   assert.match(save, /DB\.cfg=DB\.cfg&&typeof DB\.cfg==='object'&&!Array\.isArray\(DB\.cfg\)\?DB\.cfg:\{\}/);
@@ -66,4 +66,16 @@ test('o arranque continua sem consultas remotas e a validação ocorre apenas no
   assert.match(handler, /await validateRemoteAccess\(\)/);
   assert.match(handler, /await refreshRemote\(\)/);
   assert.match(handler, /await saveRemote\(\{manual:true\}\)/);
+});
+
+test('o Sync manual não provoca dois envios consecutivos quando há alterações pendentes', () => {
+  assert.match(html, /async function refreshRemote\(options\)/);
+  assert.match(html, /if\(!\(options&&options\.manual\)&&autoSyncEnabled\(\)\)/);
+  assert.match(html, /refreshRemote\(\{manual:true\}\)/);
+});
+
+test('alterações apenas às definições preservam o roster remoto quando a lista local está vazia', () => {
+  assert.match(html, /DB\.profs\.length===0&&remoteRosterHasOperationalData/);
+  assert.match(html, /DB=remote;[\s\S]*?DB\.cfg=Object\.assign\(\{\},DB\.cfg/);
+  assert.match(html, /if\(localYear\)DB\.ano=localYear/);
 });
