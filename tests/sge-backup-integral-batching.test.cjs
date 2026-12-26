@@ -173,3 +173,10 @@ test('o modelo de 113 mil linhas mantém todos os offsets e agrupa até 12 pági
     assert.ok(batches < oldInvocations * 0.2);
   }
 });
+
+test('a Edge Function distingue sessão inválida (401), utilizador não VIP (403) e erro interno (500)', () => {
+  assert.match(edge, /Sessão não autenticada\."\),\{status:401\}/);
+  assert.match(edge, /Sessão inválida ou expirada\."\),\{status:401\}/);
+  assert.match(edge, /Operação reservada ao Administrador VIP\."\),\{status:403\}/);
+  assert.match(edge, /const status=Number\(\(error as any\)\?\.status\)\|\|500/);
+});
