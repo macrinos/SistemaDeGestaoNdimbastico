@@ -188,125 +188,346 @@
     wrap.append(council,pedagogical,director);
     return wrap;
   }
-  function makePrintClone(group,sequence,year){
-    const source=$('pg-print-area');
-    if(!source)throw new Error('A Pauta Geral não foi carregada.');
-    const clone=source.cloneNode(true);
-    clone.removeAttribute('id');
-    clone.querySelectorAll('.no-print,button,details').forEach(el=>el.remove());
-    const table=clone.querySelector('table');
-    if(!table)throw new Error('A tabela de classificações da Pauta Geral não foi encontrada.');
-    const body=table.tBodies[0];
-    const subjectHeaders=Array.from(table.tHead?.rows?.[0]?.cells||[]).filter(cell=>Number(cell.colSpan||1)>1);
-    const expectedDiscCount=group.classe==='EJA1'?11:12;
-    if(subjectHeaders.length!==expectedDiscCount)
-      throw new Error('O modelo da pauta exige '+expectedDiscCount+' disciplinas; foram encontradas '+subjectHeaders.length+'.');
-    const rows=Array.from(body?.rows||[]);
-    if(rows.length!==group.alunos.length)
-      throw new Error('A lista impressa não coincide com a lista activa de alunos. Esperado: '+group.alunos.length+'; encontrado: '+rows.length+'.');
-    rows.slice(group.alunos.length).forEach(row=>row.remove());
-    addProcessColumn(table,group.alunos);
+  let templateBufferPromise=null,excelJsLoadPromise=null;
+  async function loadTemplateEngine(){
+    if(typeof window.ExcelJS!=='undefined'&&window.ExcelJS.Workbook)return;
+    if(!excelJsLoadPromise){
+      excelJsLoadPromise=new Promise((resolve,reject)=>{
+        const script=document.createElement('script');
+        script.src='https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';
+        script.async=true;
+        script.onload=()=>window.ExcelJS?.Workbook?resolve():reject(new Error('ExcelJS não disponibilizou a API Workbook.'));
+        script.onerror=()=>reject(new Error('Não foi possível carregar o motor do modelo Excel oficial.'));
+        document.head.appendChild(script);
+      }).catch(error=>{excelJsLoadPromise=null;throw error;});
+    }
+    await excelJsLoadPromise;
+  }
+  async function loadOfficialTemplate(){
+    await loadTemplateEngine();
+    if(!templateBufferPromise){
+      templateBufferPromise=fetch('https://raw.githubusercontent.com/macrinos/SistemaDeGestaoNdimbastico/main/modelo/Modelo%20de%20Pauta%20para%20PDF.xlsx',{cache:'no-cache'})
+        .then(response=>{if(!response.ok)throw new Error('Não foi possível obter o modelo oficial do Git ('+response.status+').');return response.arrayBuffer();})
+        .catch(error=>{templateBufferPromise=null;throw error;});
+    }
+    const buffer=await templateBufferPromise;
+    const workbook=new window.ExcelJS.Workbook();
+    await workbook.xlsx.load(buffer.slice(0));
+    return workbook;
+  }
+  function templateSheetName(classe){
+    return classe==='EJA1'?'1º Ano EJA':classe==='EJA2'?'2º Ano do EJA':classe==='9'?'9ª Classe':'7ª e 8ª Classe';
+  }
+  function cellValue(cell,value){cell.value=value==null?'':value;}
+  function colourHex(colour){
+    if(!colour)return '';
+    const raw=String(colour.argb||colour.rgb||'').replace(/^FF/i,'');
+    return /^[0-9a-f]{6}$/i.test(raw)?'#'+raw:'';
+  }
+  function excelBorder(side){
+    if(!side||!side.style)return '';
+    const style={hair:'0.35px',thin:'0.7px',medium:'1.2px',thick:'1.8px',double:'2px',dotted:'1px dashed',dashed:'1px dashed'}[side.style]||'0.7px';
+    const color=colourHex(side.color)||'#333';
+    return style+' solid '+color;
+  }
+  function excelCellCss(cell){
+    const s=cell.style||{},f=s.font||{},a=s.alignment||{},fill=s.fill||{},b=s.border||{};
+    const css=[];
+    if(f.name)css.push('font-family:'+String(f.name).replace(/[";]/g,'')+',Arial,sans-serif');
+    if(f.size)css.push('font-size:'+Number(f.size)+'pt');
+    if(f.bold)css.push('font-weight:bold');
+    if(f.italic)css.push('font-style:italic');
+    if(f.color&&colourHex(f.color))css.push('color:'+colourHex(f.color));
+    if(fill.type==='pattern'&&fill.pattern==='solid'&&colourHex(fill.fgColor))css.push('background-color:'+colourHex(fill.fgColor));
+    if(a.horizontal)css.push('text-align:'+({center:'center',left:'left',right:'right',fill:'justify',justify:'justify',centerContinuous:'center'}[a.horizontal]||'center'));
+    if(a.vertical)css.push('vertical-align:'+({middle:'middle',center:'middle',top:'top',bottom:'bottom'}[a.vertical]||'middle'));
+    if(a.wrapText)css.push('white-space:normal;overflow-wrap:anywhere');
+    else css.push('white-space:pre-wrap');
+    if(a.textRotation&&Number(a.textRotation)>0)css.push('writing-mode:vertical-rl;transform:rotate(180deg)');
+    ['top','right','bottom','left'].forEach(side=>{const v=excelBorder(b[side]);if(v)css.push('border-'+side+':'+v);});
+    if(s.numFmt&&typeof cell.value==='number')css.push('font-variant-numeric:tabular-nums');
+    css.push('box-sizing:border-box;padding:1px 2px');
+    return css.join(';');
+  }
+  function colWidthMm(width){
+    const w=Number(width);
+    return (Number.isFinite(w)&&w>0?w:8.43)*1.86;
+  }
+  function rowHeightPt(height){return Number.isFinite(Number(height))&&Number(height)>0?Number(height):13.2;}
+  function parseRange(range){
+    const m=String(range||'').match(/^([A-Z]+)(\d+):([A-Z]+)(\d+)$/i);
+    if(!m)return null;
+    const col=n=>{let v=0;for(const ch of n.toUpperCase())v=v*26+ch.charCodeAt(0)-64;return v;};
+    return {c1:col(m[1]),r1:Number(m[2]),c2:col(m[3]),r2:Number(m[4])};
+  }
+  function excelColumnName(n){
+    let out='';while(n){const r=(n-1)%26;out=String.fromCharCode(65+r)+out;n=Math.floor((n-1)/26);}return out;
+  }
+  function htmlCellText(value){
+    if(value==null)return '';
+    if(typeof value==='object'){
+      if(value.richText)return value.richText.map(x=>x.text||'').join('');
+      if(value.text)return String(value.text);
+      if(value.result!==undefined)return String(value.result??'');
+      return '';
+    }
+    return String(value);
+  }
+  function renderWorksheetHtml(ws){
+    const maxCol=ws.columnCount||ws.actualColumnCount||ws.columns.length;
+    const maxRow=ws.rowCount;
+    const visibleCols=[];
+    for(let c=1;c<=maxCol;c++)if(!ws.getColumn(c).hidden)visibleCols.push(c);
+    const mergeRanges=(ws.model?.merges||[]).map(parseRange).filter(Boolean);
+    const rowIndexes=Array.from({length:maxRow},(_,i)=>i+1);
+    const mergeByStart=new Map(),covered=new Set();
+    mergeRanges.forEach(m=>{
+      const cols=visibleCols.filter(c=>c>=m.c1&&c<=m.c2);
+      if(!cols.length)return;
+      const rows=rowIndexes.filter(r=>r>=m.r1&&r<=m.r2);
+      if(!rows.length)return;
+      const startKey=rows[0]+':'+cols[0];
+      mergeByStart.set(startKey,{rowspan:rows.length,colspan:cols.length});
+      rows.forEach((r,ri)=>cols.forEach((c,ci)=>{if(ri||ci)covered.add(r+':'+c);}));
+    });
+    const colgroup='<colgroup>'+visibleCols.map(c=>'<col style="width:'+colWidthMm(ws.getColumn(c).width).toFixed(2)+'mm">').join('')+'</colgroup>';
+    const rowsHtml=rowIndexes.map(r=>{
+      const row=ws.getRow(r),height=row.height||ws.properties.defaultRowHeight||13.2;
+      let cells='';
+      visibleCols.forEach(c=>{
+        if(covered.has(r+':'+c))return;
+        const cell=row.getCell(c),merge=mergeByStart.get(r+':'+c)||{rowspan:1,colspan:1};
+        let value=htmlCellText(cell.value);
+        if(value)value=esc(value).replace(/\n/g,'<br>');
+        const css=excelCellCss(cell);
+        cells+='<td rowspan="'+merge.rowspan+'" colspan="'+merge.colspan+'" style="'+css+'">'+value+'</td>';
+      });
+      return '<tr style="height:'+rowHeightPt(height)+'pt">'+cells+'</tr>';
+    }).join('');
+    return '<table class="sge-xlsx-template" style="width:420mm;table-layout:fixed;border-collapse:collapse;border-spacing:0;background:#fff;color:#111;font-family:Arial,sans-serif">'+colgroup+'<tbody>'+rowsHtml+'</tbody></table>';
+  }
+  function findTemplateFooterStart(ws){
+    for(let r=16;r<=ws.rowCount;r++){
+      for(let c=1;c<=ws.columnCount;c++){
+        const value=norm(htmlCellText(ws.getCell(r,c).value));
+        if(value.includes('rubrica do(a) professor')||value.includes('conselho de notas')||(value.includes('aos')&&(value.includes('catumbela')||value.includes('____'))))return r;
+      }
+    }
+    throw new Error('O modelo Excel não contém a zona de assinaturas esperada.');
+  }
+  function templateSubjectKey(value,disciplines){
+    const v=norm(value);
+    if(v.includes('port'))return disciplines.find(d=>norm(d).includes('portugues'))||'';
+    if(v.includes('estr'))return disciplines.find(d=>norm(d).includes('ingles')||norm(d).includes('frances'))||'';
+    if(v.includes('mat'))return disciplines.find(d=>norm(d)==='matematica')||'';
+    if(v.includes('bio'))return disciplines.find(d=>norm(d)==='biologia')||'';
+    if(v.includes('ed. fis')||v.includes('ed fis'))return disciplines.find(d=>norm(d).includes('ed')&&norm(d).includes('fisica'))||'';
+    if(v.includes('fis'))return disciplines.find(d=>norm(d)==='fisica')||'';
+    if(v.includes('qui'))return disciplines.find(d=>norm(d)==='quimica')||'';
+    if(v.includes('geo'))return disciplines.find(d=>norm(d)==='geografia')||'';
+    if(v.includes('hist'))return disciplines.find(d=>norm(d)==='historia')||'';
+    if(v.includes('emc'))return disciplines.find(d=>norm(d)==='emc')||'';
+    if(v.includes('evp'))return disciplines.find(d=>norm(d)==='evp')||'';
+    if(v.includes('lab'))return disciplines.find(d=>norm(d).includes('laboral'))||'';
+    return '';
+  }
+  function templateDataCapacity(ws,footer){
+    let count=0;
+    for(let r=16;r<footer;r++){
+      const populated=[1,2,3].some(c=>{
+        const value=ws.getCell(r,c).value;
+        return (typeof value==='string'&&value.trim().startsWith('='))||(value!==null&&value!==undefined&&String(value).trim()!=='');
+      });
+      if(!populated)break;
+      count++;
+    }
+    return count;
+  }
+  function setFooterValues(ws,classe,turma,sequence,year,period){
+    const cfg=window.S||{},signatureFormulaCells=[],footer=findTemplateFooterStart(ws);
+    for(let r=footer;r<=ws.rowCount;r++)for(let c=1;c<=ws.columnCount;c++){
+      const cell=ws.getCell(r,c),v=cell.value;
+      if(v&&typeof v==='object'&&v.formula)signatureFormulaCells.push({row:r,col:c,formula:String(v.formula)});
+      else if(typeof v==='string'&&v.trim().startsWith('='))signatureFormulaCells.push({row:r,col:c,formula:v.slice(1)});
+    }
+    const dateParts=[cfg.pautaLocal,cfg.pautaDia,cfg.pautaMes,cfg.pautaAno].map(x=>String(x||'').trim());
+    const dateText=dateParts.every(Boolean)?dateParts[0]+', AOS '+dateParts[1]+' DE '+dateParts[2]+' DE '+dateParts[3]:'__________________________, AOS _________ DE _________________________________ DE 20_______';
+    const classeLabel=classe==='EJA1'?'1.º ANO EJA':classe==='EJA2'?'2.º ANO EJA':classe+'.ª CLASSE';
+    for(let r=1;r<=ws.rowCount;r++)for(let c=1;c<=ws.columnCount;c++){
+      const cell=ws.getCell(r,c);
+      if(cell.value&&typeof cell.value==='object'&&cell.value.formula)cell.value=null;
+      else if(typeof cell.value==='string'&&cell.value.trim().startsWith('='))cell.value=null;
+    }
+    cellValue(ws.getCell('A4'),cfg.cab1||'');
+    cellValue(ws.getCell('A5'),cfg.escola||'');
+    cellValue(ws.getCell('A7'),'PAUTA Nº '+sequence+' / '+year);
+    cellValue(ws.getCell('A8'),'ANO LECTIVO: '+year+'                         '+classeLabel+'                         TURMA: '+turma+'                         PERÍODO: '+String(period||'').toUpperCase());
+    for(let r=1;r<=ws.rowCount;r++)for(let c=1;c<=ws.columnCount;c++){
+      const cell=ws.getCell(r,c);
+      if(typeof cell.value==='string'&&norm(cell.value).includes('aos')&&(norm(cell.value).includes('catumbela')||cell.value.includes('____')))cellValue(cell,dateText);
+    }
+    signatureFormulaCells.forEach(item=>{
+      if(item.formula.includes('J$5')||item.formula.includes('J5'))cellValue(ws.getCell(item.row,item.col),String(cfg.sped||'').trim());
+      else if(item.formula.includes('C$5')||item.formula.includes('C5'))cellValue(ws.getCell(item.row,item.col),String(cfg.dir||'').trim());
+    });
+    return {footer,dateText};
+  }
+  function imageBufferBase64(buffer){
+    if(!buffer)return '';
+    if(typeof buffer==='string')return buffer;
+    const bytes=buffer instanceof Uint8Array?buffer:new Uint8Array(buffer);
+    let binary='';
+    for(let i=0;i<bytes.length;i+=0x8000)binary+=String.fromCharCode(...bytes.subarray(i,Math.min(i+0x8000,bytes.length)));
+    return btoa(binary);
+  }
+  function addTemplateImages(ws,workbook,host){
+    if(typeof ws.getImages!=='function')return;
+    const images=ws.getImages()||[];
+    if(!images.length)return;
+    const visibleCols=[];
+    for(let c=1;c<=ws.columnCount;c++)if(!ws.getColumn(c).hidden)visibleCols.push(c);
+    const widths=visibleCols.map(c=>colWidthMm(ws.getColumn(c).width));
+    const totalWidth=widths.reduce((a,b)=>a+b,0)||1,scale=420/totalWidth;
+    const xAt=col=>{
+      const whole=Math.max(0,Math.floor(col)),fraction=col-whole;
+      let x=0;
+      for(let i=0;i<visibleCols.length;i++){
+        if(visibleCols[i]-1<whole)x+=widths[i];
+        else if(visibleCols[i]-1===whole){x+=widths[i]*fraction;break;}
+      }
+      return x*scale;
+    };
+    const yAt=row=>{
+      let y=0;
+      for(let r=1;r<=Math.floor(row);r++)y+=rowHeightPt(ws.getRow(r).height||13.2)*25.4/72;
+      const fraction=row-Math.floor(row);
+      y+=rowHeightPt(ws.getRow(Math.floor(row)+1).height||13.2)*25.4/72*fraction;
+      return y*scale;
+    };
+    images.forEach(item=>{
+      try{
+        const media=workbook.getImage(item.imageId),range=item.range||{};
+        if(!media||!media.buffer||!range.tl||!range.br)return;
+        const x=xAt(range.tl.col),y=yAt(range.tl.row);
+        const width=Math.max(1,xAt(range.br.col)-x),height=Math.max(1,yAt(range.br.row)-y);
+        const ext=String(media.extension||'png').toLowerCase();
+        const mime=ext==='jpg'||ext==='jpeg'?'image/jpeg':ext==='gif'?'image/gif':'image/png';
+        const img=document.createElement('img');
+        img.alt='';img.src='data:'+mime+';base64,'+imageBufferBase64(media.buffer);
+        img.style.cssText='position:absolute;left:'+x.toFixed(2)+'mm;top:'+y.toFixed(2)+'mm;width:'+width.toFixed(2)+'mm;height:'+height.toFixed(2)+'mm;object-fit:contain;pointer-events:none;';
+        host.appendChild(img);
+      }catch(error){console.warn('[SGE-PAUTA] Não foi possível reproduzir uma imagem do modelo Excel:',error);}
+    });
+  }
+  async function makePrintClone(group,sequence,year,notas){
     const model=MODEL_LAYOUTS[group.classe];
     if(!model)throw new Error('Não existe modelo oficial de pauta para a classe '+group.classe+'.');
-    if(model.kind==='exam')applyExamColumns(table,expectedDiscCount);
-    const topHead=table.tHead.rows[0];
-    const summaryHeads=Array.from(topHead.cells).slice(-2);
-    if(summaryHeads[0])summaryHeads[0].textContent='MÉDIA';
-    if(summaryHeads[1])summaryHeads[1].textContent='OBSERVAÇÃO';
-    const honourHead=document.createElement('th');
-    honourHead.rowSpan=table.tHead.rows.length;
-    honourHead.textContent='QUADRO DE HONRA';
-    honourHead.style.cssText=(summaryHeads[1]?.style.cssText||'')+';font-weight:bold;text-align:center';
-    topHead.appendChild(honourHead);
-    Array.from(body.rows).forEach(row=>{
-      const honourCell=document.createElement('td');
-      honourCell.textContent='';
-      honourCell.style.cssText='border:1px solid #555;text-align:center;font-family:Arial,sans-serif;font-size:14pt;';
-      row.appendChild(honourCell);
-    });
-
-    const tableWrap=table.parentElement;
-    const content=tableWrap?.parentElement;
-    if(!tableWrap||!content)throw new Error('Não foi possível localizar a área de impressão da tabela.');
-    tableWrap.style.cssText='width:100%;max-width:none;overflow:visible;margin:0;padding:0;';
-    content.style.cssText='width:100%;max-width:none;margin:0;padding:0;border:0;border-radius:0;background:#fff;color:#111;';
-    const oldSignatures=tableWrap.nextElementSibling;
-    if(oldSignatures)oldSignatures.remove();
-    content.appendChild(buildSignatures());
-
-    // Cabeçalho institucional original do SGE: não acrescentar um segundo título.
-    const heading=Array.from(clone.querySelectorAll('div')).find(el=>
-      el.children.length===0&&String(el.textContent||'').includes('NÚMERO'));
-    if(!heading)throw new Error('O cabeçalho oficial da Pauta Geral não foi encontrado.');
-    heading.style.fontFamily='Arial,sans-serif';
-    heading.style.fontSize='14pt';
-    heading.style.fontWeight='bold';
-    const headingPrefix=String(heading.textContent||'').split(/NÚMERO/i)[0];
-    heading.textContent=headingPrefix+'NÚMERO '+String(sequence)+' / '+String(year);
-    if(!String(heading.textContent||'').includes('NÚMERO '+String(sequence)+' / '+String(year)))
-      throw new Error('Não foi possível aplicar o número sequencial '+sequence+' ao cabeçalho oficial.');
-
-    clone.style.cssText='width:420mm;max-width:none;margin:0;padding:0;background:#fff;color:#111;box-sizing:border-box;font-family:Arial,sans-serif;';
-    clone.querySelectorAll('table').forEach(t=>{
-      t.style.cssText='width:420mm;max-width:none;table-layout:fixed;border-collapse:collapse;border-spacing:0;margin:0;font-family:Arial,sans-serif;';
-    });
-    const head=table.tHead;
-    Array.from(head?.rows||[]).forEach(row=>Array.from(row.cells).forEach(cell=>{
-      cell.style.fontFamily='Arial,sans-serif';
-      cell.style.fontSize='14pt';
-      cell.style.fontWeight='bold';
-      cell.style.padding='1px';
-      cell.style.lineHeight='1.05';
-      cell.style.whiteSpace='normal';
-      cell.style.overflowWrap='anywhere';
-      cell.style.border='1px solid #333';
-    }));
-    Array.from(body.rows).forEach(row=>{
-      Array.from(row.cells).forEach((cell,index)=>{
-        cell.style.fontFamily='Arial,sans-serif';
-        cell.style.fontSize=index===2?'16pt':'14pt';
-        cell.style.padding='1px 2px';
-        cell.style.lineHeight='1.05';
-        cell.style.border='1px solid #555';
-        cell.style.color='#111';
-        if(index===2){cell.style.fontWeight='normal';cell.style.whiteSpace='normal';}
-        else cell.style.textAlign='center';
-      });
-    });
-    // Larguras derivadas das 12 disciplinas e das 4/5 colunas definidas nos modelos XLSM.
-    const subjectCount=expectedDiscCount,subjectCols=subjectCount*model.subjectColumns;
-    const fixed=[12,18,88],summary=50;
-    const subjectWidth=(420-fixed.reduce((a,b)=>a+b,0)-summary)/subjectCols;
-    Array.from(body.rows).forEach(row=>{
-      Array.from(row.cells).forEach((cell,index)=>{
-        if(index===0)cell.style.width='12mm';
-        else if(index===1)cell.style.width='18mm';
-        else if(index===2)cell.style.width='88mm';
-        else if(index<3+subjectCols)cell.style.width=subjectWidth.toFixed(3)+'mm';
-        else cell.style.width=index===3+subjectCols?'14mm':index===4+subjectCols?'21mm':'15mm';
-      });
-    });
-    const firstHeaderRow=head.rows[0];
-    if(firstHeaderRow){
-      Array.from(firstHeaderRow.cells).forEach((cell,index)=>{
-        if(index===0)cell.style.width='12mm';
-        else if(index===1)cell.style.width='18mm';
-        else if(index===2)cell.style.width='88mm';
-        else if(index<3+subjectCount)cell.style.width=(subjectWidth*model.subjectColumns).toFixed(3)+'mm';
-        else cell.style.width=index===3+subjectCount?'14mm':index===4+subjectCount?'21mm':'15mm';
-      });
+    if(!Array.isArray(group.alunos)||!group.alunos.length)throw new Error('A turma não tem alunos activos.');
+    const workbook=await loadOfficialTemplate();
+    const ws=workbook.getWorksheet(templateSheetName(group.classe));
+    if(!ws)throw new Error('A folha do modelo oficial não foi encontrada: '+templateSheetName(group.classe)+'.');
+    const footer=findTemplateFooterStart(ws),firstDataRow=16,capacity=templateDataCapacity(ws,footer);
+    ws.getColumn(2).hidden=false;
+    if(group.alunos.length>capacity){
+      const extra=group.alunos.length-capacity;
+      ws.insertRows(footer,Array.from({length:extra},()=>[]),'i');
     }
-    if(head.rows[1])Array.from(head.rows[1].cells).forEach(cell=>cell.style.width=subjectWidth.toFixed(3)+'mm');
-    // O cabeçalho institucional e o título da pauta mantêm Arial e 14 pt.
-    clone.querySelectorAll(':scope > div').forEach(el=>{
-      el.style.maxWidth='none';
-      el.style.fontFamily='Arial,sans-serif';
+    const period=periodOf(group);
+    const info=setFooterValues(ws,group.classe,group.turma,sequence,year,period);
+    const notesMap=window._buildNotasMap(notas);
+    const disciplines=window.discs(group.alunos[0]);
+    const subjectColumns=model.subjectColumns;
+    const subjects=[];
+    for(let col=4;col<=ws.columnCount;col+=subjectColumns){
+      const raw=htmlCellText(ws.getCell(14,col).value||ws.getCell(13,col).value);
+      if(!raw)break;
+      const disc=templateSubjectKey(raw,disciplines);
+      subjects.push({col,disc});
+    }
+    const expected=group.classe==='EJA1'?11:12;
+    if(disciplines.length!==expected)throw new Error('O SGE disponibilizou '+disciplines.length+' disciplinas para '+group.classe+'; eram esperadas '+expected+'.');
+    if(subjects.length!==12)throw new Error('O modelo Excel oficial deve conter 12 grupos disciplinares; foram encontrados '+subjects.length+'.');
+    const averageDisciplines=new Set((group.classe==='EJA1'||group.classe==='EJA2')
+      ?disciplines.filter(d=>norm(d)!=='ed fisica'):disciplines);
+    group.alunos.forEach((student,index)=>{
+      let neg=0,sem=0,averageTotal=0;
+      const row=firstDataRow+index;
+      cellValue(ws.getCell(row,1),index+1);
+      cellValue(ws.getCell(row,2),student.processo||'');
+      cellValue(ws.getCell(row,3),student.nome||'');
+      subjects.forEach(({col,disc})=>{
+        if(!disc)return;
+        const n=window.getN_map(notesMap,student.id,disc,year);
+        const mfd=window.calcMFD(n.mt1,n.mt2,n.mt3);
+        let official=null;
+        if(model.kind==='transition'){
+          official=window._sgeNotaFinalOficial(student,disc,n,year,mfd,false);
+          const vals=[n.mt1,n.mt2,n.mt3,official];
+          vals.forEach((v,i)=>cellValue(ws.getCell(row,col+i),v==null?'':v));
+        }else{
+          const mfed=window.calcNotaFinalEJA({...n,rec:null},mfd);
+          official=window._sgeNotaFinalOficial(student,disc,n,year,mfd,true);
+          const vals=[mfd,n.ne,mfed,n.rec,official];
+          vals.forEach((v,i)=>cellValue(ws.getCell(row,col+i),v==null?'':v));
+        }
+        if(official==null)sem++;else if(Number(official)<10)neg++;
+        if(averageDisciplines.has(disc))averageTotal+=official==null?0:Number(official);
+      });
+      const isExam=model.kind==='exam';
+      const situation=sem>=5?'Desistido/a':(neg>0?(isExam?'Não Apto/a':'Não Transita'):(isExam?'Apto/a':'Transita'));
+      const divisor=group.classe==='EJA1'||group.classe==='EJA2'?11:disciplines.length;
+      const rawAverage=divisor?averageTotal/divisor:0;
+      const average=isExam?Math.round(rawAverage):Math.round(rawAverage*100)/100;
+      const avgHeaderCol=(()=>{for(let c=1;c<=ws.columnCount;c++)if(norm(htmlCellText(ws.getCell(15,c).value))==='media')return c;return null;})();
+      const honourCol=(()=>{for(let c=1;c<=ws.columnCount;c++)if(norm(htmlCellText(ws.getCell(15,c).value)).includes('quadro de honra'))return c;return null;})();
+      const obsCol=(()=>{for(let c=1;c<=ws.columnCount;c++)if(norm(htmlCellText(ws.getCell(15,c).value))==='observacao')return c;return null;})();
+      if(avgHeaderCol)cellValue(ws.getCell(row,avgHeaderCol),average);
+      if(obsCol)cellValue(ws.getCell(row,obsCol),situation);
+      if(honourCol)cellValue(ws.getCell(row,honourCol),'');
     });
-    clone.querySelectorAll('img').forEach(img=>{img.style.maxWidth='none';img.style.objectFit='contain';});
-    return clone;
+
+    // Remove do PDF todas as linhas de alunos vazias; mantém integralmente o rodapé original.
+    const keepRows=[];
+    for(let r=1;r<firstDataRow+group.alunos.length;r++)keepRows.push(r);
+    for(let r=footer+(group.alunos.length>capacity?group.alunos.length-capacity:0);r<=ws.rowCount;r++)keepRows.push(r);
+    const keep=new Set(keepRows);
+    const html=renderWorksheetHtmlFiltered(ws,keep);
+    const host=document.createElement('div');
+    host.className='sge-pauta-modelo-excel';
+    host.style.cssText='position:relative;width:420mm;max-width:none;margin:0;padding:0;background:#fff;color:#111;font-family:Arial,sans-serif;box-sizing:border-box;';
+    host.innerHTML=html;
+    addTemplateImages(ws,workbook,host);
+    return host;
   }
-  async function pdfBlob(group,sequence,year){
-    const clone=makePrintClone(group,sequence,year);
+  function renderWorksheetHtmlFiltered(ws,keepRows){
+    const maxCol=ws.columnCount,visibleCols=[];
+    for(let c=1;c<=maxCol;c++)if(!ws.getColumn(c).hidden)visibleCols.push(c);
+    const rowIndexes=[...keepRows].sort((a,b)=>a-b),merges=(ws.model?.merges||[]).map(parseRange).filter(Boolean);
+    const mergeByStart=new Map(),covered=new Set();
+    merges.forEach(m=>{
+      const cols=visibleCols.filter(c=>c>=m.c1&&c<=m.c2),rows=rowIndexes.filter(r=>r>=m.r1&&r<=m.r2);
+      if(!cols.length||!rows.length)return;
+      mergeByStart.set(rows[0]+':'+cols[0],{rowspan:rows.length,colspan:cols.length,masterRow:m.r1,masterCol:m.c1});
+      rows.forEach((r,ri)=>cols.forEach((c,ci)=>{if(ri||ci)covered.add(r+':'+c);}));
+    });
+    const totalWidth=visibleCols.reduce((sum,c)=>sum+colWidthMm(ws.getColumn(c).width),0)||1;
+    const colgroup='<colgroup>'+visibleCols.map(c=>'<col style="width:'+((colWidthMm(ws.getColumn(c).width)/totalWidth)*100).toFixed(4)+'%">').join('')+'</colgroup>';
+    const body=rowIndexes.map(r=>{
+      const row=ws.getRow(r),height=row.height||13.2;
+      let cells='';
+      visibleCols.forEach(c=>{
+        if(covered.has(r+':'+c))return;
+        const merge=mergeByStart.get(r+':'+c)||{rowspan:1,colspan:1};
+        const cell=merge.masterRow?ws.getCell(merge.masterRow,merge.masterCol):row.getCell(c);
+        const value=htmlCellText(cell.value);
+        cells+='<td rowspan="'+merge.rowspan+'" colspan="'+merge.colspan+'" style="'+excelCellCss(cell)+'">'+(value?esc(value).replace(/\n/g,'<br>'):'')+'</td>';
+      });
+      return '<tr style="height:'+rowHeightPt(height)+'pt">'+cells+'</tr>';
+    }).join('');
+    return '<table style="width:420mm;table-layout:fixed;border-collapse:collapse;border-spacing:0;background:#fff;color:#111;font-family:Arial,sans-serif">'+colgroup+'<tbody>'+body+'</tbody></table>';
+  }
+  async function pdfBlob(group,sequence,year,notas){
+    const clone=await makePrintClone(group,sequence,year,notas);
     const host=document.createElement('div');
     host.style.cssText='position:fixed;left:-30000px;top:0;width:420mm;margin:0;padding:0;background:#fff;z-index:-1;';
     host.appendChild(clone);document.body.appendChild(host);
@@ -338,8 +559,9 @@
       if(!sequence)throw new Error('Não foi possível determinar o número sequencial desta pauta.');
       const year=String(window.S?.ano||'').trim();
       if(!year)throw new Error('O ano lectivo activo não está definido.');
-      await renderGroup(group,sequence);
-      const blob=await pdfBlob(group,sequence,year);
+      await window._sgeExigirDecisoesConselhoActualizadas?.(year);
+      const notas=await window.getAllNotasAno();
+      const blob=await pdfBlob(group,sequence,year,notas);
       const url=URL.createObjectURL(blob),a=document.createElement('a');
       a.href=url;a.download='Pauta_'+safeName(group.classe)+'_'+safeName(group.turma)+'_'+safeName(year)+'.pdf';
       document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
@@ -357,11 +579,12 @@
       if(!groups.length)throw new Error('Não existem alunos activos para gerar pautas.');
       const sequences=sequenceGroups(groups),year=String(window.S?.ano||'').trim();
       if(!year)throw new Error('O ano lectivo activo não está definido.');
+      await window._sgeExigirDecisoesConselhoActualizadas?.(year);
+      const notas=await window.getAllNotasAno();
       const zip=new window.JSZip();
       for(let i=0;i<groups.length;i++){
         const group=groups[i],sequence=sequences.get(group.classe+'\u0000'+group.turma);
-        await renderGroup(group,sequence);
-        const blob=await pdfBlob(group,sequence,year);
+        const blob=await pdfBlob(group,sequence,year,notas);
         const folder=group.classe==='EJA1'?'1º Ano EJA':group.classe==='EJA2'?'2º Ano EJA':group.classe+'ª Classe';
         zip.folder(safeName(folder)).file('Pauta_'+safeName(group.turma)+'_'+safeName(year)+'.pdf',blob);
       }
