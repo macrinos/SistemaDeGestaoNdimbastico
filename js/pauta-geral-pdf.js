@@ -310,7 +310,7 @@
     for(let r=16;r<=ws.rowCount;r++){
       for(let c=1;c<=ws.columnCount;c++){
         const value=norm(htmlCellText(ws.getCell(r,c).value));
-        if(value.includes('rubrica do(a) professor')||value.includes('conselho de notas')||value.includes('catumbela, aos'))return r;
+        if(value.includes('rubrica do(a) professor')||value.includes('conselho de notas')||(value.includes('aos')&&(value.includes('catumbela')||value.includes('____'))))return r;
       }
     }
     throw new Error('O modelo Excel não contém a zona de assinaturas esperada.');
@@ -364,7 +364,7 @@
     cellValue(ws.getCell('A8'),'ANO LECTIVO: '+year+'                         '+classeLabel+'                         TURMA: '+turma+'                         PERÍODO: '+String(period||'').toUpperCase());
     for(let r=1;r<=ws.rowCount;r++)for(let c=1;c<=ws.columnCount;c++){
       const cell=ws.getCell(r,c);
-      if(typeof cell.value==='string'&&/^[\s_]*catumbela,\s*aos/i.test(cell.value))cellValue(cell,dateText);
+      if(typeof cell.value==='string'&&norm(cell.value).includes('aos')&&(norm(cell.value).includes('catumbela')||cell.value.includes('____')))cellValue(cell,dateText);
     }
     signatureFormulaCells.forEach(item=>{
       if(item.formula.includes('J$5')||item.formula.includes('J5'))cellValue(ws.getCell(item.row,item.col),String(cfg.sped||'').trim());
