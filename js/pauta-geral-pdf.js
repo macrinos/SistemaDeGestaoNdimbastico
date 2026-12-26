@@ -166,7 +166,8 @@
       content.style.border='0';
       content.style.borderRadius='0';
       content.style.margin='0';
-      const oldSignatures=content.lastElementChild;
+      const tableWrap=content.querySelector('div[style*="overflow-x"]');
+      const oldSignatures=tableWrap?.nextElementSibling;
       if(oldSignatures) oldSignatures.remove();
 
       const cfg=window.S||{};
@@ -174,7 +175,7 @@
       const dia=String(cfg.pautaDia||'').trim();
       const mes=String(cfg.pautaMes||'').trim();
       const data=local&&dia&&mes&&cfg.pautaAno
-        ? local+', aos '+dia+' de '+mes+' de '+mes+' de '+String(cfg.pautaAno)
+        ? local+', aos '+dia+' de '+mes+' de '+String(cfg.pautaAno)
         : '___________________________, aos _____ de _______________________ de _________';
       const signatures=document.createElement('div');
       signatures.style.cssText='display:grid;grid-template-columns:1fr 1.2fr 1fr;align-items:end;gap:18px;width:100%;margin:12px 0 0;padding:0;color:#111;font-family:"Times New Roman",serif;font-size:10pt;break-inside:avoid;page-break-inside:avoid;';
