@@ -165,6 +165,7 @@ function safeErrorDiagnostic(error: unknown) {
   const raw = error instanceof Error ? error.message : String(error || "unknown error");
   return raw
     .replace(/Bearer\s+[^\s]+/gi, "Bearer [redacted]")
+    .replace(/("(?:access_token|refresh_token|client_secret|secret_key|password|authorization)"\s*:\s*")[^"]+(")/gi, "$1[redacted]$2")
     .replace(/(access_token|refresh_token|client_secret|secret_key|password|authorization)\s*[:=]\s*[^,\s}]+/gi, "$1=[redacted]")
     .slice(0, 400);
 }
