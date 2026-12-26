@@ -190,7 +190,7 @@ function createBatchRunner() {
     .replace(',rows:unknown[]=[];', ',rows=[];')
     .replace('let pageRows:unknown[]=[];', 'let pageRows=[];')
     .replace(' as unknown[]', '');
-  return new Function('body', 'admin', 'TABLES', 'EXCLUDED', 'response', 'scrub', 'performance', 'AbortSignal',
+  return new Function('body', 'admin', 'TABLES', 'EXCLUDED', 'response', 'scrub', 'performance', 'AbortSignal', 'TextEncoder',
     'return (async () => {' + source + ' return null; })();');
 }
 
@@ -235,7 +235,8 @@ async function runBatch(runner, rows, serverMaxRows, cursor = null, options = {}
     (status, data) => ({ status, data }),
     value => value,
     { now: (() => { let n = 0; return () => n++; })() },
-    { timeout: () => ({ aborted: false }) }
+    { timeout: () => ({ aborted: false }) },
+    class TestTextEncoder { encode(value) { return new Uint8Array(String(value).length); } }
   );
   return result;
 }
