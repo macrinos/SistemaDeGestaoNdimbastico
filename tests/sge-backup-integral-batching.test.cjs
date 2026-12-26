@@ -187,7 +187,7 @@ function createBatchRunner() {
   const end = edge.indexOf('if(body.action!=="export_page")', start);
   assert.ok(start >= 0 && end > start);
   const source = edge.slice(start, end)
-    .replace('const rows:unknown[]=[];', 'const rows=[];')
+    .replace(',rows:unknown[]=[];', ',rows=[];')
     .replace('let pageRows:unknown[]=[];', 'let pageRows=[];')
     .replace(' as unknown[]', '');
   return new Function('body', 'admin', 'TABLES', 'EXCLUDED', 'response', 'scrub', 'performance', 'AbortSignal',
@@ -220,7 +220,7 @@ function createMockAdmin(rows, serverMaxRows, options = {}) {
           });
         }
       };
-      return { select: query.select.bind(query) };
+      return query;
     }
   };
 }
