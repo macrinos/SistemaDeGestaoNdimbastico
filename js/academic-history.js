@@ -1339,7 +1339,7 @@ async function getYearData(year){
  const client=sb();
  if(!client||typeof client.from!=='function')throw new Error('Ligação ao Supabase indisponível.');
  const enrollments=await fetchHistoryRows(client,'academic_history_enrollments',
-  'id,academic_student_id,curriculum_id,school_year,class_code,group_name,order_number,order_number_source,shift,learning_path,foreign_language,director_name,attempt_number,final_status,final_observation,source_file_name,source_sheet,source_row,record_source',
+  'id,academic_student_id,curriculum_id,school_year,class_code,group_name,order_number,order_number_source,shift,learning_path,foreign_language,attempt_number,final_status,final_observation,source_file_name,source_sheet,source_row,record_source',
   q=>q.eq('school_year',key));
  return materializeHistoryEnrollments(enrollments);
 }
@@ -1350,7 +1350,7 @@ async function getStudentHistoryByAcademicId(academicStudentId){
  const client=sb();
  if(!client||typeof client.from!=='function')throw new Error('Ligação ao Supabase indisponível.');
  const enrollments=await fetchHistoryRows(client,'academic_history_enrollments',
-  'id,academic_student_id,curriculum_id,school_year,class_code,group_name,order_number,order_number_source,shift,learning_path,foreign_language,director_name,attempt_number,final_status,final_observation,source_file_name,source_sheet,source_row,record_source',
+  'id,academic_student_id,curriculum_id,school_year,class_code,group_name,order_number,order_number_source,shift,learning_path,foreign_language,attempt_number,final_status,final_observation,source_file_name,source_sheet,source_row,record_source',
   q=>q.eq('academic_student_id',key));
  return materializeHistoryEnrollments(enrollments);
 }
