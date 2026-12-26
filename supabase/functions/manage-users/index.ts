@@ -336,7 +336,7 @@ Deno.serve(async(req:Request)=>{
 
   // Enforcement central: não confiar apenas nos botões da interface.
   const controlledOperation = action==="get_teacher_roster" ? "teacher_roster_read"
-    : action==="save_teacher_roster" || action==="restore_mcn_teacher_roster" ? "teacher_roster_write"
+    : action==="save_teacher_roster" || action==="save_teacher_settings" || action==="restore_mcn_teacher_roster" ? "teacher_roster_write"
     : action==="sync_teachers" ? "teacher_sync" : null;
   if(controlledOperation && !isVip){
    const {data:rules,error:rulesError}=await db.from("sge_log_control_rules")
@@ -354,6 +354,36 @@ Deno.serve(async(req:Request)=>{
   if(action==="get_teacher_roster"){
    const {data:row,error}=await db.from("teachers").select("data,updated_at").eq("id","main").maybeSingle();if(error)throw error;
    return response(200,{roster:row?.data||null,updated_at:row?.updated_at||null});
+  }
+  if(action==="save_teacher_settings"){
+   const incoming=b.settings;
+   if(!incoming||typeof incoming!=="object"||Array.isArray(incoming))return response(400,{error:"Definições inválidas."});
+   if(!incoming.cfg||typeof incoming.cfg!=="object"||Array.isArray(incoming.cfg))return response(400,{error:"A configuração das definições é inválida."});
+   const ano=str(incoming.ano,30);
+   if(!ano)return response(400,{error:"O ano lectivo não pode ficar vazio."});
+   const cfg=JSON.parse(JSON.stringify(incoming.cfg));
+   const {data:old,error:oldError}=await db.from("teachers").select("data,updated_at").eq("id","main").maybeSingle();
+   if(oldError)throw oldError;
+   let next:any;
+   if(old?.data!==null&&old?.data!==undefined){
+    if(typeof old.data!=="object"||Array.isArray(old.data))return response(409,{error:"Os dados centrais dos professores têm um formato inválido. As definições não foram alteradas."});
+    next=JSON.parse(JSON.stringify(old.data));
+   }else next={profs:[]};
+   next.ano=ano;
+   next.cfg=cfg;
+   const updatedAt=new Date().toISOString();
+   if(old){
+    let updateQuery=db.from("teachers").update({data:next,updated_at:updatedAt}).eq("id","main");
+    updateQuery=old.updated_at===null?updateQuery.is("updated_at",null):updateQuery.eq("updated_at",old.updated_at);
+    const {data:saved,error:saveError}=await updateQuery.select("updated_at").maybeSingle();
+    if(saveError)throw saveError;
+    if(!saved)return response(409,{error:"A lista central foi alterada noutro dispositivo enquanto guardava as definições. Actualize a lista e tente novamente. Nenhum dado foi substituído."});
+    return response(200,{saved:true,settings_only:true,updated_at:saved.updated_at||updatedAt});
+   }
+   const {data:saved,error:saveError}=await db.from("teachers").insert({id:"main",data:next,updated_at:updatedAt}).select("updated_at").maybeSingle();
+   if(saveError){if(saveError.code==="23505")return response(409,{error:"Outro dispositivo criou a lista central enquanto guardava as definições. Tente novamente."});throw saveError;}
+   if(!saved)throw new Error("O servidor não confirmou a gravação das definições.");
+   return response(200,{saved:true,settings_only:true,updated_at:saved.updated_at||updatedAt});
   }
   if(action==="reconcile_deleted_teacher"){
    if(!isVip)return response(403,{error:"Apenas o Administrador VIP pode regularizar referências de professores eliminados."});
