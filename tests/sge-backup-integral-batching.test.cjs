@@ -43,6 +43,9 @@ test('cada invocação limita páginas, bytes e tempo e devolve cursor de contin
   assert.match(batch, /Math\.min\(12,Number\(body\.max_pages\)\|\|8\)/);
   assert.match(batch, /Math\.min\(8\*1024\*1024,Number\(body\.max_bytes\)\|\|5\*1024\*1024\)/);
   assert.match(batch, /Math\.min\(10000,Number\(body\.max_ms\)\|\|8500\)/);
+  assert.match(batch, /AbortSignal\.timeout/);
+  assert.match(batch, /signal\.aborted&&pages>0/);
+  assert.match(batch, /pageTimedOut\|\|batchBudgetReached/);
   assert.match(batch, /next_cursor:complete\?null:\{table,offset,total,page_size:pageSize\}/);
   assert.match(batch, /complete,next_cursor/);
   assert.match(client, /max_pages:12/);
