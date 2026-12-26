@@ -590,7 +590,7 @@ async function previewCertificado(aid) {
   const processo  = Sv.certProcessoNum || '____';
   const livro     = Sv.certLivroNum    || '____';
   const conferido = Sv.certConferido   || '____________________';
-  const colegio   = Sv.certColegio     || Sv.cab5 || Sv.escola || '____________________';
+  const colegio   = Sv.escola || '____________________';
   const munEsc    = Sv.certMunicipioEscola || Sv.pautaLocal || '____________________';
   const dirNome   = Sv.dir             || '____________________';
   const anoLect   = Sv.ano             || a.anoLectivo || '____/____';
@@ -743,7 +743,7 @@ async function exportarCertExcel() {
     const processo  = Sv.certProcessoNum || a.processo || '';
     const livro     = Sv.certLivroNum    || '';
     const conferido = Sv.certConferido   || '';
-    const colegio   = Sv.certColegio     || Sv.cab5 || Sv.escola || '';
+    const colegio   = Sv.escola || '';
     const munEsc    = Sv.certMunicipioEscola || Sv.pautaLocal || '';
     const dirNome   = Sv.dir             || '';
     const anoLect   = Sv.ano             || a.anoLectivo || '';
@@ -759,7 +759,7 @@ async function exportarCertExcel() {
     const cab2 = Sv.cab2||'';
     const cab3 = Sv.cab3||'';
     const cab4 = Sv.cab4||'';
-    const cab5 = Sv.cab5||colegio;
+    const cab5 = Sv.escola||'';
 
     // Calcular colunas do ciclo (cabeçalho da tabela)
     const colHeaders = ['Disciplinas'];
