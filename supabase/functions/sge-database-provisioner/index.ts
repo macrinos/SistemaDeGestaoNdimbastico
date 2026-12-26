@@ -24,9 +24,13 @@ const admin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
   auth: { persistSession: false, autoRefreshToken: false }
 });
 
-const MIGRATION_SOURCE_COMMIT = "e68a307125fe4cb182e4f771e50687c61fad2a72";
-const MIGRATION_PATCH_COMMIT = "8c105d169859ecd0f244a5088533379c15159bb2";
-const RESET_GENERATION_MIGRATION_PATH = "supabase/migrations/20261225090000_sge_reset_generation_rpc.sql";
+const BASE_MIGRATION_SOURCE_COMMIT = "e68a307125fe4cb182e4f771e50687c61fad2a72";
+const MIGRATION_SOURCE_COMMIT = "d1f04c375f40d0532a4d8da7a8b51c4a670bf11";
+const EDGE_FUNCTION_SOURCE_COMMIT = "d1f04c375f40d0532a4d8da7a8b51c4a670bf11";
+const LEGACY_ONLY_MIGRATION_PATHS = new Set([
+  "supabase/migrations/20261221094229_validate_current_student_identity.sql",
+  "supabase/migrations/20261222203221_sge_flexible_note_permissions_and_audit.sql"
+]);
 const MIGRATION_PATHS = [
   "supabase/migrations/20261220000841_mcn_rebuild_01_academic_history_tables.sql",
   "supabase/migrations/20261220000848_mcn_rebuild_02_academic_year_and_core_tables.sql",
@@ -82,18 +86,18 @@ const MIGRATION_PATHS = [
   "supabase/migrations/20261220103052_enable_sge_realtime_publication.sql",
   "supabase/migrations/20261221094229_validate_current_student_identity.sql",
   "supabase/migrations/20261221210157_bloqueio_notas_professores.sql",
-  "supabase/migrations/20261222031937_sge_incremental_sync_change_log.sql",
-  "supabase/migrations/20261222040729_academic_history_validate_current_student_name.sql",
-  "supabase/migrations/20261222050915_20261223010000_academic_year_archive_storage.sql",
-  "supabase/migrations/20261222050916_20261223020000_academic_year_restore_transaction.sql",
-  "supabase/migrations/20261222050917_20261223030000_academic_year_preventive_recovery.sql",
+  "supabase/migrations/20261222120000_academic_history_validate_current_student_name.sql",
   "supabase/migrations/20261222175442_sge_minipauta_scoped_note_sync.sql",
   "supabase/migrations/20261222181606_sge_note_field_level_sync_and_least_privilege.sql",
   "supabase/migrations/20261222181755_sge_note_sync_input_validation.sql",
   "supabase/migrations/20261222183303_sge_minipauta_partial_field_sync.sql",
   "supabase/migrations/20261222183705_sge_minipauta_server_timestamp_partial_updates.sql",
-  "supabase/migrations/20261222192932_school_insignia_storage_policies.sql",
   "supabase/migrations/20261222203221_sge_flexible_note_permissions_and_audit.sql",
+  "supabase/migrations/20261222235900_sge_incremental_sync_change_log.sql",
+  "supabase/migrations/20261223010000_academic_year_archive_storage.sql",
+  "supabase/migrations/20261223020000_academic_year_restore_transaction.sql",
+  "supabase/migrations/20261223030000_academic_year_preventive_recovery.sql",
+  "supabase/migrations/20261223050000_school_insignia_storage_policies.sql",
   "supabase/migrations/20261223070000_sge_note_sync_v3_hardening.sql",
   "supabase/migrations/20261223130000_sge_minipautas_global_edit_lock.sql",
   "supabase/migrations/20261223130745_sge_supabase_read_optimization.sql",
@@ -113,8 +117,25 @@ const MIGRATION_PATHS = [
   "supabase/migrations/20261224202955_sge_selective_database_transfer_rpc.sql",
   "supabase/migrations/20261224211820_sge_database_manager_delete_secret.sql",
   "supabase/migrations/20261224214028_sge_seed_reset_generation_state.sql",
-  "supabase/migrations/20261225090000_sge_reset_generation_rpc.sql"
+  "supabase/migrations/20261225090000_sge_reset_generation_rpc.sql",
+  "supabase/migrations/20261225120000_sge_integral_backup_restore.sql",
+  "supabase/migrations/20261225205614_sge_restore_auth_reference_sanitization.sql",
+  "supabase/migrations/20261225205738_sge_restore_profile_reference_sanitization.sql",
+  "supabase/migrations/20261225213032_sge_backup_restore_resume_progress.sql",
+  "supabase/migrations/20261225213154_sge_backup_restore_stage_idempotency.sql",
+  "supabase/migrations/20261226010000_sge_restore_allow_missing_profiles.sql",
+  "supabase/migrations/20261226100000_reduce_redundant_log_control_requests.sql",
+  "supabase/migrations/20261226110000_academic_history_director_name.sql"
 ];
+
+function migrationSourceCommitForPath(path: string) {
+  const filename = path.split("/").pop() || path;
+  const timestamp = Number(filename.slice(0, 14));
+  return (Number.isFinite(timestamp) && timestamp < 20261220100000) ||
+    LEGACY_ONLY_MIGRATION_PATHS.has(path)
+    ? BASE_MIGRATION_SOURCE_COMMIT
+    : MIGRATION_SOURCE_COMMIT;
+}
 
 type Json = Record<string, any>;
 
@@ -919,9 +940,7 @@ async function installSchema(connection: Json, userId: string, projectId: string
     const filename = migrationPath.split("/").pop() || migrationPath;
     let migrationRequestStarted = false;
     try {
-      const migrationSourceCommit = migrationPath === RESET_GENERATION_MIGRATION_PATH
-        ? MIGRATION_PATCH_COMMIT
-        : MIGRATION_SOURCE_COMMIT;
+      const migrationSourceCommit = migrationSourceCommitForPath(migrationPath);
       const rawUrl = "https://raw.githubusercontent.com/macrinos/SistemaDeGestaoNdimbastico/" +
         migrationSourceCommit + "/" + migrationPath;
       const response = await fetch(rawUrl, { headers: { "Accept": "text/plain" } });
@@ -981,12 +1000,20 @@ async function installSchema(connection: Json, userId: string, projectId: string
   };
 }
 
-async function fetchPinnedFunctionFile(path: string) {
-  const sourceCommit = path === RESET_GENERATION_MIGRATION_PATH ? MIGRATION_PATCH_COMMIT : MIGRATION_SOURCE_COMMIT;
+async function fetchPinnedEdgeFunctionFile(path: string) {
+  const url = "https://raw.githubusercontent.com/macrinos/SistemaDeGestaoNdimbastico/" +
+    EDGE_FUNCTION_SOURCE_COMMIT + "/" + path;
+  const response = await fetch(url, { headers: { "Accept": "text/plain" } });
+  if (!response.ok) throw new Error("Não foi possível obter a Edge Function " + path + " (HTTP " + response.status + ").");
+  return await response.text();
+}
+
+async function fetchPinnedMigrationFile(path: string) {
+  const sourceCommit = migrationSourceCommitForPath(path);
   const url = "https://raw.githubusercontent.com/macrinos/SistemaDeGestaoNdimbastico/" +
     sourceCommit + "/" + path;
   const response = await fetch(url, { headers: { "Accept": "text/plain" } });
-  if (!response.ok) throw new Error("Não foi possível obter o ficheiro " + path + " (HTTP " + response.status + ").");
+  if (!response.ok) throw new Error("Não foi possível obter a migração " + path + " (HTTP " + response.status + ").");
   return await response.text();
 }
 
@@ -999,7 +1026,7 @@ async function buildManualSqlExport() {
       if (index >= MIGRATION_PATHS.length) return;
       const migrationPath = MIGRATION_PATHS[index];
       const filename = migrationPath.split("/").pop() || migrationPath;
-      const originalSql = await fetchPinnedFunctionFile(migrationPath);
+      const originalSql = await fetchPinnedMigrationFile(migrationPath);
       if (!originalSql.trim()) fail("A migração " + filename + " está vazia.", 502);
       if (/^\\(?:i|ir|include|connect|copy|quit)\b/im.test(originalSql)) {
         fail("A migração " + filename + " contém comandos psql incompatíveis com o SQL Editor.", 409);
@@ -1014,8 +1041,8 @@ async function buildManualSqlExport() {
   await Promise.all(workers);
 
   const preflight = `-- PREPARAÇÃO MANUAL DA BASE DE DADOS SGE
--- Fonte oficial das migrações base: ${MIGRATION_SOURCE_COMMIT}
--- Migração complementar ${RESET_GENERATION_MIGRATION_PATH}: commit ${MIGRATION_PATCH_COMMIT}
+-- Fonte das migrações base/reconstrução: ${BASE_MIGRATION_SOURCE_COMMIT}
+-- Fonte das migrações incrementais e Edge Functions: ${MIGRATION_SOURCE_COMMIT}
 -- Migrações: ${MIGRATION_PATHS.length}
 -- ATENÇÃO: executar APENAS num projecto Supabase NOVO e vazio.
 -- Não executar na MCN, na base activa, nem numa base com dados.
@@ -1157,7 +1184,7 @@ VALUES (true, '${MIGRATION_SOURCE_COMMIT}', ${MIGRATION_PATHS.length});
 async function deployPinnedFunction(connection: Json, projectRef: string, slug: string, name: string, files: string[], hasImportMap: boolean) {
   const form = new FormData();
   for (const file of files) {
-    const source = await fetchPinnedFunctionFile(file);
+    const source = await fetchPinnedEdgeFunctionFile(file);
     if (!source.trim()) throw new Error("O ficheiro " + file + " está vazio.");
     const localName = file.split("/").pop() || file;
     form.append("file", new Blob([source], { type: "application/typescript" }), localName);
@@ -1188,7 +1215,9 @@ async function installFunctions(connection: Json, userId: string, projectId: str
 
   const health: Json = record.health && typeof record.health === "object" ? { ...record.health } : {};
   const previous: Json = health.functions_install && typeof health.functions_install === "object" ? health.functions_install : {};
-  const deployed: string[] = Array.isArray(previous.deployed) ? previous.deployed.filter((value: unknown) => typeof value === "string") : [];
+  const deployed: string[] = previous.commit === EDGE_FUNCTION_SOURCE_COMMIT && Array.isArray(previous.deployed)
+    ? previous.deployed.filter((value: unknown) => typeof value === "string")
+    : [];
   const functions = [
     {
       slug: "manage-users",
@@ -1208,7 +1237,7 @@ async function installFunctions(connection: Json, userId: string, projectId: str
   ];
 
   const install: Json = {
-    commit: MIGRATION_SOURCE_COMMIT,
+    commit: EDGE_FUNCTION_SOURCE_COMMIT,
     total: functions.length,
     deployed,
     status: "running",
