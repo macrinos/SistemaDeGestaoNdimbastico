@@ -28,13 +28,14 @@ function base64ToBytes(value:string):Uint8Array{
 }
 async function requireVip(req:Request){
  const token=(req.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"");
- if(!token)throw new Error("Sessão não autenticada.");
+ if(!token)throw Object.assign(new Error("Sessão não autenticada."),{status:401});
  const caller=createClient(url,anon,{global:{headers:{Authorization:"Bearer "+token}},auth:{persistSession:false,autoRefreshToken:false}});
  const {data,error}=await caller.auth.getUser(token);
- if(error||!data.user)throw new Error("Sessão inválida ou expirada.");
- if(String(data.user.email||"").trim().toLowerCase()!=="macrinondimba@gmail.com")throw new Error("Operação reservada ao Administrador VIP.");
+ if(error||!data.user)throw Object.assign(new Error("Sessão inválida ou expirada."),{status:401});
+ if(String(data.user.email||"").trim().toLowerCase()!=="macrinondimba@gmail.com")throw Object.assign(new Error("Operação reservada ao Administrador VIP."),{status:403});
  const {data:profile,error:profileError}=await admin.from("profiles").select("id,role,status").eq("id",data.user.id).maybeSingle();
- if(profileError||!profile||profile.role!=="admin"||profile.status!=="active")throw new Error("Apenas o Administrador VIP activo pode executar o backup integral.");
+ if(profileError)throw profileError;
+ if(!profile||profile.role!=="admin"||profile.status!=="active")throw Object.assign(new Error("Apenas o Administrador VIP activo pode executar o backup integral."),{status:403});
  return data.user;
 }
 Deno.serve(async(req:Request)=>{
@@ -163,6 +164,7 @@ Deno.serve(async(req:Request)=>{
   return response(200,{table,offset,limit,rows:scrub(data||[]),total:count??null,returned:(data||[]).length,complete:(data||[]).length<limit});
  }catch(error){
   const message=error instanceof Error?error.message:"Erro interno.";
-  return response(/Sessão|VIP|Administrador/i.test(message)?403:400,{error:message});
+  const status=Number((error as any)?.status)||500;
+  return response(status,{error:message});
  }
 });
