@@ -239,6 +239,52 @@
     return {rows:accepted,conflicts};
   }
   function toast(message, type) { if (typeof window.toast === 'function') window.toast(message,type||'info',7000); }
+  // Painel não modal; pointer-events:none garante que nunca bloqueia cliques.
+  let _progressPanel=null, _progressHideTimer=null;
+  function progressPanel() {
+    if (_progressPanel && document.body.contains(_progressPanel)) return _progressPanel;
+    const panel=document.createElement('div');
+    panel.id='sge-backup-progress'; panel.setAttribute('role','status'); panel.setAttribute('aria-live','polite');
+    panel.style.cssText=['position:fixed','right:16px','bottom:16px','z-index:8999','width:min(248px,calc(100vw - 32px))','box-sizing:border-box','padding:10px 12px','border:1px solid rgba(100,116,139,.32)','border-radius:11px','background:var(--bg, #fff)','color:var(--tx, #1e293b)','box-shadow:0 5px 20px rgba(0,0,0,.16)','font:12px/1.4 Outfit,system-ui,sans-serif','pointer-events:none','display:none','opacity:.97'].join(';');
+    panel.innerHTML='<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:5px"><strong data-role="title" style="font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Operação</strong><span data-role="percent" style="font-variant-numeric:tabular-nums;font-weight:700">0%</span></div><div style="height:5px;border-radius:9px;background:rgba(148,163,184,.24);overflow:hidden"><div data-role="bar" style="height:100%;width:0%;border-radius:9px;background:var(--ac,#3b82f6);transition:width .18s ease"></div></div><div data-role="detail" style="margin-top:5px;color:var(--tx3,#64748b);font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">A iniciar…</div>';
+    document.body.appendChild(panel); _progressPanel=panel; return panel;
+  }
+  function updateProgress(title, detail, percent) {
+    try {
+      if(_progressHideTimer) clearTimeout(_progressHideTimer);
+      const panel=progressPanel(), value=Math.max(0,Math.min(100,Number(percent)||0));
+      panel.style.display='block';
+      panel.querySelector('[data-role="title"]').textContent=title||'Operação';
+      panel.querySelector('[data-role="detail"]').textContent=detail||'A processar…';
+      panel.querySelector('[data-role="percent"]').textContent=Math.round(value)+'%';
+      panel.querySelector('[data-role="bar"]').style.width=value+'%';
+    } catch(error) { console.debug('[SGE] Painel de progresso indisponível:',error); }
+  }
+  function finishProgress(title, detail, outcome, complete) {
+    const currentPercent=_progressPanel?parseFloat(_progressPanel.querySelector('[data-role="percent"]').textContent)||0:0;
+    const warning=outcome==='warning', failed=outcome===true;
+    updateProgress(title,detail,outcome&&!complete?currentPercent:100);
+    if(_progressPanel) {
+      const bar=_progressPanel.querySelector('[data-role="bar"]');
+      if(bar) bar.style.background=warning?'#d69e2e':failed?'#dc6b6b':'#16a36a';
+    }
+    _progressHideTimer=setTimeout(()=>{if(_progressPanel)_progressPanel.style.display='none';_progressHideTimer=null;},outcome?9000:4500);
+  }
+  function finishRestoreProgress(operation, result) {
+    const status=result&&result.status;
+    if(status==='committed') finishProgress(operation+' concluída','Restauro remoto confirmado',false);
+    else if(status==='committed_with_asset_errors') finishProgress(operation+' concluída com avisos','Dados confirmados; alguns ficheiros falharam','warning',true);
+    else if(status==='not_performed') finishProgress(operation+' concluída (local)','Este ZIP não inclui restauro remoto','warning',true);
+    else if(status) {
+      const details={
+        blocked:'Diagnóstico bloqueou o restauro remoto',
+        blocked_local_conflicts:'Conflitos locais impediram o restauro remoto',
+        cancelled:'Restauro remoto cancelado antes do início',
+        cancelled_after_diagnosis:'Preparação guardada; confirmação ainda pendente'
+      };
+      finishProgress(operation+' requer atenção',details[status]||result.reason||('Estado remoto: '+status),'warning');
+    } else finishProgress(operation+' concluída','Recuperação local concluída',false);
+  }
   async function client() {
     const sb = window._SB && window._SB.db && window._SB.db._supabaseClient;
     if (!sb || typeof sb.from !== 'function') throw new Error('Cliente Supabase autenticado indisponível. O backup remoto não pode ser confirmado.');
@@ -283,6 +329,7 @@
   async function exportBackup(auto) {
     if (_backupExportActive) throw new Error('Já existe uma exportação integral neste separador.');
     _backupExportActive = true;
+    updateProgress('A exportar backup','A preparar ligação e assinatura do esquema',1);
     try {
       if (!navigator.locks || typeof navigator.locks.request !== 'function') {
         throw new Error('Este navegador não disponibiliza bloqueio seguro entre separadores. Actualiza o navegador antes de iniciar o backup.');
@@ -294,7 +341,11 @@
         return await _exportBackupUnlocked(auto);
       });
       if (!acquired) throw new Error('Não foi possível obter o bloqueio exclusivo da exportação.');
+      finishProgress('Exportação concluída','Ficheiro ZIP criado e validado',false);
       return result;
+    } catch(error) {
+      finishProgress('Exportação interrompida',error&&error.message||String(error),true);
+      throw error;
     } finally { _backupExportActive = false; }
   }
   async function _exportBackupUnlocked(auto) {
@@ -322,8 +373,10 @@
     if (JSON.stringify(schemaNames) !== JSON.stringify(exportNames)) {
       throw new Error('A lista de tabelas da assinatura do esquema não corresponde à lista de exportação. Backup cancelado.');
     }
-    for (const [table, pk] of tableList) {
+    for (let tableIndex=0;tableIndex<tableList.length;tableIndex++) {
+      const [table,pk]=tableList[tableIndex];
       let rows = [], cursor = null, expectedCount = null, offset = 0;
+      updateProgress('A exportar backup',table+' · a obter registos',5+90*tableIndex/tableList.length);
       const seenKeys = new Set();
       while (true) {
         const {data,error} = await sb.functions.invoke('sge-backup-integral', {
@@ -364,6 +417,9 @@
         if (errors.some(e => e.startsWith(table+':'))) break;
         rows.push(...data.rows.map(scrub));
         offset += data.rows.length;
+        const tableFraction=expectedCount>0?Math.min(1,offset/expectedCount):1;
+        updateProgress('A exportar backup',table+' · '+offset.toLocaleString('pt-PT')+'/'+expectedCount.toLocaleString('pt-PT')+' registos',
+          5+90*(tableIndex+tableFraction)/tableList.length);
         if (rows.length > expectedCount || offset > 5000000) {
           errors.push(table + ': limite de segurança ou contagem excedida.');
           break;
@@ -392,6 +448,7 @@
       const path = 'dados/'+table+'.json';
       files[path] = JSON.stringify(rows);
       counts[table] = rows.length;
+      updateProgress('A exportar backup',table+' · concluída',5+90*(tableIndex+1)/tableList.length);
     }
     if (errors.length) throw new Error('Backup interrompido: não foi possível garantir a recolha integral. '+errors.join(' | '));
     files['dados/indexeddb-local.json'] = JSON.stringify(scrub(local));
@@ -557,6 +614,77 @@
     return [408,425,429].includes(status)||status>=500||/^08/.test(code)||
       /network|fetch failed|failed to fetch|connection reset|timed? out|temporar|gateway/i.test(message);
   }
+  const RESTORE_STAGE_MAX_ROWS = 500;
+  // A RPC de staging valida segredos e chaves por registo; limitar o JSON
+  // evita statement_timeout nas tabelas de arquivo/importação com linhas grandes.
+  const RESTORE_STAGE_MAX_BYTES = 512 * 1024;
+
+  function buildRestoreStageBatches(rows) {
+    const encoder = new TextEncoder();
+    const batches = [];
+    let block = [], bytes = 2; // '[' e ']'
+    for (const row of rows || []) {
+      const serialized = JSON.stringify(row);
+      if (typeof serialized !== 'string') throw new Error('Um registo do ZIP não pode ser serializado para o restauro.');
+      const rowBytes = encoder.encode(serialized).length;
+      if (rowBytes + 2 > RESTORE_STAGE_MAX_BYTES) {
+        throw new Error('Um registo excede o limite seguro de tamanho de um bloco de restauro.');
+      }
+      if (block.length && (block.length >= RESTORE_STAGE_MAX_ROWS || bytes + 1 + rowBytes > RESTORE_STAGE_MAX_BYTES)) {
+        batches.push(block);
+        block = [];
+        bytes = 2;
+      }
+      const separatorBytes = block.length ? 1 : 0;
+      if (bytes + separatorBytes + rowBytes > RESTORE_STAGE_MAX_BYTES) {
+        throw new Error('Não foi possível dividir um registo num bloco de restauro seguro.');
+      }
+      block.push(row);
+      bytes += separatorBytes + rowBytes;
+    }
+    if (block.length) batches.push(block);
+    if (!batches.length) batches.push([]);
+    return batches;
+  }
+
+  function buildLegacyRestoreStageBatches(rows) {
+    const batches = [];
+    for (let offset = 0; offset < rows.length; offset += RESTORE_STAGE_MAX_ROWS) {
+      batches.push(rows.slice(offset, offset + RESTORE_STAGE_MAX_ROWS));
+    }
+    if (!batches.length) batches.push([]);
+    return batches;
+  }
+
+  function selectRestoreStageBatches(rows, stagedMap, table) {
+    const adaptive = buildRestoreStageBatches(rows);
+    const existing = [...stagedMap.entries()].filter(([key]) => key.startsWith(table + ':'));
+    if (!existing.length) return adaptive;
+
+    const legacy = buildLegacyRestoreStageBatches(rows);
+    const matches = batches => existing.every(([key, rowCount]) => {
+      const index = Number(key.slice(table.length + 1));
+      return Number.isInteger(index) && index >= 0 && batches[index] && batches[index].length === rowCount;
+    });
+    const adaptiveMatches = matches(adaptive);
+    const legacyMatches = matches(legacy);
+
+    if (adaptiveMatches && legacyMatches) {
+      const sameLayout = adaptive.length === legacy.length &&
+        adaptive.every((block, index) => block.length === legacy[index].length);
+      if (sameLayout) return adaptive;
+      const indices = existing.map(([key]) => Number(key.slice(table.length + 1))).sort((a, b) => a - b);
+      const contiguousPrefix = indices.length > 0 && indices[0] === 0 && indices.every((value, index) => value === index);
+      if (!contiguousPrefix) {
+        throw new Error('O restauro tem blocos antigos fora de sequência e não é possível determinar com segurança a divisão original de ' + table + '.');
+      }
+      return adaptive;
+    }
+    if (adaptiveMatches) return adaptive;
+    if (legacyMatches) return legacy;
+    throw new Error('Os blocos já preparados de ' + table + ' não correspondem à divisão actual do ZIP. O processo foi preservado sem sobrescrever dados.');
+  }
+
   async function restoreRemote(manifest, parsed, options) {
     options=options||{};
     const archiveId=options.archiveId||null;
@@ -632,6 +760,7 @@
 
     try {
       if (!businessCommitCompleted) {
+        updateProgress('A preparar restauro remoto','A verificar blocos já preparados',68);
         const stagedMap=new Map();
         for (const item of currentStatus.staged_chunks) {
           const key=String(item.table_name||'')+':'+Number(item.chunk_index);
@@ -642,9 +771,9 @@
           const table=String(item.name||'');
           const rows=parsed['dados/'+table+'.json'];
           if (!Array.isArray(rows)) throw new Error('O ZIP não contém uma lista válida para a tabela '+table+'.');
-          const batches=rows.length?Math.ceil(rows.length/500):1;
-          for(let index=0;index<batches;index++) {
-            const block=rows.slice(index*500,(index+1)*500);
+          const batches=selectRestoreStageBatches(rows,stagedMap,table);
+          for(let index=0;index<batches.length;index++) {
+            const block=batches[index];
             const key=table+':'+index;
             if(stagedMap.has(key)) {
               if(stagedMap.get(key)!==block.length) {
@@ -659,6 +788,9 @@
         let cursor=0;
         let completed=0;
         let workerFailure=null;
+        const stageTotal=stagedMap.size+tasks.length;
+        updateProgress('A preparar restauro remoto',tasks.length.toLocaleString('pt-PT')+' blocos por enviar · '+stagedMap.size.toLocaleString('pt-PT')+' já preparados',
+          70+17*stagedMap.size/Math.max(1,stageTotal));
         let checkpointChain=Promise.resolve();
         async function stageWorker() {
           while(cursor<tasks.length&&!workerFailure) {
@@ -684,6 +816,8 @@
               break;
             }
             completed++;
+            updateProgress('A preparar restauro remoto',task.table+' · bloco '+(task.index+1)+' · '+(stagedMap.size+completed).toLocaleString('pt-PT')+'/'+stageTotal.toLocaleString('pt-PT'),
+              70+17*(stagedMap.size+completed)/Math.max(1,stageTotal));
             if(completed%5===0||completed===tasks.length) {
               checkpointChain=checkpointChain.then(()=>saveRestoreCheckpoint(archiveId,{
                 restoreId,remoteRestore:'staging',remoteChunksCompleted:stagedMap.size+completed,
@@ -696,6 +830,7 @@
         await checkpointChain;
         if(workerFailure) throw workerFailure;
 
+        updateProgress('A validar restauro remoto','A executar diagnóstico de esquema e integridade',88);
         const diagnosed=await sb.rpc('sge_backup_restore_diagnose',{p_restore_id:restoreId});
         if(diagnosed.error||!diagnosed.data) {
           throw new Error('Não foi possível concluir o diagnóstico remoto: '+
@@ -710,6 +845,7 @@
           await saveRestoreCheckpoint(archiveId,{restoreId,remoteRestore:'ready_to_commit',remoteDiagnostic:diagnosticData});
           return {status:'cancelled_after_diagnosis',restoreId,diagnostic:diagnosticData,pendingLocalCount};
         }
+        updateProgress('A confirmar restauro remoto','A aplicar transacção de dados',92);
         const committed=await sb.rpc('sge_backup_restore_commit',{p_restore_id:restoreId});
         commitResult=committed.data;
         if(committed.error||!commitResult||commitResult.status!=='committed') {
@@ -733,6 +869,8 @@
       await saveRestoreCheckpoint(archiveId,{restoreId,remoteRestore:'committed',remoteRestoreError:null,
         remoteDiagnostic:diagnosticData,remoteResult:commitResult});
       const assetErrors=[];
+      let restoredAssets=0;
+      updateProgress('A repor ficheiros escolares','A transferir recursos do Storage',95);
       for(const asset of assets) {
         try {
           const restoredAsset=await sb.functions.invoke('sge-backup-integral',{
@@ -746,6 +884,9 @@
         } catch(assetError) {
           assetErrors.push({path:asset.path,error:assetError&&assetError.message||String(assetError)});
         }
+        restoredAssets++;
+        updateProgress('A repor ficheiros escolares',restoredAssets.toLocaleString('pt-PT')+'/'+assets.length.toLocaleString('pt-PT')+' ficheiros',
+          95+4*restoredAssets/Math.max(1,assets.length));
       }
       const result={status:assetErrors.length?'committed_with_asset_errors':'committed',restoreId,
         result:commitResult,diagnostic:diagnosticData,assetErrors,pendingLocalCount};
@@ -762,21 +903,36 @@
     }
   }
   async function resumeRemoteRestore(archiveId, restoreIdOverride) {
-    const archive=await readRecoveryArchive(archiveId);
-    const restoreId=restoreIdOverride||archive.report&&archive.report.restoreId;
-    if(!restoreId) {
-      throw new Error('Este arquivo local ainda não tem o ID remoto associado. Indique o ID do processo staging para retomar.');
+    updateProgress('A retomar restauro','A recuperar o arquivo e o estado remoto',1);
+    try {
+      const archive=await readRecoveryArchive(archiveId);
+      const restoreId=restoreIdOverride||archive.report&&archive.report.restoreId;
+      if(!restoreId) throw new Error('Este arquivo local ainda não tem o ID remoto associado. Indique o ID do processo staging para retomar.');
+      const result=await restoreRemote(archive.manifest,archive.files,{archiveId,restoreId,resume:true});
+      await saveRestoreCheckpoint(archiveId,{restoreId,remoteRestore:result.status,remoteRestoreDetails:result});
+      finishRestoreProgress('Retoma',result); return result;
+    } catch(error) {
+      finishProgress('Retoma interrompida',error&&error.message||String(error),true); throw error;
     }
-    const result=await restoreRemote(archive.manifest,archive.files,{archiveId,restoreId,resume:true});
-    await saveRestoreCheckpoint(archiveId,{restoreId,remoteRestore:result.status,remoteRestoreDetails:result});
-    return result;
   }
 
-
   async function importBackup(file) {
+    updateProgress('A importar ZIP','A validar o ficheiro seleccionado',1);
+    try {
+      const result=await _importBackupUnlocked(file);
+      if(result===false) finishProgress('Importação cancelada','Nenhuma alteração foi aplicada','warning');
+      else finishRestoreProgress('Importação',result&&result.remoteRestore?{status:result.remoteRestore,reason:result.remoteRestoreReason}:null);
+      return result;
+    } catch(error) {
+      finishProgress('Importação interrompida',error&&error.message||String(error),true); throw error;
+    }
+  }
+
+  async function _importBackupUnlocked(file) {
     if (!file || !/\.zip$/i.test(file.name||'')) throw new Error('Seleccione um ficheiro ZIP válido.');
     const JSZip = window.JSZip || (window.SGELazy && await window.SGELazy.loadFeature('backup-zip',['https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js']), window.JSZip);
     if (!JSZip) throw new Error('A biblioteca ZIP não está disponível.');
+    updateProgress('A importar ZIP','A abrir e verificar a estrutura do arquivo',3);
     const zip=await JSZip.loadAsync(file,{checkCRC32:true});
     const mf=zip.file('manifest.json');
     if(!mf) throw new Error('Manifesto em falta.');
@@ -784,7 +940,9 @@
     if(manifest.format!=='SGE_BACKUP_INTEGRAL'||!['2.0.0','3.0.0'].includes(manifest.schema_version)||!manifest.files||typeof manifest.files!=='object'||!Object.keys(manifest.files).length) throw new Error('Formato de backup integral incompatível.');
     if(!manifest.files['dados/indexeddb-local.json']) throw new Error('O ZIP não contém a cópia dos dados locais do SGE.');
     const parsed={};
-    for(const [path,meta] of Object.entries(manifest.files)) {
+    const manifestEntries=Object.entries(manifest.files);
+    let validatedFiles=0;
+    for(const [path,meta] of manifestEntries) {
       if(!/^dados\/[a-zA-Z0-9_./-]+\.json$/.test(path)||path.includes('..')) throw new Error('Caminho inválido no manifesto: '+path);
       if(!meta||!/^[0-9a-f]{64}$/.test(String(meta.sha256||''))) throw new Error('Hash inválido no manifesto: '+path);
       const entry=zip.file(path); if(!entry) throw new Error('Ficheiro em falta no ZIP: '+path);
@@ -795,7 +953,11 @@
       if(Number.isFinite(Number(meta.records))&&actualRecords!==Number(meta.records)) throw new Error('Contagem divergente no manifesto: '+path+' ('+actualRecords+'/'+meta.records+').');
       if(containsSecretKeys(value)) throw new Error('O ZIP contém campos de credenciais ou segredos em '+path+'. Importação cancelada para proteger as contas.');
       parsed[path]=value;
+      validatedFiles++;
+      updateProgress('A validar ZIP',path.split('/').pop()+' · '+validatedFiles+'/'+manifestEntries.length+' ficheiros',
+        3+17*validatedFiles/Math.max(1,manifestEntries.length));
     }
+    updateProgress('ZIP validado','A aguardar confirmação para importar',20);
     if(!confirm('O ZIP foi validado. A importação vai guardar todos os dados na área local de recuperação e repor os registos operacionais compatíveis. Continuar?')) return false;
     if(typeof window.ensureDB==='function') await window.ensureDB();
     const local=parsed['dados/indexeddb-local.json']||{};
@@ -816,9 +978,11 @@
         }
       }
       try {
+        updateProgress('A guardar recuperação','A preparar '+chunks.length.toLocaleString('pt-PT')+' blocos locais',20);
         for(let i=0;i<chunks.length;i++) {
           const item=chunks[i];
           await recoveryPut(recovery,'chunks',{id:archiveId+':'+item.path+':'+item.offset,archiveId,path:item.path,offset:item.offset,rows:item.rows});
+          if((i+1)%3===0||i+1===chunks.length) updateProgress('A guardar recuperação',(i+1).toLocaleString('pt-PT')+'/'+chunks.length.toLocaleString('pt-PT')+' blocos',20+25*(i+1)/Math.max(1,chunks.length));
         }
         const saved=await recoveryCount(recovery,'chunks',archiveId);
         if(saved!==chunks.length) throw new Error('A validação da área local de recuperação falhou ('+saved+'/'+chunks.length+' blocos).');
@@ -839,8 +1003,11 @@
       const dbPut=window.dbPutRemote||window.dbPut;
       if(typeof dbPut!=='function') throw new Error('A escrita local do SGE não está disponível.');
       const userEmailConflicts=[];
-      for(const [table,store] of Object.entries(remoteToStore)) {
+      const operationalTables=Object.entries(remoteToStore);
+      let operationalTableIndex=0;
+      for(const [table,store] of operationalTables) {
         const remoteRows=parsed['dados/'+table+'.json']||[];
+        updateProgress('A repor dados locais',table+' · a preparar registos',45+18*operationalTableIndex/operationalTables.length);
         let restoredRows=buildLocalRestoreRows(table,remoteRows,local,store);
         if(store==='users') {
           // A store users tem um índice IndexedDB UNIQUE em email. Não remover
@@ -853,7 +1020,14 @@
           restoredRows=resolved.rows;
           userEmailConflicts.push(...resolved.conflicts);
         }
-        for(const row of restoredRows) {
+        const restoredTotal=restoredRows.length;
+        for(let rowIndex=0;rowIndex<restoredTotal;rowIndex++) {
+          const row=restoredRows[rowIndex];
+          if(rowIndex%25===0||rowIndex+1===restoredTotal) {
+            const tableFraction=restoredTotal?(rowIndex+1)/restoredTotal:1;
+            updateProgress('A repor dados locais',table+' · '+(rowIndex+1).toLocaleString('pt-PT')+'/'+restoredTotal.toLocaleString('pt-PT')+' registos',
+              45+18*(operationalTableIndex+tableFraction)/operationalTables.length);
+          }
           let restored=row;
           // Credenciais nunca vêm do ZIP. Se já existirem neste dispositivo,
           // preservá-las exactamente como estão, sem as exportar nem alterar.
@@ -874,6 +1048,9 @@
             throw error;
           }
         }
+        operationalTableIndex++;
+        updateProgress('A repor dados locais',table+' · '+restoredTotal.toLocaleString('pt-PT')+'/'+restoredTotal.toLocaleString('pt-PT')+' registos',
+          45+18*operationalTableIndex/operationalTables.length);
       }
       report.localUserEmailConflicts={
         count:userEmailConflicts.length,
@@ -908,21 +1085,30 @@
           if(!previous||cfgTimestamp(item.data&&item.data._updatedAt)>=cfgTimestamp(previous.data&&previous.data._updatedAt)) pendingCfgItems.set(key,item);
         }
       }
+      // A fotografia remota do ZIP é a referência para a configuração.
+      // A cópia IndexedDB incluída no ZIP pode estar desactualizada, mesmo com
+      // timestamp posterior; só alterações locais explicitamente pendentes prevalecem.
       for(const row of localCfg) if(row&&(row.k||row.id)) {
-        const key=String(row.k||row.id),current=cfgByKey.get(key);
+        const key=String(row.k||row.id);
+        if(cfgDeletedIds.has(key)) continue;
+        const current=cfgByKey.get(key);
         const pending=!!row._syncPending||pendingCfgIds.has(key);
         const localTs=cfgTimestamp(row._updatedAt||row.updatedAt||row.updated_at||row._sb_updated_at);
-        const remoteTs=cfgTimestamp(current&& (current._updatedAt||current.updatedAt||current.updated_at));
         if(!current) cfgByKey.set(key,row);
         else if(pending) {
           const queued=pendingCfgItems.get(key);
-          const source=queued&&cfgTimestamp(queued.data&&queued.data._updatedAt)>localTs?queued.data:row;
-          const merged={...current};
-          for(const field of Object.keys(source)) if(field.startsWith('_sync')) merged[field]=source[field];
-          cfgByKey.set(key,merged);
-        } else if(localTs>remoteTs) cfgByKey.set(key,row);
+          const queuedTs=cfgTimestamp(queued&&queued.data&&queued.data._updatedAt);
+          const source=queued&&queuedTs>localTs?queued.data:row;
+          // Uma configuração local pendente é conteúdo de negócio, não apenas
+          // metadados: mantê-la integralmente até à sincronização manual.
+          cfgByKey.set(key,{...current,...scrub(source),k:key,id:key});
+        }
       }
-      for(const row of cfgByKey.values()) await dbPut('cfg',row);
+      let cfgDone=0;
+      for(const row of cfgByKey.values()) {
+        await dbPut('cfg',row); cfgDone++;
+        if(cfgDone%25===0||cfgDone===cfgByKey.size) updateProgress('A repor configuração',cfgDone.toLocaleString('pt-PT')+'/'+cfgByKey.size.toLocaleString('pt-PT')+' opções',63+2*cfgDone/Math.max(1,cfgByKey.size));
+      }
       const mainSettings=cfgByKey.get('main');
       if(mainSettings&&mainSettings.v&&typeof window._sgeApplyRemoteSettings==='function') {
         window._sgeApplyRemoteSettings(mainSettings.v);
@@ -952,6 +1138,7 @@
       toast('ZIP validado e guardado integralmente na área local de recuperação. A reposição operacional local foi aplicada.'+(userEmailConflicts.length?' Foram ignorados '+userEmailConflicts.length+' registo(s) de utilizador com emails duplicados; as contas existentes foram preservadas. Consulte o relatório.':''),'success');
       if (manifest.schema_version === '3.0.0' && manifest.schema_snapshot) {
         try {
+          updateProgress('A preparar restauro remoto','A verificar estado, permissões e tabelas',66);
           const remote = await restoreRemote(manifest,parsed,{archiveId});
           report.remoteRestore = remote.status;
           report.restoreId = remote.restoreId || report.restoreId || null;

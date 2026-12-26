@@ -1831,8 +1831,9 @@
         put(block.periodCol + (19 + offset), 'Período: ' + period, 'text');
         put(block.yearCol + (19 + offset), 'Ano Lectivo ' + year, 'text');
 
-        const director = directors.find(item => item.classe === historic.classe && item.turma === historic.turma);
-        if (director && director.nome) put(block.directorCol + (35 + offset), director.nome, 'text');
+        const director = directors.find(item => String(item.classe) === String(historic.classe) && String(item.turma) === String(historic.turma));
+        const directorName = String(historic._historicoEnrollment?.director_name || '').trim() || String(director?.nome || '').trim();
+        if (directorName) put(block.directorCol + (35 + offset), directorName, 'text');
         const status = statusLabelFor(historic.classe, historic._historicoStatus);
         if (status) put(block.resultCol + (34 + offset), status, 'text');
 

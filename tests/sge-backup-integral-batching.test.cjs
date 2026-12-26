@@ -87,7 +87,9 @@ test('a autenticação VIP e a validação da sessão continuam a ocorrer uma ve
 
 test('o formato ZIP e os blocos de restauro de 500 linhas permanecem compatíveis com backups antigos', () => {
   assert.match(client, /const CHUNK = 500/);
-  assert.match(client, /rows\.slice\(index\*500,\(index\+1\)\*500\)/);
+  assert.match(client, /const RESTORE_STAGE_MAX_ROWS = 500/);
+  assert.match(client, /function buildLegacyRestoreStageBatches\(rows\)/);
+  assert.match(client, /selectRestoreStageBatches\(rows,stagedMap,table\)/);
   assert.match(client, /manifest\.format!=='SGE_BACKUP_INTEGRAL'/);
   assert.match(client, /\['2\.0\.0','3\.0\.0'\]/);
   assert.match(client, /p_chunk_index:task\.index/);
@@ -323,4 +325,343 @@ test('uma página vazia antes da contagem total falha em vez de declarar complet
     () => runBatch(runner, rows, 100, null, { emptyAt: 0 }),
     /terminou antes da contagem total/
   );
+});
+
+
+function testScrub(value) {
+  if (Array.isArray(value)) return value.map(testScrub);
+  if (!value || typeof value !== 'object') return value;
+  const out = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (!/(password|passwd|pwd|senha|hash|verifier|credential|secret|access.?token|refresh.?token|service.?role.?key|anon.?key|api.?key|private.?key|jwt|session|token)/i.test(key)) {
+      out[key] = testScrub(item);
+    }
+  }
+  return out;
+}
+
+function extractCfgRestore() {
+  const start = client.indexOf("const cfgRows=parsed['dados/cfg.json']||[];");
+  const end = client.indexOf("for(const store of ['sync_queue','sync_deletions'])", start);
+  assert.ok(start >= 0 && end > start, 'O bloco de restauro cfg deve existir.');
+  const source = client.slice(start, end);
+  return new Function('parsed', 'local', 'dbPut', 'window', 'scrub', 'updateProgress',
+    'return (async () => {' + source + ' return { cfgByKey, mainSettings }; })();');
+}
+
+test('a fotografia remota do ZIP prevalece sobre cfg local não pendente com timestamp posterior', async () => {
+  const applied = [];
+  let appliedSettings = null;
+  const run = extractCfgRestore();
+  const result = await run(
+    {
+      'dados/cfg.json': [{
+        id: 'main',
+        data: { v: { escola: 'Escola da origem', directores: [{ classe: '7', turma: 'A', nome: 'Director da origem' }] }, _updatedAt: 100 }
+      }],
+      'dados/config.json': []
+    },
+    {
+      cfg: [{ id: 'main', k: 'main', v: { escola: 'Snapshot local desactualizado', directores: [] }, _updatedAt: 200 }],
+      sync_deletions: [],
+      sync_queue: []
+    },
+    async (store, row) => { applied.push({ store, row }); },
+    { _sgeApplyRemoteSettings: value => { appliedSettings = value; } },
+    testScrub,
+    () => {}
+  );
+
+  assert.equal(result.mainSettings.v.escola, 'Escola da origem');
+  assert.equal(result.mainSettings.v.directores[0].nome, 'Director da origem');
+  assert.equal(applied.length, 1);
+  assert.equal(applied[0].store, 'cfg');
+  assert.equal(applied[0].row.v.directores[0].nome, 'Director da origem');
+  assert.equal(appliedSettings.directores[0].nome, 'Director da origem');
+});
+
+test('uma configuração cfg local pendente prevalece sobre o ZIP até à sincronização', async () => {
+  const applied = [];
+  const run = extractCfgRestore();
+  const result = await run(
+    {
+      'dados/cfg.json': [{
+        id: 'main',
+        data: { v: { escola: 'Escola do ZIP', directores: [] }, _updatedAt: 100 }
+      }],
+      'dados/config.json': []
+    },
+    {
+      cfg: [{
+        id: 'main', k: 'main',
+        v: { escola: 'Alteração local pendente', directores: [{ classe: '7', turma: 'A', nome: 'Director local' }] },
+        _updatedAt: 200, _syncPending: true
+      }],
+      sync_deletions: [],
+      sync_queue: [{
+        id: 'cfg/main', recordId: 'main', store: 'cfg', table: 'cfg',
+        data: {
+          id: 'main', k: 'main',
+          v: { escola: 'Alteração mais recente na fila', directores: [{ classe: '7', turma: 'A', nome: 'Director da fila' }] },
+          _updatedAt: 300, _syncPending: true
+        }
+      }]
+    },
+    async (store, row) => { applied.push({ store, row }); },
+    { _sgeApplyRemoteSettings: () => {} },
+    testScrub,
+    () => {}
+  );
+
+  assert.equal(result.mainSettings.v.escola, 'Alteração mais recente na fila');
+  assert.equal(result.mainSettings.v.directores[0].nome, 'Director da fila');
+  assert.equal(result.mainSettings._syncPending, true);
+  assert.equal(applied[0].row.v.escola, 'Alteração mais recente na fila');
+});
+
+test('uma configuração cfg sem fila mas marcada _syncPending também mantém o conteúdo local', async () => {
+  const run = extractCfgRestore();
+  const result = await run(
+    {
+      'dados/cfg.json': [{
+        id: 'main',
+        data: { v: { escola: 'Escola do ZIP', directores: [] }, _updatedAt: 100 }
+      }],
+      'dados/config.json': []
+    },
+    {
+      cfg: [{
+        id: 'main', k: 'main',
+        v: { escola: 'Alteração local sem fila', directores: [{ classe: '8', turma: 'B', nome: 'Director pendente' }] },
+        _updatedAt: 200, _syncPending: true
+      }],
+      sync_deletions: [],
+      sync_queue: []
+    },
+    async () => {},
+    { _sgeApplyRemoteSettings: () => {} },
+    testScrub,
+    () => {}
+  );
+
+  assert.equal(result.mainSettings.v.escola, 'Alteração local sem fila');
+  assert.equal(result.mainSettings.v.directores[0].nome, 'Director pendente');
+  assert.equal(result.mainSettings._syncPending, true);
+});
+
+test('uma eliminação local autorizada não é revertida pela linha cfg ainda presente na IndexedDB', async () => {
+  const run = extractCfgRestore();
+  const result = await run(
+    {
+      'dados/cfg.json': [{
+        id: 'main',
+        data: { v: { escola: 'Escola do ZIP', directores: [] }, _updatedAt: 100 }
+      }],
+      'dados/config.json': []
+    },
+    {
+      cfg: [{ id: 'main', k: 'main', v: { escola: 'Configuração eliminada' }, _updatedAt: 200 }],
+      sync_deletions: [{ id: 'cfg/main', store: 'cfg', recordId: 'main', deletedByRole: 'admin' }],
+      sync_queue: []
+    },
+    async () => {},
+    {},
+    testScrub,
+    () => {}
+  );
+
+  assert.equal(result.cfgByKey.has('main'), false);
+  assert.equal(result.mainSettings, undefined);
+});
+
+test('o restauro mantém configurações locais que não existem no ZIP', async () => {
+  const applied = [];
+  const run = extractCfgRestore();
+  const result = await run(
+    { 'dados/cfg.json': [], 'dados/config.json': [] },
+    {
+      cfg: [{ id: 'local-only', k: 'local-only', v: { custom: true }, _updatedAt: 300 }],
+      sync_deletions: [],
+      sync_queue: []
+    },
+    async (store, row) => { applied.push({ store, row }); },
+    {},
+    testScrub,
+    () => {}
+  );
+
+  assert.equal(result.cfgByKey.get('local-only').v.custom, true);
+  assert.equal(applied.length, 1);
+  assert.equal(applied[0].row.v.custom, true);
+});
+
+
+class TestTextEncoder {
+  encode(value) {
+    const encoded = encodeURIComponent(String(value));
+    return new Uint8Array(encoded.replace(/%[0-9A-F]{2}/gi, 'x').length);
+  }
+}
+
+function extractRestoreStageBatchers() {
+  const start = client.indexOf('const RESTORE_STAGE_MAX_ROWS = 500;');
+  const end = client.indexOf('async function restoreRemote', start);
+  assert.ok(start >= 0 && end > start, 'As funções de divisão dos blocos de restauro devem existir.');
+  const source = client.slice(start, end);
+  return new Function('TextEncoder', source +
+    ' return { buildRestoreStageBatches, buildLegacyRestoreStageBatches, selectRestoreStageBatches };'
+  )(TestTextEncoder);
+}
+
+test('o staging remoto limita os blocos por bytes sem perder linhas nem exceder 500 registos', () => {
+  const { buildRestoreStageBatches } = extractRestoreStageBatchers();
+  const rows = Array.from({ length: 896 }, (_, id) => ({
+    id: String(id),
+    raw_student_data: { full_name: 'Aluno '.repeat(4) + 'x'.repeat(18000) }
+  }));
+  const batches = buildRestoreStageBatches(rows);
+  assert.ok(batches.length > 2);
+  assert.equal(batches.reduce((total, block) => total + block.length, 0), rows.length);
+  assert.ok(batches.every(block => block.length > 0 && block.length <= 500));
+  for (const block of batches) {
+    const bytes = new TestTextEncoder().encode(JSON.stringify(block)).length;
+    assert.ok(bytes <= 512 * 1024, 'Um bloco excedeu 512 KiB: ' + bytes);
+  }
+  const restored = batches.flat();
+  for (let index = 0; index < rows.length; index++) assert.equal(restored[index].id, rows[index].id);
+});
+
+test('a tabela de linhas de importação (2.416 registos grandes) é dividida em blocos seguros', () => {
+  const { buildRestoreStageBatches } = extractRestoreStageBatchers();
+  const raw = { full_name: 'x'.repeat(18000) };
+  const rows = Array.from({ length: 2416 }, (_, id) => ({ id: String(id), raw_student_data: raw }));
+  const batches = buildRestoreStageBatches(rows);
+  assert.equal(batches.reduce((total, block) => total + block.length, 0), rows.length);
+  assert.ok(batches.length > 40);
+  assert.ok(batches.every(block => block.length <= 500));
+  for (const block of batches) {
+    assert.ok(new TestTextEncoder().encode(JSON.stringify(block)).length <= 512 * 1024);
+  }
+});
+
+test('tabelas pequenas mantêm blocos de 500 linhas e são compatíveis com restauros anteriores', () => {
+  const { buildRestoreStageBatches, selectRestoreStageBatches } = extractRestoreStageBatchers();
+  const rows = Array.from({ length: 1201 }, (_, id) => ({ id }));
+  const batches = buildRestoreStageBatches(rows);
+  assert.equal(batches.length, 3);
+  assert.equal(batches[0].length, 500);
+  assert.equal(batches[1].length, 500);
+  assert.equal(batches[2].length, 201);
+
+  // Um worker pode concluir o bloco 1 antes do bloco 0. Como a divisão
+  // adaptativa e a antiga são idênticas, a retoma continua determinística.
+  const staged = new Map([['small:1', 500]]);
+  const resumed = selectRestoreStageBatches(rows, staged, 'small');
+  assert.equal(resumed[0].length, 500);
+  assert.equal(resumed[1].length, 500);
+  assert.equal(resumed[2].length, 201);
+});
+
+test('a retoma reconhece blocos antigos de 500 linhas e blocos adaptativos por bytes', () => {
+  const { buildRestoreStageBatches, selectRestoreStageBatches } = extractRestoreStageBatchers();
+  const rows = Array.from({ length: 896 }, (_, id) => ({
+    id: String(id),
+    raw_student_data: { full_name: 'x'.repeat(18000) }
+  }));
+  const adaptive = buildRestoreStageBatches(rows);
+  const legacyStaged = new Map([['archive:0', 500], ['archive:1', 396]]);
+  const legacyResume = selectRestoreStageBatches(rows, legacyStaged, 'archive');
+  assert.equal(legacyResume.length, 2);
+  assert.equal(legacyResume[0].length, 500);
+  assert.equal(legacyResume[1].length, 396);
+
+  const adaptiveStaged = new Map(adaptive.slice(0, 3).map((block, index) => ['archive:' + index, block.length]));
+  const adaptiveResume = selectRestoreStageBatches(rows, adaptiveStaged, 'archive');
+  assert.equal(adaptiveResume.length, adaptive.length);
+  for (let index = 0; index < adaptive.length; index++) {
+    assert.equal(adaptiveResume[index].length, adaptive[index].length);
+  }
+});
+
+
+function extractProgressHelpers(document, timers) {
+  const start=client.indexOf('  // Painel não modal;');
+  const end=client.indexOf('  async function client()',start);
+  assert.ok(start>=0&&end>start);
+  const source=client.slice(start,end);
+  return new Function('document','console','setTimeout','clearTimeout',
+    source+' return {updateProgress,finishProgress,finishRestoreProgress};'
+  )(document,{debug(){}},timers.setTimeout,timers.clearTimeout);
+}
+
+test('o painel flutuante acompanha exportação e importação sem interceptar a interface', () => {
+  const nodes=[];
+  const children={
+    '[data-role="title"]':{textContent:''},
+    '[data-role="detail"]':{textContent:''},
+    '[data-role="percent"]':{textContent:''},
+    '[data-role="bar"]':{style:{width:'',background:''}}
+  };
+  const document={
+    body:{appendChild(node){nodes.push(node);},contains(node){return nodes.includes(node);}},
+    createElement(){return {
+      style:{cssText:'',display:''},attrs:{},setAttribute(key,value){this.attrs[key]=value;},
+      innerHTML:'',querySelector(selector){return children[selector];}
+    };}
+  };
+  let pendingTimer=null;
+  const timers={
+    setTimeout(callback,ms){pendingTimer={callback,ms};return 1;},
+    clearTimeout(){pendingTimer=null;}
+  };
+  const {updateProgress,finishProgress,finishRestoreProgress}=extractProgressHelpers(document,timers);
+  updateProgress('A exportar backup','alunos · 30/100 registos',30);
+  const panel=nodes[0];
+  assert.ok(panel);
+  assert.equal(panel.style.display,'block');
+  assert.match(panel.style.cssText,/pointer-events:none/);
+  assert.equal(children['[data-role="title"]'].textContent,'A exportar backup');
+  assert.equal(children['[data-role="percent"]'].textContent,'30%');
+  assert.equal(children['[data-role="bar"]'].style.width,'30%');
+
+  finishProgress('Exportação interrompida','Ligação perdida',true);
+  assert.equal(children['[data-role="percent"]'].textContent,'30%');
+  assert.equal(children['[data-role="bar"]'].style.background,'#dc6b6b');
+  assert.equal(pendingTimer.ms,9000);
+  pendingTimer.callback();
+  assert.equal(panel.style.display,'none');
+
+  updateProgress('A importar ZIP','A validar ficheiros',20);
+  finishProgress('Importação concluída','Recuperação local concluída',false);
+  assert.equal(children['[data-role="percent"]'].textContent,'100%');
+  assert.equal(children['[data-role="bar"]'].style.background,'#16a36a');
+  assert.equal(pendingTimer.ms,4500);
+  pendingTimer.callback();
+  assert.equal(panel.style.display,'none');
+
+  updateProgress('A preparar restauro remoto','Diagnóstico',88);
+  finishRestoreProgress('Importação',{status:'blocked'});
+  assert.equal(children['[data-role="percent"]'].textContent,'88%');
+  assert.equal(children['[data-role="bar"]'].style.background,'#d69e2e');
+  assert.match(children['[data-role="title"]'].textContent,/requer atenção/);
+  assert.equal(pendingTimer.ms,9000);
+
+  finishRestoreProgress('Importação',{status:'committed_with_asset_errors'});
+  assert.equal(children['[data-role="percent"]'].textContent,'100%');
+  assert.equal(children['[data-role="bar"]'].style.background,'#d69e2e');
+
+  finishRestoreProgress('Importação',{status:'committed'});
+  assert.equal(children['[data-role="percent"]'].textContent,'100%');
+  assert.equal(children['[data-role="bar"]'].style.background,'#16a36a');
+
+  finishRestoreProgress('Importação',{status:'not_performed'});
+  assert.equal(children['[data-role="percent"]'].textContent,'100%');
+  assert.equal(children['[data-role="bar"]'].style.background,'#d69e2e');
+  assert.match(children['[data-role="detail"]'].textContent,/não inclui restauro remoto/);
+});
+
+test('o progresso dos registos locais usa o total realmente preparado por tabela', () => {
+  assert.match(client, /const restoredTotal=restoredRows\.length/);
+  assert.match(client, /const tableFraction=restoredTotal\?\(rowIndex\+1\)\/restoredTotal:1/);
+  assert.doesNotMatch(client, /operationalTotal|operationalDone/);
 });
