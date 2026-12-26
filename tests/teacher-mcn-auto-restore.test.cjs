@@ -63,6 +63,8 @@ test('o servidor recusa substituir qualquer dado operacional já existente no de
   const save = section(edge, 'if(action==="save_teacher_roster")', 'if(action==="sync_teachers")');
   assert.match(save, /destinationHasTeacherData/);
   assert.match(save, /if\(destinationHasTeacherData\)return response\(409/);
+  assert.match(save, /unknownData/);
+  assert.match(save, /!knownFields\.has\(key\)/);
   for (const field of ['profs','forcaTrabalho','hs','planificacaoDocente','extra','dtm','removedTeacherIds','removedTeacherAccountIds']) {
     assert.ok(save.includes('existing.' + field), 'O campo ' + field + ' deve proteger o destino.');
   }
