@@ -78,6 +78,26 @@ for (const test of cases) {
   assert.equal(actual, test.expected, test.name);
 }
 
+const drawingStart = engine.indexOf('  function shiftDrawingRowForDeletion(');
+const drawingEnd = engine.indexOf('\n  function resolvePackagePath(', drawingStart);
+const pathStart = engine.indexOf('  function resolvePackagePath(', drawingEnd);
+const pathEnd = engine.indexOf('\n  async function shiftDrawingAnchorsForSheetDeletion(', pathStart);
+assert.ok(drawingStart >= 0 && drawingEnd > drawingStart, 'Função de deslocamento das âncoras não encontrada.');
+assert.ok(pathStart >= 0 && pathEnd > pathStart, 'Função de resolução de caminhos do pacote não encontrada.');
+const shiftDrawingRowForDeletion = new Function(
+  engine.slice(drawingStart, drawingEnd) + '\nreturn shiftDrawingRowForDeletion;'
+)();
+const resolvePackagePath = new Function(
+  engine.slice(pathStart, pathEnd) + '\nreturn resolvePackagePath;'
+)();
+assert.equal(shiftDrawingRowForDeletion(0, 17, 99), 0, 'Desenho do cabeçalho não pode deslocar.');
+assert.equal(shiftDrawingRowForDeletion(15, 17, 99), 15, 'Desenho acima da pauta não pode deslocar.');
+assert.equal(shiftDrawingRowForDeletion(20, 17, 99), 15, 'Âncora dentro das linhas removidas deve encostar na última linha anterior.');
+assert.equal(shiftDrawingRowForDeletion(115, 17, 99), 16, 'Legenda do rodapé deve acompanhar a linha deslocada.');
+assert.equal(shiftDrawingRowForDeletion(117, 17, 99), 18, 'Limite inferior da legenda deve acompanhar o rodapé.');
+assert.equal(resolvePackagePath('xl/worksheets/sheet10.xml', '../drawings/drawing9.xml'),
+  'xl/drawings/drawing9.xml', 'Caminho relativo do desenho não foi resolvido correctamente.');
+
 const eja2Formula = 'DATE(E5,IFERROR(MATCH(D5,{"Janeiro";"Fevereiro";"Março";"Abril";"Maio";"Junho";"Julho";"Agosto";"Setembro";"Outubro";"Novembro";"Dezembro"},0),D5),C5)';
 const eja1Formula = String(map.studentData.birthDateFormulaFallback || '')
   .replace(/\{row\}/g, '5');
@@ -87,4 +107,5 @@ assert.equal(eja1Formula, eja2Formula,
 
 console.log('PASS: sintaxe do motor e mapa EJA1.');
 console.log('PASS: ' + cases.length + ' cenários de contracção de referências.');
+console.log('PASS: 5 cenários de âncoras gráficas e caminho do desenho.');
 console.log('PASS: fórmula de data EJA1 idêntica à fórmula original EJA2.');
