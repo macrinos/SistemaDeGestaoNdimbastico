@@ -11,6 +11,10 @@ const manageUsersSource = fs.readFileSync(
   path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts'),
   'utf8'
 );
+const resetSystemSource = fs.readFileSync(
+  path.join(__dirname, '..', 'supabase', 'functions', 'reset-system', 'index.ts'),
+  'utf8'
+);
 const managerSource = fs.readFileSync(
   path.join(__dirname, '..', 'js', 'sge-database-manager.js'),
   'utf8'
@@ -117,8 +121,10 @@ test('stale running migration batches become ambiguous instead of being replayed
   assert.match(managerSource, /await loadStatus\(\);/);
 });
 
-test('Edge Functions are deployed from the current main commit and stale deployment progress is not trusted', () => {
-  assert.match(functionSource, /EDGE_FUNCTION_SOURCE_COMMIT = "958f9480f1311331859bf5429dfee102b94821a2"/);
+test('Edge Functions are deployed from the pinned PR source and include the intended CORS cache policy', () => {
+  assert.match(functionSource, /EDGE_FUNCTION_SOURCE_COMMIT = "c68adb54ef8b7ff355dc98a08a13fa44abd22e20"/);
+  assert.match(manageUsersSource, /Access-Control-Max-Age.*600/);
+  assert.match(resetSystemSource, /Access-Control-Max-Age.*600/);
   assert.match(functionSource, /const sourceCommit = migrationSourceCommitForPath\(path\)/);
   assert.match(functionSource, /previous\.commit === EDGE_FUNCTION_SOURCE_COMMIT/);
   assert.match(manageUsersSource, /restore_mcn_teacher_roster/);
