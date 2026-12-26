@@ -12,6 +12,7 @@ const migration=read('supabase/migrations/20261226110000_academic_history_direct
 
 test('encerramento guarda apenas um Director de Turma exacto por classe e turma',()=>{
  assert.match(lifecycle,/function directorNameFor\(student\)/);
+ assert.match(lifecycle,/if\(!classCode\.trim\(\)\|\|!groupName\.trim\(\)\)return null/);
  assert.match(lifecycle,/matches\.length!==1\)return null/);
  assert.match(lifecycle,/String\(matches\[0\]\?\.nome\?\?''\)\.trim\(\)\|\|null/);
  assert.match(lifecycle,/directors:Array\.isArray\(window\.S\?\.directores\)/);
