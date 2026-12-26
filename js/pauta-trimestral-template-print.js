@@ -132,7 +132,7 @@
       // A Direcção Municipal da Educação ocupa sempre A7:O7, independentemente
       // das mesclagens existentes no ficheiro-modelo.
       const normalizedMerges = merges.filter(ref => {
-        const match = /^([A-Z]+)(\\d+):([A-Z]+)(\\d+)$/.exec(ref);
+        const match = /^([A-Z]+)(\d+):([A-Z]+)(\d+)$/.exec(ref);
         if (!match) return true;
         const startCol = colNumber(match[1]), startRow = Number(match[2]);
         const endCol = colNumber(match[3]), endRow = Number(match[4]);
