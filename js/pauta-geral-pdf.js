@@ -84,6 +84,17 @@
     if(!source) throw new Error('A pauta não foi carregada.');
     const clone=source.cloneNode(true);
     clone.removeAttribute('id');
+    // O número sequencial substitui apenas o número configurado no cabeçalho
+    // oficial; o ano lectivo continua a ser fornecido por gerarCab().
+    const pautaHeading=Array.from(clone.children)
+      .map(el=>el.firstElementChild)
+      .find(el=>el && String(el.textContent||'').includes('NÚMERO'));
+    if(!pautaHeading) throw new Error('O cabeçalho oficial da pauta não foi encontrado.');
+    const configuredNumber=String(window.S?.pautaNumero||'_____');
+    if(!pautaHeading.innerHTML.includes(configuredNumber)){
+      throw new Error('Não foi possível actualizar o número sequencial no cabeçalho oficial.');
+    }
+    pautaHeading.innerHTML=pautaHeading.innerHTML.replace(configuredNumber,String(sequence));
     clone.querySelectorAll('.no-print,button,details').forEach(el=>el.remove());
     clone.querySelectorAll('[style]').forEach(el=>{
       el.style.maxWidth='none';
