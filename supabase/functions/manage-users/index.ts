@@ -336,7 +336,7 @@ Deno.serve(async(req:Request)=>{
 
   // Enforcement central: não confiar apenas nos botões da interface.
   const controlledOperation = action==="get_teacher_roster" ? "teacher_roster_read"
-    : action==="save_teacher_roster" ? "teacher_roster_write"
+    : action==="save_teacher_roster" || action==="restore_mcn_teacher_roster" ? "teacher_roster_write"
     : action==="sync_teachers" ? "teacher_sync" : null;
   if(controlledOperation && !isVip){
    const {data:rules,error:rulesError}=await db.from("sge_log_control_rules")
@@ -491,7 +491,7 @@ Deno.serve(async(req:Request)=>{
    const {error:saveError}=await db.from("teachers").upsert({id:"main",data:next,updated_at:updatedAt},{onConflict:"id"});if(saveError)throw saveError;
    return response(200,{roster:next,updated_at:updatedAt,teachersCleared:cleared,orphanSchedulesCleared:orphanCount});
   }
-  if(action==="save_teacher_roster"){
+  if(action==="restore_mcn_teacher_roster"||action==="save_teacher_roster"){
    const roster=b.roster;
    if(!roster||typeof roster!=="object"||!Array.isArray(roster.profs))return response(400,{error:"Lista de professores inválida."});
    if(roster.profs.length>1000)return response(400,{error:"A lista excede o limite de 1000 registos."});
@@ -502,6 +502,41 @@ Deno.serve(async(req:Request)=>{
     ids.add(String(t.id));
    }
    const {data:old,error:oldError}=await db.from("teachers").select("data,updated_at").eq("id","main").maybeSingle();if(oldError)throw oldError;
+   if(action==="restore_mcn_teacher_roster"){
+    if(!isVip)return response(403,{error:"A recuperação inicial da MCN só pode ser executada pelo Administrador VIP."});
+    if(!roster.profs.length)return response(400,{error:"A recuperação da MCN exige pelo menos um professor."});
+    if(roster.profs.some((t:any)=>!!t.authUserId))return response(400,{error:"A recuperação entre bases não pode transportar identificadores de contas Auth da MCN."});
+    const existing=old?.data&&typeof old.data==="object"&&!Array.isArray(old.data)?old.data:null;
+    if(old?.data!==null&&old?.data!==undefined&&!existing)return response(409,{error:"O roster de destino tem um formato inesperado. Nada foi substituído."});
+    const hasContent=(value:any)=>Array.isArray(value)?value.length>0:value&&typeof value==="object"?Object.keys(value).length>0:value!==null&&value!==undefined&&String(value).trim()!=="";
+    const defaultHours=["7:30/8:15","8:20/9:05","9:10/9:55","10:05/10:50","10:55/11:40","11:45/12:30"];
+    const metadata=["forcaTrabalhoMeta","forcaModeloVersion","formacaoAcademicaVersion","planificacaoDocenteAno","planificacaoDocenteMeta","mapasComplementaresMeta"];
+    const knownFields=new Set(["ano","ver","lastBackup","cfg","profs","forcaTrabalho","hs","planificacaoDocente","extra","dtm","hr","removedTeacherIds","removedTeacherAccountIds","_cloudUpdatedAt","_localUpdatedAt",...metadata]);
+    const unknownData=!!existing&&Object.keys(existing).some(key=>!knownFields.has(key)&&hasContent(existing[key]));
+    const destinationHasTeacherData=!!existing&&(
+     hasContent(existing.profs)||hasContent(existing.forcaTrabalho)||hasContent(existing.hs)||
+     hasContent(existing.planificacaoDocente)||hasContent(existing.extra)||hasContent(existing.dtm)||
+     hasContent(existing.removedTeacherIds)||hasContent(existing.removedTeacherAccountIds)||
+     (Array.isArray(existing.hr)?JSON.stringify(existing.hr)!==JSON.stringify(defaultHours):hasContent(existing.hr))||
+     metadata.some(key=>hasContent(existing[key]))||unknownData
+    );
+    if(destinationHasTeacherData)return response(409,{error:"A base de destino já contém professores, horários ou atribuições. A recuperação automática foi bloqueada para preservar esses dados."});
+    roster.removedTeacherAccountIds=Array.isArray(existing?.removedTeacherAccountIds)?existing.removedTeacherAccountIds:[];
+    roster.removedTeacherIds=Array.isArray(existing?.removedTeacherIds)?existing.removedTeacherIds:[];
+    const updatedAt=new Date().toISOString();
+    if(old){
+     let updateQuery=db.from("teachers").update({data:roster,updated_at:updatedAt}).eq("id","main");
+     updateQuery=old.updated_at===null?updateQuery.is("updated_at",null):updateQuery.eq("updated_at",old.updated_at);
+     const {data:saved,error:saveError}=await updateQuery.select("updated_at").maybeSingle();
+     if(saveError)throw saveError;
+     if(!saved)return response(409,{error:"O roster de destino foi alterado durante a recuperação. Nenhum dado foi substituído."});
+    }else{
+     const {data:saved,error:saveError}=await db.from("teachers").insert({id:"main",data:roster,updated_at:updatedAt}).select("updated_at").single();
+     if(saveError){if(saveError.code==="23505")return response(409,{error:"Outro dispositivo criou o roster de destino durante a recuperação. Nenhum dado foi substituído."});throw saveError;}
+     if(!saved)throw new Error("O servidor não confirmou a criação do roster recuperado.");
+    }
+    return response(200,{saved:true,restoredFromMcn:true,updated_at:updatedAt,teachers:roster.profs.length,synced:0,removed:0,preservedUnmatched:0,failed:[]});
+   }
    if(old?.data?.profs?.length&&!roster.profs.length&&!b.confirm_empty)return response(409,{error:"A lista recebida está vazia e a lista central contém professores. Confirme explicitamente a sincronização vazia para evitar apagar toda a equipa."});
    // Os tombstones são exclusivamente geridos pelo servidor; nunca confiar nos enviados pelo browser.
    const removedAccountIds=new Set((Array.isArray(old?.data?.removedTeacherAccountIds)?old.data.removedTeacherAccountIds:[]).map((id:any)=>str(id,80)).filter(Boolean));
