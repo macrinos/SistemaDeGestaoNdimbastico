@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 
 const root = process.cwd();
 const map = JSON.parse(fs.readFileSync(root + '/docs/pauta-geral/maps/eja1-transicao.json', 'utf8'));
-const eja2Map = JSON.parse(fs.readFileSync(root + '/docs/pauta-geral/maps/eja2-exame.json', 'utf8'));
 const engine = fs.readFileSync(root + '/js/pauta-xlsm-engine.js', 'utf8');
 
 new Function(engine);
@@ -24,20 +23,20 @@ const shiftFormulaForSheetDeletion = new Function(
 const cases = [
   {
     name: 'COUNTIF com intervalo qualificado apenas no primeiro extremo',
-    formula: 'COUNTIF(\\'Pauta Final\\'!$BG$16:$BG$115,"TRANSITA")',
-    expected: 'COUNTIF(\\'Pauta Final\\'!$BG$16:$BG$16,"TRANSITA")',
+    formula: 'COUNTIF('Pauta Final'!$BG$16:$BG$115,"TRANSITA")',
+    expected: 'COUNTIF('Pauta Final'!$BG$16:$BG$16,"TRANSITA")',
     currentSheet: 'Estatística'
   },
   {
     name: 'COUNTIFS com dois intervalos entre folhas',
-    formula: 'COUNTIFS(\\'Pauta Final\\'!$BG$16:$BG$115,"TRANSITA",\\'Pauta Final\\'!$AZ$16:$AZ$115,"F")',
-    expected: 'COUNTIFS(\\'Pauta Final\\'!$BG$16:$BG$16,"TRANSITA",\\'Pauta Final\\'!$AZ$16:$AZ$16,"F")',
+    formula: 'COUNTIFS('Pauta Final'!$BG$16:$BG$115,"TRANSITA",'Pauta Final'!$AZ$16:$AZ$115,"F")',
+    expected: 'COUNTIFS('Pauta Final'!$BG$16:$BG$16,"TRANSITA",'Pauta Final'!$AZ$16:$AZ$16,"F")',
     currentSheet: 'Estatística'
   },
   {
     name: 'Referência individual para rodapé deslocado',
-    formula: '\\'Pauta Final\\'!BI117',
-    expected: '\\'Pauta Final\\'!BI18',
+    formula: ''Pauta Final'!BI117',
+    expected: ''Pauta Final'!BI18',
     currentSheet: 'Termos de Frequência'
   },
   {
@@ -60,14 +59,14 @@ const cases = [
   },
   {
     name: 'Não alterar referência a outra folha',
-    formula: '\\'Other Sheet\\'!A115+\\'Pauta Final\\'!E115',
-    expected: '\\'Other Sheet\\'!A115+\\'Pauta Final\\'!E16',
+    formula: ''Other Sheet'!A115+'Pauta Final'!E115',
+    expected: ''Other Sheet'!A115+'Pauta Final'!E16',
     currentSheet: 'Termos de Frequência'
   },
   {
     name: 'Área de impressão deve encolher até ao rodapé',
-    formula: '\\'Pauta Final\\'!$A$16:$BJ$123',
-    expected: '\\'Pauta Final\\'!$A$16:$BJ$24',
+    formula: ''Pauta Final'!$A$16:$BJ$123',
+    expected: ''Pauta Final'!$A$16:$BJ$24',
     currentSheet: 'Estatística'
   }
 ];
@@ -79,8 +78,7 @@ for (const test of cases) {
   assert.equal(actual, test.expected, test.name);
 }
 
-const eja2Formula = String(eja2Map.studentData.birthDateFormulaFallback || '')
-  .replace(/\{row\}/g, '5');
+const eja2Formula = 'DATE(E5,IFERROR(MATCH(D5,{"Janeiro";"Fevereiro";"Março";"Abril";"Maio";"Junho";"Julho";"Agosto";"Setembro";"Outubro";"Novembro";"Dezembro"},0),D5),C5)';
 const eja1Formula = String(map.studentData.birthDateFormulaFallback || '')
   .replace(/\{row\}/g, '5');
 assert.ok(eja1Formula, 'O mapa EJA1 deve definir uma fórmula alternativa.');
