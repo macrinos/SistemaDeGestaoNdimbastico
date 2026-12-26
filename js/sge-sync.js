@@ -305,7 +305,10 @@
       if (!client || typeof client.from !== 'function') {
         throw new Error('Cliente Supabase indisponível para sincronização incremental.');
       }
-      if (typeof window._sgeAssertAuthenticatedCfgRead === 'function') await window._sgeAssertAuthenticatedCfgRead('cfg');
+      if (typeof window._sgeAssertAuthenticatedCfgRead !== 'function') {
+        throw new Error('A validação de sessão para leituras cfg ainda não está disponível.');
+      }
+      await window._sgeAssertAuthenticatedCfgRead('cfg');
       if (typeof window._sgeTraceSupabaseRead === 'function') window._sgeTraceSupabaseRead('direct-select', 'cfg', { id: 'main', purpose: 'remote-school-year' }, 'network');
       const { data: remoteMainRows, error: remoteMainError } = await client.from('cfg')
         .select('id,data')
