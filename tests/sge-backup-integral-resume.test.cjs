@@ -6,10 +6,26 @@ const path = require('node:path');
 
 const root = path.join(__dirname, '..');
 const app = fs.readFileSync(path.join(root, 'js/app.js'), 'utf8');
+const backup = fs.readFileSync(path.join(root, 'js/sge-backup-integral.js'), 'utf8');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 
 function extractFunction(source, name) {
   const marker = 'async function ' + name + '(){';
+  const start = source.indexOf(marker);
+  assert.ok(start >= 0, 'A função ' + name + ' deve existir.');
+  let depth = 0;
+  for (let index = source.indexOf('{', start); index < source.length; index += 1) {
+    if (source[index] === '{') depth += 1;
+    else if (source[index] === '}') {
+      depth -= 1;
+      if (depth === 0) return source.slice(start, index + 1);
+    }
+  }
+  throw new Error('A função ' + name + ' não foi fechada.');
+}
+
+function extractFunctionWithArgs(source, name) {
+  const marker = 'async function ' + name + '(';
   const start = source.indexOf(marker);
   assert.ok(start >= 0, 'A função ' + name + ' deve existir.');
   let depth = 0;
@@ -149,4 +165,52 @@ test('respeita o cancelamento antes de retomar o processo remoto', async () => {
   assert.equal(result, false);
   assert.equal(resumeCalled, false);
   assert.equal(messages.length, 0);
+});
+test('o commit remoto continua por lotes até receber estado committed', async () => {
+  const responses = [
+    { data: { status: 'in_progress', applied_chunks: 10, total_chunks: 473, applied_rows: 5000, total_rows: 171338 } },
+    { data: { status: 'in_progress', applied_chunks: 20, total_chunks: 473, applied_rows: 10000, total_rows: 171338 } },
+    { data: { status: 'committed', restore_id: 'restore-batched', affected_rows: 171338 } }
+  ];
+  const calls = [];
+  const progress = [];
+  const sb = {
+    async rpc(name, args) {
+      calls.push([name, args]);
+      return responses.shift();
+    }
+  };
+  const source = extractFunctionWithArgs(backup, 'commitRemoteRestoreInBatches');
+  const commitBatches = new Function(source + '; return commitRemoteRestoreInBatches;')();
+
+  const result = await commitBatches(sb, 'restore-batched',
+    (title, message, percent) => progress.push({ title, message, percent }));
+
+  assert.equal(result.result.status, 'committed');
+  assert.equal(calls.length, 3);
+  assert.ok(calls.every(([name, args]) => name === 'sge_backup_restore_commit' && args.p_restore_id === 'restore-batched'));
+  assert.equal(progress.length, 2);
+  assert.match(progress[0].message, /10\/473 blocos/);
+  assert.match(progress[1].message, /20\/473 blocos/);
+  assert.ok(progress[1].percent > progress[0].percent);
+});
+
+test('se a resposta do commit se perder mas o estado remoto já estiver committed, confirma pelo status', async () => {
+  const calls = [];
+  const sb = {
+    async rpc(name, args) {
+      calls.push(name);
+      if (name === 'sge_backup_restore_commit') return { error: { message: 'resposta perdida' } };
+      return { data: { status: 'committed', result: { affected_rows: 171338 }, diagnostic: { compatible: true } } };
+    }
+  };
+  const source = extractFunctionWithArgs(backup, 'commitRemoteRestoreInBatches');
+  const commitBatches = new Function(source + '; return commitRemoteRestoreInBatches;')();
+
+  const result = await commitBatches(sb, 'restore-batched', () => {});
+
+  assert.equal(result.result.status, 'committed');
+  assert.equal(result.result.affected_rows, 171338);
+  assert.deepEqual(calls, ['sge_backup_restore_commit', 'sge_backup_restore_status']);
+  assert.equal(result.diagnostic.compatible, true);
 });
