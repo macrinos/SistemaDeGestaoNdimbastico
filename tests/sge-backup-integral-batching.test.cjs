@@ -326,12 +326,24 @@ test('uma página vazia antes da contagem total falha em vez de declarar complet
 });
 
 
+function testScrub(value) {
+  if (Array.isArray(value)) return value.map(testScrub);
+  if (!value || typeof value !== 'object') return value;
+  const out = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (!/(password|passwd|pwd|senha|hash|verifier|credential|secret|access.?token|refresh.?token|service.?role.?key|anon.?key|api.?key|private.?key|jwt|session|token)/i.test(key)) {
+      out[key] = testScrub(item);
+    }
+  }
+  return out;
+}
+
 function extractCfgRestore() {
   const start = client.indexOf("const cfgRows=parsed['dados/cfg.json']||[];");
   const end = client.indexOf("for(const store of ['sync_queue','sync_deletions'])", start);
   assert.ok(start >= 0 && end > start, 'O bloco de restauro cfg deve existir.');
   const source = client.slice(start, end);
-  return new Function('parsed', 'local', 'dbPut', 'window',
+  return new Function('parsed', 'local', 'dbPut', 'window', 'scrub',
     'return (async () => {' + source + ' return { cfgByKey, mainSettings }; })();');
 }
 
@@ -353,7 +365,8 @@ test('o ZIP substitui a configuração predefinida do destino mesmo quando esta 
       sync_queue: []
     },
     async (store, row) => { applied.push({ store, row }); },
-    { _sgeApplyRemoteSettings: value => { appliedSettings = value; } }
+    { _sgeApplyRemoteSettings: value => { appliedSettings = value; } },
+    testScrub
   );
 
   assert.equal(result.mainSettings.v.escola, 'Escola da origem');
@@ -392,7 +405,8 @@ test('uma configuração cfg local pendente prevalece sobre o ZIP até à sincro
       }]
     },
     async (store, row) => { applied.push({ store, row }); },
-    { _sgeApplyRemoteSettings: () => {} }
+    { _sgeApplyRemoteSettings: () => {} },
+    testScrub
   );
 
   assert.equal(result.mainSettings.v.escola, 'Alteração mais recente na fila');
@@ -421,7 +435,8 @@ test('uma configuração cfg sem fila mas marcada _syncPending também mantém o
       sync_queue: []
     },
     async () => {},
-    { _sgeApplyRemoteSettings: () => {} }
+    { _sgeApplyRemoteSettings: () => {} },
+    testScrub
   );
 
   assert.equal(result.mainSettings.v.escola, 'Alteração local sem fila');
@@ -440,7 +455,8 @@ test('o restauro mantém configurações locais que não existem no ZIP', async 
       sync_queue: []
     },
     async (store, row) => { applied.push({ store, row }); },
-    {}
+    {},
+    testScrub
   );
 
   assert.equal(result.cfgByKey.get('local-only').v.custom, true);
