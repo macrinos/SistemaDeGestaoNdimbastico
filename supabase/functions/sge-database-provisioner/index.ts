@@ -166,7 +166,7 @@ function safeErrorDiagnostic(error: unknown) {
   return raw
     .replace(/Bearer\s+[^\s]+/gi, "Bearer [redacted]")
     .replace(/Basic\s+[A-Za-z0-9+/=._-]+/gi, "Basic [redacted]")
-    .replace(/(["']?(?:access_token|refresh_token|client_secret|secret_key|password|authorization)["']?\s*[:=]\s*["']?)[^"'&,\s}]+/gi, "$1[redacted]")
+    .replace(/(["']?(?:access_token|refresh_token|client_secret|secret_key|secret|password|authorization|code_verifier|authorization_code|oauth_code|api_key|apikey|private_key)["']?\s*[:=]\s*["']?)[^"'&,\s}]+/gi, "$1[redacted]")
     .slice(0, 400);
 }
 
