@@ -34,4 +34,5 @@ test('migração aditiva preenche a matrícula pelo resultado do encerramento se
  assert.match(migration,/new\.source_record_key =/);
  assert.match(migration,/if v_director_name is not null then\s+new\.director_name := v_director_name;/);
  assert.match(migration,/before insert or update of source_record_key/i);
+ assert.match(migration,/grant execute on function public\.set_academic_history_enrollment_director_name\(\) to authenticated/i);
 });
