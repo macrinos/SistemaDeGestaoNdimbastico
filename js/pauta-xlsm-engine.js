@@ -572,12 +572,63 @@
       if (shifted !== formula.textContent) formula.textContent = shifted;
     }
   }
-  function trimSheet(pkg, sheetName, firstRow, capacity, rosterCount) {
+  function shiftDrawingRowForDeletion(row, at, count) {
+    const firstZeroBased = at - 1;
+    const lastZeroBased = at + count - 2;
+    if (row < firstZeroBased) return row;
+    if (row <= lastZeroBased) return at - 2;
+    return row - count;
+  }
+  function resolvePackagePath(sourcePath, target) {
+    if (target.startsWith('/')) return target.slice(1);
+    const parts = sourcePath.slice(0, sourcePath.lastIndexOf('/') + 1).split('/').filter(Boolean);
+    for (const part of target.split('/')) {
+      if (!part || part === '.') continue;
+      if (part === '..') parts.pop();
+      else parts.push(part);
+    }
+    return parts.join('/');
+  }
+  async function shiftDrawingAnchorsForSheetDeletion(pkg, sheetName, at, count) {
+    const sheetPath = pkg.paths[sheetName];
+    if (!sheetPath) throw new Error('Não foi possível localizar o XML da folha ' + sheetName + ' para ajustar os desenhos.');
+    const slash = sheetPath.lastIndexOf('/');
+    const relPath = sheetPath.slice(0, slash) + '/_rels/' + sheetPath.slice(slash + 1) + '.rels';
+    const relFile = pkg.zip.file(relPath);
+    if (!relFile) return 0;
+    const relDoc = xmlDoc(await relFile.async('text'));
+    const drawingRels = Array.from(relDoc.getElementsByTagNameNS(PKG_REL_NS, 'Relationship'))
+      .filter(rel => (rel.getAttribute('Type') || '').endsWith('/drawing'));
+    let changed = 0;
+    const drawingNs = 'http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing';
+    for (const rel of drawingRels) {
+      const target = rel.getAttribute('Target');
+      if (!target) continue;
+      const drawingPath = resolvePackagePath(sheetPath, target);
+      const drawingFile = pkg.zip.file(drawingPath);
+      if (!drawingFile) throw new Error('O desenho associado à folha ' + sheetName + ' não foi encontrado: ' + drawingPath);
+      const drawingDoc = xmlDoc(await drawingFile.async('text'));
+      for (const rowNode of Array.from(drawingDoc.getElementsByTagNameNS(drawingNs, 'row'))) {
+        const oldRow = Number(rowNode.textContent);
+        if (!Number.isSafeInteger(oldRow) || oldRow < 0) continue;
+        const newRow = shiftDrawingRowForDeletion(oldRow, at, count);
+        if (newRow !== oldRow) {
+          rowNode.textContent = String(newRow);
+          changed++;
+        }
+      }
+      if (changed) pkg.zip.file(drawingPath, serialize(drawingDoc));
+    }
+    return changed;
+  }
+
+  async function trimSheet(pkg, sheetName, firstRow, capacity, rosterCount) {
     const excess = capacity - rosterCount;
     if (excess <= 0) return 0;
     ensureAllSheetsParsed(pkg);
     const at = firstRow + rosterCount;
     deleteRowsInSheet(pkg.docs[sheetName], at, excess, sheetName);
+    const drawingAnchorsUpdated = await shiftDrawingAnchorsForSheetDeletion(pkg, sheetName, at, excess);
     for (const [name, doc] of Object.entries(pkg.docs)) {
       if (name !== sheetName) shiftFormulaInWorkbookForDeletion(doc, sheetName, name, at, excess);
     }
@@ -591,7 +642,7 @@
       const shifted = shiftFormulaForSheetDeletion(name.textContent, sheetName, localSheet, at, excess);
       if (shifted !== name.textContent) name.textContent = shifted;
     }
-    return excess;
+    return { rowsRemoved: excess, drawingAnchorsUpdated };
   }
 
   function shiftFormulaInWorkbook(doc, targetSheet, currentSheet, at, count, sourceXml) {
@@ -2140,7 +2191,7 @@
       wb.appendChild(node);
     }
   }
-  function expandForRoster(pkg, map, rosterCount) {
+  async function expandForRoster(pkg, map, rosterCount) {
     const listCapacity = map.students.lastPreparedRow - map.students.firstRow + 1;
     if (rosterCount > listCapacity) {
       expandSheet(pkg, map.sheets.students, map.students.firstRow, listCapacity, rosterCount);
@@ -2185,7 +2236,7 @@
     if (!finalCap) throw new Error('Não foi possível determinar a capacidade de alunos da Pauta Final através das fórmulas originais.');
     const finalExtra = expandSheet(pkg, map.sheets.finalGrade, map.finalGrade.firstStudentRow, finalCap, rosterCount);
     const finalCapacityAfterExpansion = finalCap + finalExtra;
-    const finalRemoved = trimSheet(
+    const finalTrim = await trimSheet(
       pkg, map.sheets.finalGrade, map.finalGrade.firstStudentRow,
       finalCapacityAfterExpansion, rosterCount
     );
@@ -2195,7 +2246,8 @@
       studentDataExtra,
       miniExtra,
       finalExtra,
-      finalRemoved,
+      finalRemoved: finalTrim.rowsRemoved,
+      finalDrawingAnchorsUpdated: finalTrim.drawingAnchorsUpdated,
       summaryExtra
     };
   }
@@ -2333,7 +2385,7 @@
       reportProgress('professores resolvidos');
       setMeta(pkg, map, classCode, group, students, disciplines, classLanguageKind, configuration.metadata);
       reportProgress('metadados escritos');
-      const growth = expandForRoster(pkg, map, students.length);
+      const growth = await expandForRoster(pkg, map, students.length);
       reportProgress('estrutura expandida', JSON.stringify(growth));
       const termReferenceStats = repairBrokenTermReferences(pkg);
       reportProgress('referências inválidas dos Termos reparadas', JSON.stringify(termReferenceStats));
