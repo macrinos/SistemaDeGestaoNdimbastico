@@ -324,3 +324,61 @@ test('uma página vazia antes da contagem total falha em vez de declarar complet
     /terminou antes da contagem total/
   );
 });
+
+
+function extractCfgRestore() {
+  const start = client.indexOf("const cfgRows=parsed['dados/cfg.json']||[];");
+  const end = client.indexOf("for(const store of ['sync_queue','sync_deletions'])", start);
+  assert.ok(start >= 0 && end > start, 'O bloco de restauro cfg deve existir.');
+  const source = client.slice(start, end);
+  return new Function('parsed', 'local', 'dbPut', 'window',
+    'return (async () => {' + source + ' return { cfgByKey, mainSettings }; })();');
+}
+
+test('o ZIP substitui a configuração predefinida do destino mesmo quando esta tem data mais recente', async () => {
+  const applied = [];
+  let appliedSettings = null;
+  const run = extractCfgRestore();
+  const result = await run(
+    {
+      'dados/cfg.json': [{
+        id: 'main',
+        data: { v: { escola: 'Escola da origem', directores: [{ classe: '7', turma: 'A', nome: 'Director da origem' }] }, _updatedAt: 100 }
+      }],
+      'dados/config.json': []
+    },
+    {
+      cfg: [{ id: 'main', k: 'main', v: { escola: 'Configuração vazia do destino', directores: [] }, _updatedAt: 200 }],
+      sync_deletions: [],
+      sync_queue: []
+    },
+    async (store, row) => { applied.push({ store, row }); },
+    { _sgeApplyRemoteSettings: value => { appliedSettings = value; } }
+  );
+
+  assert.equal(result.mainSettings.v.escola, 'Escola da origem');
+  assert.equal(result.mainSettings.v.directores[0].nome, 'Director da origem');
+  assert.equal(applied.length, 1);
+  assert.equal(applied[0].store, 'cfg');
+  assert.equal(applied[0].row.v.directores[0].nome, 'Director da origem');
+  assert.equal(appliedSettings.directores[0].nome, 'Director da origem');
+});
+
+test('o restauro mantém configurações locais que não existem no ZIP', async () => {
+  const applied = [];
+  const run = extractCfgRestore();
+  const result = await run(
+    { 'dados/cfg.json': [], 'dados/config.json': [] },
+    {
+      cfg: [{ id: 'local-only', k: 'local-only', v: { custom: true }, _updatedAt: 300 }],
+      sync_deletions: [],
+      sync_queue: []
+    },
+    async (store, row) => { applied.push({ store, row }); },
+    {}
+  );
+
+  assert.equal(result.cfgByKey.get('local-only').v.custom, true);
+  assert.equal(applied.length, 1);
+  assert.equal(applied[0].row.v.custom, true);
+});
