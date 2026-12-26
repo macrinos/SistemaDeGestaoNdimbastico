@@ -699,7 +699,7 @@ function _sgeSetReadCache(key, value) {
 function _sgeMarkCfgPermissionDenied(error) {
   const code = String(error && error.code || '');
   const message = String(error && error.message || error || '');
-  if (code !== '42501' && !/permission denied for table cfg/i.test(message)) return false;
+  if (!/permission denied for table cfg/i.test(message)) return false;
   _sgeCfgPermissionDenied = true;
   for (const key of [..._sgeReadCache.keys()]) {
     if (key.startsWith('cfg|') || key.startsWith('doc|cfg|')) _sgeReadCache.delete(key);
