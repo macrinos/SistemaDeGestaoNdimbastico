@@ -281,7 +281,7 @@
         cancelled:'Restauro remoto cancelado antes do início',
         cancelled_after_diagnosis:'Preparação guardada; confirmação ainda pendente'
       };
-      finishProgress(operation+' requer atenção',details[status]||('Estado remoto: '+status),'warning');
+      finishProgress(operation+' requer atenção',details[status]||result.reason||('Estado remoto: '+status),'warning');
     } else finishProgress(operation+' concluída','Recuperação local concluída',false);
   }
   async function client() {
@@ -920,7 +920,7 @@
     try {
       const result=await _importBackupUnlocked(file);
       if(result===false) finishProgress('Importação cancelada','Nenhuma alteração foi aplicada','warning');
-      else finishRestoreProgress('Importação',result&&result.remoteRestore?{status:result.remoteRestore}:null);
+      else finishRestoreProgress('Importação',result&&result.remoteRestore?{status:result.remoteRestore,reason:result.remoteRestoreReason}:null);
       return result;
     } catch(error) {
       finishProgress('Importação interrompida',error&&error.message||String(error),true); throw error;
