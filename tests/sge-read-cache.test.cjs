@@ -121,3 +121,8 @@ test('a cache curta remove entradas expiradas e limita a memória a 256 consulta
   assert.match(init, /entry\.expiresAt <= now/);
   assert.match(init, /_sgeReadCache\.size >= 256/);
 });
+
+test('a proteção permanente de cfg só activa para permission denied for table cfg', () => {
+  assert.match(init, /if \(!\/permission denied for table cfg\/i\.test\(message\)\) return false/);
+  assert.doesNotMatch(init, /if \(code !== '42501' && !\/permission denied for table cfg/);
+});
