@@ -908,11 +908,13 @@
           if(!previous||cfgTimestamp(item.data&&item.data._updatedAt)>=cfgTimestamp(previous.data&&previous.data._updatedAt)) pendingCfgItems.set(key,item);
         }
       }
+      // Num restauro entre projectos, a configuração do ZIP é a fonte autoritativa.
+      // A data mais recente do destino pode pertencer apenas aos valores predefinidos.
+      // Só alterações locais explicitamente pendentes continuam protegidas pela fila.
       for(const row of localCfg) if(row&&(row.k||row.id)) {
         const key=String(row.k||row.id),current=cfgByKey.get(key);
         const pending=!!row._syncPending||pendingCfgIds.has(key);
         const localTs=cfgTimestamp(row._updatedAt||row.updatedAt||row.updated_at||row._sb_updated_at);
-        const remoteTs=cfgTimestamp(current&& (current._updatedAt||current.updatedAt||current.updated_at));
         if(!current) cfgByKey.set(key,row);
         else if(pending) {
           const queued=pendingCfgItems.get(key);
@@ -920,7 +922,7 @@
           const merged={...current};
           for(const field of Object.keys(source)) if(field.startsWith('_sync')) merged[field]=source[field];
           cfgByKey.set(key,merged);
-        } else if(localTs>remoteTs) cfgByKey.set(key,row);
+        }
       }
       for(const row of cfgByKey.values()) await dbPut('cfg',row);
       const mainSettings=cfgByKey.get('main');
