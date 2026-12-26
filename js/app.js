@@ -1608,7 +1608,7 @@ async function saveCfg() {
     if (typeof window._sgeReportCfgPermissionDenied === 'function') window._sgeReportCfgPermissionDenied(error);
     const code = String(error && error.code || '');
     const message = String(error && error.message || error || '');
-    const denied = code === '42501' || code === 'SGE_AUTH_REQUIRED' || code === 'SGE_CFG_PERMISSION_DENIED' ||
+    const denied = code === 'SGE_AUTH_REQUIRED' || code === 'SGE_CFG_PERMISSION_DENIED' ||
       /permission denied for table cfg/i.test(message);
     if (!denied) scheduleAutoSync();
     throw new Error('As definições ficaram guardadas localmente, mas o Supabase não confirmou a gravação em cfg/main: ' + message);
