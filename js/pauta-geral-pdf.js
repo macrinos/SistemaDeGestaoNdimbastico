@@ -108,7 +108,6 @@
     c.dispatchEvent(new Event('change',{bubbles:true}));
     await wait(80);
     t.value=group.turma;
-    t.dispatchEvent(new Event('change',{bubbles:true}));
     if(typeof window.loadPG==='function') await window.loadPG();
     else throw new Error('A função de carregamento da Pauta Geral não está disponível.');
     await wait(40);
