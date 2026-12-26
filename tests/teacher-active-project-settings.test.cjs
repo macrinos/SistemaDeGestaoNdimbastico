@@ -83,6 +83,13 @@ test('Guardar dados persiste apenas ano lectivo e definições no Supabase, sem 
   assert.match(action, /JSON\.parse\(JSON\.stringify\(old\.data\)\)/);
   assert.match(action, /\.eq\("updated_at",old\.updated_at\)/);
   assert.doesNotMatch(action, /syncTeacherRoster|next\.profs\s*=/);
+  const restoreAt = edge.indexOf('if(action==="restore_mcn_teacher_roster"||action==="save_teacher_roster"){');
+  const restoreEnd = edge.indexOf('if(action==="sync_teachers"){', restoreAt);
+  assert.ok(restoreAt >= 0 && restoreEnd > restoreAt, 'Fluxo de recuperação inicial da MCN não encontrado.');
+  const restore = edge.slice(restoreAt, restoreEnd);
+  assert.match(restore, /destinationCfg=existing\?\.cfg/);
+  assert.match(restore, /roster\.cfg=Object\.assign\(\{\},roster\.cfg/);
+  assert.match(restore, /if\(destinationYear\)roster\.ano=destinationYear/);
 });
 
 test('Guardar dados não activa consultas remotas no arranque do módulo', () => {
