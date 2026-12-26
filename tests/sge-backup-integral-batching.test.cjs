@@ -520,7 +520,7 @@ test('o staging remoto limita os blocos por bytes sem perder linhas nem exceder 
   assert.ok(batches.every(block => block.length > 0 && block.length <= 500));
   for (const block of batches) {
     const bytes = new TestTextEncoder().encode(JSON.stringify(block)).length;
-    assert.ok(bytes <= 768 * 1024, 'Um bloco excedeu 768 KiB: ' + bytes);
+    assert.ok(bytes <= 512 * 1024, 'Um bloco excedeu 512 KiB: ' + bytes);
   }
   const restored = batches.flat();
   for (let index = 0; index < rows.length; index++) assert.equal(restored[index].id, rows[index].id);
@@ -535,7 +535,7 @@ test('a tabela de linhas de importação (2.416 registos grandes) é dividida em
   assert.ok(batches.length > 40);
   assert.ok(batches.every(block => block.length <= 500));
   for (const block of batches) {
-    assert.ok(new TestTextEncoder().encode(JSON.stringify(block)).length <= 768 * 1024);
+    assert.ok(new TestTextEncoder().encode(JSON.stringify(block)).length <= 512 * 1024);
   }
 });
 
