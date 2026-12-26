@@ -25,8 +25,8 @@ const admin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
 });
 
 const BASE_MIGRATION_SOURCE_COMMIT = "e68a307125fe4cb182e4f771e50687c61fad2a72";
-const MIGRATION_SOURCE_COMMIT = "d1f04c375f40d0532a4d8da7a8b51c4a670bf11";
-const EDGE_FUNCTION_SOURCE_COMMIT = "d1f04c375f40d0532a4d8da7a8b51c4a670bf11";
+const MIGRATION_SOURCE_COMMIT = "958f9480f1311331859bf5429dfee102b94821a2";
+const EDGE_FUNCTION_SOURCE_COMMIT = "958f9480f1311331859bf5429dfee102b94821a2";
 const LEGACY_ONLY_MIGRATION_PATHS = new Set([
   "supabase/migrations/20261221094229_validate_current_student_identity.sql",
   "supabase/migrations/20261222203221_sge_flexible_note_permissions_and_audit.sql"
