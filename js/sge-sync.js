@@ -285,6 +285,9 @@
   }
 
   async function sincronizacaoInicial(options = {}) {
+    if (options && (options.manual || options.force) && typeof window._sgeInvalidateSupabaseReadCache === 'function') {
+      window._sgeInvalidateSupabaseReadCache(null, 'manual-sync-start');
+    }
     if (!(await _ensureResetGeneration())) return { ok: false, enviados: 0, falhas: 1, blocked: true };
     // Throttle: ignorar se a última sync foi há menos de 5 minutos
     const agora = Date.now();
@@ -302,6 +305,8 @@
       if (!client || typeof client.from !== 'function') {
         throw new Error('Cliente Supabase indisponível para sincronização incremental.');
       }
+      if (typeof window._sgeAssertAuthenticatedCfgRead === 'function') await window._sgeAssertAuthenticatedCfgRead('cfg');
+      if (typeof window._sgeTraceSupabaseRead === 'function') window._sgeTraceSupabaseRead('direct-select', 'cfg', { id: 'main', purpose: 'remote-school-year' }, 'network');
       const { data: remoteMainRows, error: remoteMainError } = await client.from('cfg')
         .select('id,data')
         .eq('id', 'main')
@@ -3126,6 +3131,9 @@
   // ── Reconciliação completa: registos locais em falta + alterações pendentes ──
   // Não sobrescreve dados já existentes no servidor se não houver alteração local marcada.
   async function sincronizarTudo(options) {
+    if (typeof window._sgeInvalidateSupabaseReadCache === 'function') {
+      window._sgeInvalidateSupabaseReadCache(null, 'manual-full-sync-start');
+    }
     if (_notesWriteFlush) await _notesWriteFlush.catch(() => {});
     if (_miniPautaFlush) await _miniPautaFlush.catch(() => {});
     if (!(await _ensureResetGeneration())) return { enviados: 0, falhas: 1, blocked: true };
