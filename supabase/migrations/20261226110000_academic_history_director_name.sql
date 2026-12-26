@@ -19,7 +19,7 @@ begin
       into v_director_name
     from public.academic_year_results r
     where new.source_record_key =
-      'academic-year-closure:' || r.closure_id::text || ':' || r.current_student_id
+      'academic-year-closure:' || r.closure_id::text || ':' || r.current_student_id::text
     limit 1;
 
     -- Um resultado sem nome não apaga um nome histórico já existente.
