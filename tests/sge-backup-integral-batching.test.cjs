@@ -577,3 +577,21 @@ test('a retoma reconhece blocos antigos de 500 linhas e blocos adaptativos por b
     assert.equal(adaptiveResume[index].length, adaptive[index].length);
   }
 });
+
+
+test('o painel flutuante acompanha exportação e importação sem interceptar a interface', () => {
+  assert.match(client, /panel\.id='sge-backup-progress'/);
+  assert.match(client, /'position:fixed'/);
+  assert.match(client, /'right:16px'/);
+  assert.match(client, /'bottom:16px'/);
+  assert.match(client, /'pointer-events:none'/);
+  assert.match(client, /function updateProgress\(title, detail, percent\)/);
+  assert.match(client, /function finishProgress\(title, detail, failed\)/);
+  assert.match(client, /updateProgress\('A exportar backup'/);
+  assert.match(client, /updateProgress\('A validar ZIP'/);
+  assert.match(client, /updateProgress\('A guardar recuperação'/);
+  assert.match(client, /updateProgress\('A preparar restauro remoto'/);
+  assert.match(client, /finishProgress\('Exportação concluída'/);
+  assert.match(client, /finishProgress\('Importação concluída'/);
+  assert.match(client, /style\.display='none'/);
+});
