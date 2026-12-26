@@ -656,7 +656,7 @@ const _SGE_READ_CACHE_TTL_MS = 3000;
 const _sgeReadCache = new Map();
 const _sgeReadInflight = new Map();
 let _sgeReadCacheGeneration = 0;
-let _sgeCfgPermissionDeniedGeneration = -1;
+let _sgeCfgPermissionDenied = false;
 
 function _sgeTraceRead(operation, table, detail, cacheState) {
   let development = window.__SGE_DEV_MODE === true;
@@ -679,7 +679,7 @@ function _sgeMarkCfgPermissionDenied(error) {
   const code = String(error && error.code || '');
   const message = String(error && error.message || error || '');
   if (code !== '42501' && !/permission denied for table cfg/i.test(message)) return false;
-  _sgeCfgPermissionDeniedGeneration = _sgeReadCacheGeneration;
+  _sgeCfgPermissionDenied = true;
   for (const key of [..._sgeReadCache.keys()]) {
     if (key.startsWith('cfg|') || key.startsWith('doc|cfg|')) _sgeReadCache.delete(key);
   }
@@ -691,6 +691,7 @@ function _sgeMarkCfgPermissionDenied(error) {
 
 function _sgeInvalidateSupabaseReadCache(table, reason) {
   _sgeReadCacheGeneration++;
+  if (!table && /manual-sync|auth-|supabase-client-bootstrap/.test(String(reason || ''))) _sgeCfgPermissionDenied = false;
   const matches = key => !table || key.startsWith(String(table) + '|') || key.startsWith('doc|' + String(table) + '|');
   for (const key of [..._sgeReadCache.keys()]) if (matches(key)) _sgeReadCache.delete(key);
   for (const key of [..._sgeReadInflight.keys()]) if (matches(key)) _sgeReadInflight.delete(key);
@@ -703,7 +704,7 @@ window._sgeGetCachedSupabaseDoc = getDoc;
 
 async function _assertAuthenticatedCfgRead(table) {
   if (table !== 'cfg') return;
-  if (_sgeCfgPermissionDeniedGeneration === _sgeReadCacheGeneration) {
+  if (_sgeCfgPermissionDenied) {
     const denied = new Error('Leitura remota de cfg bloqueada nesta sessão: o servidor já confirmou ausência de privilégio SELECT. Uma nova tentativa exige mudança de sessão, projecto ou Sync manual.');
     denied.code = 'SGE_CFG_PERMISSION_DENIED';
     throw denied;
