@@ -1367,7 +1367,7 @@ show();
    if(b){b.disabled=false;b.textContent='☁️ Sync';}
   }
  }
- async function refreshRemote(){
+ async function refreshRemote(options){
   if(!booted||loading)return false;
   if(navigator.onLine===false){show();status('Offline — os dados e alterações permanecem guardados neste dispositivo.');return false;}
   loading=true;
@@ -1382,7 +1382,7 @@ show();
     remoteRosterExists=true;
     remoteRosterHasOperationalData=rosterHasOperationalData(remote);
     if(cloudRosterReady&&pending){
-     if(autoSyncEnabled()){
+     if(!(options&&options.manual)&&autoSyncEnabled()){
       status('Foram encontradas alterações locais de uma instalação já validada. A enviar…');
       await saveRemote();
      }else{
@@ -1390,16 +1390,22 @@ show();
       show();
       status('Existem alterações locais pendentes. A sincronização automática está desligada; nada foi enviado. Use ☁️ Sync para sincronizar manualmente.');
      }
-    }else if(!cloudRosterReady&&(pending||localDirty)){
+    }else if(!cloudRosterReady&&(pending||localDirty)&&!(DB.profs.length===0&&remoteRosterHasOperationalData)){
      lastRemoteAt=Date.now();
      show();
      status('A lista central existe, mas há alterações locais ainda não validadas. Nada foi enviado nem substituído. Use ☁️ Sync para decidir explicitamente se pretende enviar a lista local.');
     }else{
      const localSettings=DB.cfg&&typeof DB.cfg==='object'&&!Array.isArray(DB.cfg)?DB.cfg:{};
+     const localYear=String(DB.ano||'').trim();
      DB=remote;
-     DB.cfg=Object.assign({},localSettings,DB.cfg&&typeof DB.cfg==='object'&&!Array.isArray(DB.cfg)?DB.cfg:{});
+     DB.cfg=Object.assign({},DB.cfg&&typeof DB.cfg==='object'&&!Array.isArray(DB.cfg)?DB.cfg:{},localSettings);
      DB.cfg.col=DB.cfg.col||'Colégio Nº 4016 BLA Raúl David - Catumbela';
+     if(localYear)DB.ano=localYear;
      syncI4();
+     if(!cloudRosterReady&&(pending||localDirty)&&remoteRosterHasOperationalData){
+      cloudRosterReady=true;
+      try{localStorage.setItem(KEY,JSON.stringify(DB));localStorage.setItem(PENDING_KEY,'1');localStorage.removeItem(LOCAL_DIRTY_KEY);}catch(_){}
+     }
      DB._cloudUpdatedAt=result.updated_at||'';
      DB._localUpdatedAt=result.updated_at||'';
      cloudRosterReady=true;
@@ -1486,7 +1492,7 @@ show();
   try{
    status('A validar a base activa, a sessão e a segurança no Supabase…');
    await validateRemoteAccess();
-   const refreshed=await refreshRemote();
+   const refreshed=await refreshRemote({manual:true});
    if(!refreshed)throw new Error('Não foi possível consultar e validar a lista central. Nenhum dado foi enviado.');
    await saveRemote({manual:true});
    alert('Sincronização concluída com sucesso.');
