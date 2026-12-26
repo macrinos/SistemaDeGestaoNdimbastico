@@ -158,7 +158,7 @@
     const v = cell.getElementsByTagName('v')[0];
     return v ? v.textContent : '';
   }
-  function buildRows(template, start, end, overrides) {
+  function buildRows(template, start, end, overrides, centerCells = []) {
     const rows = [];
     for (let r=start; r<=end; r++) {
       const row = template.rowMap.get(r);
@@ -174,8 +174,9 @@
         const style=template.css[styleId] || '';
         const span=merge || {rows:1,cols:1};
         const hidden=template.cols.some(x=>x.hidden&&c>=x.min&&c<=x.max);
+        const centered = centerCells.includes(ref);
         html.push('<td' + (span.cols>1?' colspan="'+span.cols+'"':'') + (span.rows>1?' rowspan="'+span.rows+'"':'') +
-          ' style="' + style + (hidden?';display:none':'') + '">' + esc(value) + '</td>');
+          ' style="' + style + (centered?';text-align:center':'') + (hidden?';display:none':'') + '">' + esc(value) + '</td>');
       }
       rows.push('<tr style="height:'+height.toFixed(2)+'mm">' + html.join('') + '</tr>');
     }
@@ -195,8 +196,9 @@
       M12:'Ano Lectivo: ' + year,
       A4:school.country || 'REPÚBLICA DE ANGOLA',
       A5:school.province || 'GOVERNO PROVINCIAL DE BENGUELA',
-      A6:school.education || 'GABINETE PROVINCIAL DA EDUCAÇÃO',
-      A10:school.name || 'ESTABELECIMENTO DE ENSINO'
+      A6:school.administration || 'ADMINISTRAÇÃO MUNICIPAL DA CATUMBELA',
+      A7:school.education || 'DIRECÇÃO MUNICIPAL DA EDUCAÇÃO',
+      A10:school.name || ''
     };
     if(dt.nome) out['B'+footerRow]=dt.nome;
     if(window.S?.sped) out['K'+footerRow]=window.S.sped;
@@ -277,7 +279,7 @@
   }
   function renderPage(template, group, tri, notes, school, offset, last) {
     const overrides=groupOverrides(group,tri,notes,offset,last,school);
-    const rows=buildRows(template,1,17,overrides)+buildRows(template,18,77,overrides)+(last?buildRows(template,78,80,overrides):'');
+    const rows=buildRows(template,1,17,overrides)+buildRows(template,18,77,overrides)+(last?buildRows(template,78,80,overrides,['B80']):'');
     const totalWidth=Array.from({length:17},(_,i)=>colWidth(template,i+1)).reduce((a,b)=>a+b,0);
     const cols=Array.from({length:17},(_,i)=>{
       const width=colWidth(template,i+1);
@@ -292,7 +294,9 @@
       country:s.cab1 || 'REPÚBLICA DE ANGOLA',
       province:s.cab2 || 'GOVERNO PROVINCIAL DE BENGUELA',
       education:[s.cab3,s.cab4].filter(Boolean).join(' · ') || 'GABINETE PROVINCIAL DA EDUCAÇÃO',
-      name:s.cab5 || s.escola || 'ESTABELECIMENTO DE ENSINO'
+      administration:s.cab3 || 'ADMINISTRAÇÃO MUNICIPAL DA CATUMBELA',
+      education:s.cab4 || 'DIRECÇÃO MUNICIPAL DA EDUCAÇÃO',
+      name:s.escola || ''
     };
   }
   function css() {
@@ -481,6 +485,31 @@
     inline.appendChild(textNode);
     cell.appendChild(inline);
   }
+  function applyCellHorizontalAlignment(sheetDoc, stylesDoc, refs, cache) {
+    const xfs=stylesDoc.getElementsByTagName('cellXfs')[0];
+    if(!xfs)throw new Error('O modelo Excel não contém estilos de células.');
+    for(const ref of refs){
+      const parts=cellParts(ref);
+      if(!parts)throw new Error('Referência de célula inválida: '+ref);
+      const row=Array.from(sheetDoc.getElementsByTagName('row')).find(node=>Number(node.getAttribute('r'))===parts.row);
+      const cell=Array.from(row?.children||[]).find(node=>node.localName==='c'&&node.getAttribute('r')===ref);
+      if(!cell)continue;
+      const baseId=Number(cell.getAttribute('s')||0);
+      let styleId=cache.get(baseId);
+      if(styleId===undefined){
+        const base=xfs.children[baseId];
+        if(!base)throw new Error('Estilo base inválido na célula '+ref+'.');
+        const next=base.cloneNode(true);
+        let alignment=Array.from(next.children).find(node=>node.localName==='alignment');
+        if(!alignment){alignment=stylesDoc.createElementNS(NS,'alignment');next.appendChild(alignment);}
+        alignment.setAttribute('horizontal','center');
+        next.setAttribute('applyAlignment','1');
+        styleId=xfs.children.length;xfs.appendChild(next);
+        xfs.setAttribute('count',String(xfs.children.length));cache.set(baseId,styleId);
+      }
+      cell.setAttribute('s',String(styleId));
+    }
+  }
   async function exportSelected(tri) {
     const [students, notes] = await Promise.all([window.getAllAlunosAno(), window.getAllNotasAno()]);
     const groups = makeGroupMap(students);
@@ -510,6 +539,7 @@
     stripConditionalFormatting(template.sheetDoc);
     applyNoteCellStyles(template.sheetDoc,template.stylesDoc,negativeRefs,template,styleCache,'FFFF0000',true);
     applyNoteCellStyles(template.sheetDoc,template.stylesDoc,positiveRefs,template,styleCache,'FF0000FF',true);applyNoteCellStyles(template.sheetDoc,template.stylesDoc,statusBlueRefs,template,styleCache,'FF0000FF',true);applyNoteCellStyles(template.sheetDoc,template.stylesDoc,statusRedRefs,template,styleCache,'FFFF0000',true);applyNoteCellStyles(template.sheetDoc,template.stylesDoc,mftBlueRefs,template,styleCache,'FF0000FF',true);applyNoteCellStyles(template.sheetDoc,template.stylesDoc,mftRedRefs,template,styleCache,'FFFF0000',true);
+    applyCellHorizontalAlignment(template.sheetDoc,template.stylesDoc,['B'+(80+extraRows)],new Map());
     template.zip.file('xl/styles.xml',new XMLSerializer().serializeToString(template.stylesDoc));
     template.zip.file('xl/worksheets/sheet1.xml',new XMLSerializer().serializeToString(template.sheetDoc));
     const blob = await template.zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
@@ -595,6 +625,7 @@
       stripConditionalFormatting(sheetDoc);
       applyNoteCellStyles(sheetDoc,template.stylesDoc,negativeRefs,sheetTemplate,styleCache,'FFFF0000',true);
       applyNoteCellStyles(sheetDoc,template.stylesDoc,positiveRefs,sheetTemplate,styleCache,'FF0000FF',true);applyNoteCellStyles(sheetDoc,template.stylesDoc,statusBlueRefs,sheetTemplate,styleCache,'FF0000FF',true);applyNoteCellStyles(sheetDoc,template.stylesDoc,statusRedRefs,sheetTemplate,styleCache,'FFFF0000',true);applyNoteCellStyles(sheetDoc,template.stylesDoc,mftBlueRefs,sheetTemplate,styleCache,'FF0000FF',true);applyNoteCellStyles(sheetDoc,template.stylesDoc,mftRedRefs,sheetTemplate,styleCache,'FFFF0000',true);
+      applyCellHorizontalAlignment(sheetDoc,template.stylesDoc,['B'+(80+Math.max(0,group.alunos.length-60))],new Map());
       zip.file('xl/worksheets/sheet'+sheetIndex+'.xml',new XMLSerializer().serializeToString(sheetDoc));
 
       const relationshipId='rId'+(++nextRelationshipNumber);
