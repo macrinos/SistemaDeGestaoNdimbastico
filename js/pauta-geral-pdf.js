@@ -321,12 +321,11 @@
     if(v.includes('estr'))return disciplines.find(d=>norm(d).includes('ingles')||norm(d).includes('frances'))||'';
     if(v.includes('mat'))return disciplines.find(d=>norm(d)==='matematica')||'';
     if(v.includes('bio'))return disciplines.find(d=>norm(d)==='biologia')||'';
-    if(v.includes('ed. fis')||v.includes('ed fis'))return disciplines.find(d=>norm(d)==='ed fisica')||'';
+    if(v.includes('ed. fis')||v.includes('ed fis'))return disciplines.find(d=>norm(d).includes('ed')&&norm(d).includes('fisica'))||'';
     if(v.includes('fis'))return disciplines.find(d=>norm(d)==='fisica')||'';
     if(v.includes('qui'))return disciplines.find(d=>norm(d)==='quimica')||'';
     if(v.includes('geo'))return disciplines.find(d=>norm(d)==='geografia')||'';
     if(v.includes('hist'))return disciplines.find(d=>norm(d)==='historia')||'';
-    if(v.includes('ed. fis')||v.includes('ed fis'))return disciplines.find(d=>norm(d).includes('fisica'))||'';
     if(v.includes('emc'))return disciplines.find(d=>norm(d)==='emc')||'';
     if(v.includes('evp'))return disciplines.find(d=>norm(d)==='evp')||'';
     if(v.includes('lab'))return disciplines.find(d=>norm(d).includes('laboral'))||'';
