@@ -9,6 +9,10 @@ const lifecycle=read('js/academic-year-lifecycle.js');
 const terms=read('js/termos-xlsm-engine.js');
 const history=read('js/academic-history.js');
 const migration=read('supabase/migrations/20261226110000_academic_history_director_name.sql');
+const backupClient=read('js/sge-backup-integral.js');
+const backupFunction=read('supabase/functions/sge-backup-integral/index.ts');
+const backupRestore=read('supabase/migrations/20261225120000_sge_integral_backup_restore.sql');
+const annualSchema=read('supabase/migrations/20261214210000_academic_year_lifecycle_foundation.sql');
 
 test('encerramento guarda apenas um Director de Turma exacto por classe e turma',()=>{
  assert.match(lifecycle,/function directorNameFor\(student\)/);
@@ -57,4 +61,12 @@ test('correcção mantém compatibilidade com restauros integrais antigos',()=>{
  assert.doesNotMatch(migration,/create trigger/i);
  assert.doesNotMatch(migration,/drop trigger/i);
  assert.doesNotMatch(history,/foreign_language,director_name,attempt_number/);
+});
+
+test('o ZIP integral exporta e restaura a fotografia anual que contém o Director',()=>{
+ assert.match(annualSchema,/result_data jsonb/i);
+ assert.match(backupClient,/\['academic_year_results',\['id'\]\]/);
+ assert.match(backupFunction,/\["academic_year_results",\["id"\]\]/);
+ assert.match(backupFunction,/admin\.from\(table\)\.select\("\*"/);
+ assert.match(backupRestore,/'academic_year_results'/);
 });
