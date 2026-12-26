@@ -153,6 +153,8 @@ async function generate(classCode,mapFile,template,options={}) {
   const templateMerges=new Set(Array.from(templateTermsXml.matchAll(/<mergeCell\b[^>]*\bref="([^"]+)"/g),match=>match[1]));
   console.log('[XLSM '+classCode+'] mesclagens no modelo original',templateMerges.size);
   const students=fixture(classCode,group,!!options.tie);
+  const extraTurmas=(options.extraTurmas||[]).map(([classe,turma,periodo])=>({classe,turma,periodo}));
+  const allStudents=[...students,...extraTurmas];
   const notes=notesFor(students);
   const html='<!doctype html><html><body><select id="pg-cls"><option value="'+classCode+'" selected>'+classCode+'</option></select><select id="pg-trm"><option value="H" selected>H</option></select><button id="btn-gerar-pauta-xlsm">Gerar</button></body></html>';
   const dom=new JSDOM(html,{url:'https://sge.test/',runScripts:'outside-only',pretendToBeVisual:true});
@@ -224,7 +226,7 @@ async function generate(classCode,mapFile,template,options={}) {
   w.cls=code=>code==='EJA1'?'1º Ano EJA':code==='EJA2'?'2º Ano EJA':code+'ª Classe';
   w.discs=student=>{const list=disciplines.slice();list[1]=student.lingua==='Francês'?'Língua Francesa':'Língua Inglesa';return list;};
   w.ensureDB=async()=>{};
-  w.getAllAlunosAno=async()=>students;
+  w.getAllAlunosAno=async()=>allStudents;
   const currentNotes=students.flatMap(student=>Object.entries(notes[student.id]||{}).map(([disc,note])=>({
     ...note,id:student.id+'__'+disc+'__2025_2026',alunoId:student.id,disciplina:disc,anoLectivo:'2025/2026'
   })));
@@ -318,6 +320,11 @@ async function generate(classCode,mapFile,template,options={}) {
   const lista=await sheetDoc(zip,map.sheets.students); mark('folha Lista inspeccionada');
   const mini=await sheetDoc(zip,map.sheets.miniGrades); mark('folha Mini-Pautas inspeccionada');
   const studentData=await sheetDoc(zip,map.sheets.studentData); mark('folha Dados dos Alunos inspeccionada');
+  const finalXml=await sheetXml(zip,map.sheets.finalGrade);
+  const finalHeaderTexts=[...cellRecords(finalXml)].map(([ref,cell])=>({ref,text:cell.type==='s'?(sharedStrings[Number(cell.value)]||''):cell.type==='inlineStr'?cell.inline:cell.value}));
+  const expectedPautaNumber=options.expectedPautaNumber||1;
+  assert.ok(finalHeaderTexts.some(item=>item.text.includes('PAUTA Nº '+expectedPautaNumber+' / 2025/2026')),classCode+': número/ano lectivo da pauta não foi preenchido correctamente no cabeçalho da Pauta Final: '+JSON.stringify(finalHeaderTexts.filter(item=>/PAUTA|MUNIC[IÍ]PIO/i.test(item.text))));
+  assert.ok(finalHeaderTexts.some(item=>item.text.includes('MUNICÍPIO DA CATUMBELA')),classCode+': município não foi preenchido correctamente no cabeçalho da Pauta Final');
   const termosXml=await sheetXml(zip,'Termos de Frequência'); mark('XML dos Termos carregado',termosXml.length+' caracteres');
   const expectedBreakIds=Array.from({length:students.length-1},(_,index)=>50+48*index);
   const actualBreakIds=Array.from(termosXml.matchAll(/<brk\b[^>]*\bid="(\d+)"/g),match=>Number(match[1]));
@@ -825,5 +832,9 @@ if (!coreModelsOnly) {
   console.log('\n========== TESTE DE EMPATE ENTRE LÍNGUAS ==========');
   await generate('7','7a-transicao.json','modelos/pauta-7.xlsm',{tie:true,languageOverride:'fr',realDialog:true,dialogChoice:'Gerar e descarregar'});
   await generate('7','7a-transicao.json','modelos/pauta-7.xlsm',{cancelLanguage:true,realDialog:true,dialogChoice:'Cancelar'});
+  const afternoonGroups=[];
+  for(const letter of 'ABCDEFGHIJ') afternoonGroups.push(['8',letter,'Tarde']);
+  for(const letter of 'ABCDEFG') afternoonGroups.push(['9',letter,'Tarde']);
+  await generate('9','9a-exame.json','modelos/pauta-9.xlsm',{extraTurmas:afternoonGroups,expectedPautaNumber:18,realDialog:true,dialogChoice:'Gerar e descarregar',changeMetadata:true});
   console.log('PASS Confirmação de língua: predominância confirmada, empate resolvido por escolha explícita e cancelamento sem gerar ficheiro.');
 }
