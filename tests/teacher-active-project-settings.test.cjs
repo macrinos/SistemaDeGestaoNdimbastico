@@ -78,7 +78,7 @@ test('Guardar dados persiste apenas ano lectivo e definições no Supabase, sem 
   const end = edge.indexOf('if(action==="reconcile_deleted_teacher"){', at);
   assert.ok(at >= 0 && end > at, 'Acção save_teacher_settings não encontrada.');
   const action = edge.slice(at, end);
-  assert.match(action, /next\.ano=ano/);
+  assert.match(action, /next\.ano=nextYear/);
   assert.match(action, /next\.cfg=nextCfg/);
   assert.match(action, /if\(cfg\.col==="Colégio Nº 4016 BLA Raúl David - Catumbela"&&currentCfg\.col\)nextCfg\.col=currentCfg\.col/);
   assert.match(action, /ano==="2026\/2027"&&currentYear\?currentYear:ano/);
