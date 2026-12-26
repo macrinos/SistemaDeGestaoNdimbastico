@@ -560,7 +560,7 @@
   const RESTORE_STAGE_MAX_ROWS = 500;
   // A RPC de staging valida segredos e chaves por registo; limitar o JSON
   // evita statement_timeout nas tabelas de arquivo/importação com linhas grandes.
-  const RESTORE_STAGE_MAX_BYTES = 768 * 1024;
+  const RESTORE_STAGE_MAX_BYTES = 512 * 1024;
 
   function buildRestoreStageBatches(rows) {
     const encoder = new TextEncoder();
