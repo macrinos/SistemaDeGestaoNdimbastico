@@ -51,6 +51,19 @@ function stableSnapshotValue(value){
  }
  return value;
 }
+function invalidateAcademicHistoryCache(){
+ const api=window.AcademicHistory;
+ if(api&&typeof api.invalidateStudentHistoryCache==='function'){
+  api.invalidateStudentHistoryCache();
+  return;
+ }
+ const userId=String(window.currentUser&&window.currentUser.id||'anonymous').replace(/[^a-zA-Z0-9_-]/g,'_');
+ const key='sge:academic-history:sync-generation:'+userId;
+ try{
+  const current=Number(localStorage.getItem(key)||'0');
+  localStorage.setItem(key,String(Number.isFinite(current)?current+1:Date.now()));
+ }catch(_){}
+}
 function directorNameFor(student){
  const directors=Array.isArray(window.S?.directores)?window.S.directores:[];
  const matches=directors.filter(item=>String(item?.classe??'')===String(student?.classe??'')&&String(item?.turma??'')===String(student?.turma??''));
@@ -358,6 +371,7 @@ async function resumeCurrentClosure(){
    const materialized=await rawClient().rpc('execute_academic_year_transition',{p_closure_id:lastClosureId});
    if(materialized.error)throw materialized.error;
    lastTransitionSummary=materialized.data;
+    invalidateAcademicHistoryCache();
   }
   renderArchiveButton();
  }
@@ -641,6 +655,7 @@ async function executeYearTransition(){
   const result=await rawClient().rpc('execute_academic_year_transition',{p_closure_id:lastClosureId});
   if(result.error)throw result.error;
   lastTransitionSummary=result.data||{};
+  invalidateAcademicHistoryCache();
   lastClosureStatus='transition_ready';
   reviewStarted=true;
   renderArchiveButton();
