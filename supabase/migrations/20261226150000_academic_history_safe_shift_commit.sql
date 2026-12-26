@@ -21,6 +21,7 @@ declare
   v_attempt integer;
   v_enrollment_id uuid;
   v_existing_enrollment public.academic_history_enrollments%rowtype;
+  v_existing_enrollment_count integer := 0;
   v_shift_update boolean := false;
   v_grade jsonb;
   v_created integer := 0;
@@ -172,14 +173,28 @@ begin
       raise exception 'A identidade histórica do aluno deixou de existir.';
     end if;
 
-    select * into v_existing_enrollment
+    -- Nunca escolher arbitrariamente uma matrícula quando existem várias
+    -- para a mesma identidade/classe/ano. O bloqueio do aluno acima serializa
+    -- esta contagem face a outros commits do mesmo aluno.
+    select count(*) into v_existing_enrollment_count
     from public.academic_history_enrollments e
     where e.academic_student_id = v_student_id
       and e.school_year = v_import.source_school_year
-      and e.class_code = v_import.source_class_code
-    for update;
+      and e.class_code = v_import.source_class_code;
 
-    v_shift_update := found;
+    if v_existing_enrollment_count > 1 then
+      raise exception 'Existem várias matrículas históricas para esta identidade, classe e ano lectivo; a mudança de turno exige revisão manual.';
+    elsif v_existing_enrollment_count = 1 then
+      select * into v_existing_enrollment
+      from public.academic_history_enrollments e
+      where e.academic_student_id = v_student_id
+        and e.school_year = v_import.source_school_year
+        and e.class_code = v_import.source_class_code
+      for update;
+      v_shift_update := found;
+    else
+      v_shift_update := false;
+    end if;
     if v_shift_update then
       if v_row.match_status <> 'confirmed_existing'
          or coalesce(v_current_id,'') = ''
