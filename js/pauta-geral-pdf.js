@@ -216,6 +216,11 @@
         const mt3=subCells[d*4+2];
         if(!mt3)throw new Error('Não foi possível localizar MT3 da disciplina '+(d+1)+' no modelo EJA.');
         mt3.remove();
+        Array.from(body.rows).forEach(row=>{
+          const studentMt3=row.cells[3+d*4+2];
+          if(!studentMt3)throw new Error('Não foi possível localizar a classificação MT3 do aluno na disciplina '+(d+1)+'.');
+          studentMt3.remove();
+        });
         const subject=Array.from(table.tHead.rows[0].cells).filter(cell=>Number(cell.colSpan||1)>1)[d];
         if(subject)subject.colSpan=3;
       }
