@@ -1202,6 +1202,10 @@
           }
           report.notesQueuedForSync=queued;
           report.notesQueueErrors=queueErrors;
+          if(report.operationalStoresRestored) {
+            try { report.operationalStoresRestored.sync_queue=(await window.dbAllStrict('sync_queue')).length; }
+            catch(_) { report.operationalStoresRestored.sync_queue=null; }
+          }
           if(queueErrors.length) {
             toast(queued+' nota(s) colocada(s) na fila de Sync; '+queueErrors.length+' nota(s) não puderam ser enfileiradas. Consulte o relatório.','warning');
           } else {
