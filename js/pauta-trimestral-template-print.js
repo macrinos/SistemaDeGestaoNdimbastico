@@ -293,7 +293,6 @@
     return {
       country:s.cab1 || 'REPÚBLICA DE ANGOLA',
       province:s.cab2 || 'GOVERNO PROVINCIAL DE BENGUELA',
-      education:[s.cab3,s.cab4].filter(Boolean).join(' · ') || 'GABINETE PROVINCIAL DA EDUCAÇÃO',
       administration:s.cab3 || 'ADMINISTRAÇÃO MUNICIPAL DA CATUMBELA',
       education:s.cab4 || 'DIRECÇÃO MUNICIPAL DA EDUCAÇÃO',
       name:s.escola || ''
@@ -501,7 +500,11 @@
         if(!base)throw new Error('Estilo base inválido na célula '+ref+'.');
         const next=base.cloneNode(true);
         let alignment=Array.from(next.children).find(node=>node.localName==='alignment');
-        if(!alignment){alignment=stylesDoc.createElementNS(NS,'alignment');next.appendChild(alignment);}
+        if(!alignment){
+          alignment=stylesDoc.createElementNS(NS,'alignment');
+          const following=Array.from(next.children).find(node=>node.localName==='protection'||node.localName==='extLst');
+          next.insertBefore(alignment,following||null);
+        }
         alignment.setAttribute('horizontal','center');
         next.setAttribute('applyAlignment','1');
         styleId=xfs.children.length;xfs.appendChild(next);
