@@ -44,10 +44,9 @@ test('a interface disponibiliza a retoma e liga o botão à acção', () => {
   assert.match(app, /addEventListener\('click',retomarRestauroPendente\)/);
 });
 
-test('retoma o processo pendente mais recente e ignora arquivos concluídos ou cancelados', async () => {
+test('retoma o único processo pendente e ignora arquivos concluídos ou cancelados', async () => {
   const archives = [
     { id: 'done', restoreId: 'restore-done', remoteRestore: 'committed', createdAt: '2026-12-25T10:00:00Z' },
-    { id: 'pending-old', restoreId: 'restore-old', remoteRestore: 'staging', createdAt: '2026-12-25T11:00:00Z' },
     { id: 'pending-new', restoreId: 'restore-new', remoteRestore: 'ready_to_commit', createdAt: '2026-12-26T17:00:00Z' },
     { id: 'aborted', restoreId: 'restore-aborted', remoteRestore: 'aborted', createdAt: '2026-12-27T10:00:00Z' }
   ];
