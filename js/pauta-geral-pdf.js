@@ -8,7 +8,7 @@
     '7':{kind:'transition',subjectColumns:4,labels:['MT1','MT2','MT3','MFD']},
     '8':{kind:'transition',subjectColumns:4,labels:['MT1','MT2','MT3','MFD']},
     '9':{kind:'exam',subjectColumns:5,labels:['MFD','NE / MEC','MFED','RECURSO','NOTA']},
-    EJA1:{kind:'transition',subjectColumns:4,labels:['MT1','MT2','MT3','MFD']},
+    EJA1:{kind:'transition',subjectColumns:3,labels:['MT1','MT2','MFD']},
     EJA2:{kind:'exam',subjectColumns:5,labels:['MFD','NE / MEC','MFED','RECURSO','NOTA']}
   };
   function classRank(value){
@@ -133,12 +133,12 @@
       row.cells[0]?.after(cell);
     });
   }
-  function applyExamColumns(table){
+  function applyExamColumns(table,discCount){
     const head=table.tHead,body=table.tBodies[0];
     const top=head?.rows[0],sub=head?.rows[1];
     if(!top||!sub||!body)throw new Error('Estrutura de cabeçalho de exame incompatível com o modelo oficial.');
     const subjectHeads=Array.from(top.cells).filter(cell=>Number(cell.colSpan||1)>1);
-    if(subjectHeads.length!==12)throw new Error('O modelo de exame exige 12 disciplinas; foram encontradas '+subjectHeads.length+'.');
+    if(subjectHeads.length!==discCount)throw new Error('O modelo de exame exige '+discCount+' disciplinas; foram encontradas '+subjectHeads.length+'.');
     subjectHeads.forEach(cell=>cell.colSpan=5);
     const subCells=Array.from(sub.cells);
     for(let d=subjectHeads.length-1;d>=0;d--){
@@ -198,8 +198,9 @@
     if(!table)throw new Error('A tabela de classificações da Pauta Geral não foi encontrada.');
     const body=table.tBodies[0];
     const subjectHeaders=Array.from(table.tHead?.rows?.[0]?.cells||[]).filter(cell=>Number(cell.colSpan||1)>1);
-    if(subjectHeaders.length!==12)
-      throw new Error('O modelo da pauta exige 12 disciplinas; foram encontradas '+subjectHeaders.length+'.');
+    const expectedDiscCount=(group.classe==='EJA1'||group.classe==='EJA2')?11:12;
+    if(subjectHeaders.length!==expectedDiscCount)
+      throw new Error('O modelo da pauta exige '+expectedDiscCount+' disciplinas; foram encontradas '+subjectHeaders.length+'.');
     const rows=Array.from(body?.rows||[]);
     if(rows.length!==group.alunos.length)
       throw new Error('A lista impressa não coincide com a lista activa de alunos. Esperado: '+group.alunos.length+'; encontrado: '+rows.length+'.');
@@ -207,7 +208,18 @@
     addProcessColumn(table,group.alunos);
     const model=MODEL_LAYOUTS[group.classe];
     if(!model)throw new Error('Não existe modelo oficial de pauta para a classe '+group.classe+'.');
-    if(model.kind==='exam')applyExamColumns(table);
+    if(model.kind==='exam')applyExamColumns(table,expectedDiscCount);
+    if(group.classe==='EJA1'){
+      const sub=table.tHead.rows[1];
+      const subCells=Array.from(sub.cells);
+      for(let d=expectedDiscCount-1;d>=0;d--){
+        const mt3=subCells[d*4+2];
+        if(!mt3)throw new Error('Não foi possível localizar MT3 da disciplina '+(d+1)+' no modelo EJA.');
+        mt3.remove();
+        const subject=Array.from(table.tHead.rows[0].cells).filter(cell=>Number(cell.colSpan||1)>1)[d];
+        if(subject)subject.colSpan=3;
+      }
+    }
     const topHead=table.tHead.rows[0];
     const summaryHeads=Array.from(topHead.cells).slice(-2);
     if(summaryHeads[0])summaryHeads[0].textContent='MÉDIA';
@@ -271,7 +283,7 @@
       });
     });
     // Larguras derivadas das 12 disciplinas e das 4/5 colunas definidas nos modelos XLSM.
-    const subjectCount=12,subjectCols=subjectCount*model.subjectColumns;
+    const subjectCount=expectedDiscCount,subjectCols=subjectCount*model.subjectColumns;
     const fixed=[12,18,88],summary=50;
     const subjectWidth=(420-fixed.reduce((a,b)=>a+b,0)-summary)/subjectCols;
     Array.from(body.rows).forEach(row=>{
