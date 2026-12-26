@@ -3238,9 +3238,6 @@
       const eliminacoes = await _flushPendingDeletes();
       if (eliminacoes && eliminacoes.falhas) console.warn('[SGE-SYNC] Algumas eliminações continuam pendentes:', eliminacoes.falhas);
 
-      // O Histórico Escolar é gravado directamente pelos RPCs autenticados;
-      // não faz parte da fila genérica de stores. Ao concluir Sync, invalidar
-      // os snapshots locais para que a próxima leitura volte à fonte de verdade.
       // O Histórico Escolar é gravado directamente pelos RPCs autenticados.
       // Invalidar após a tentativa de Sync, mesmo que outro lote falhe: uma falha
       // em notas/configuração não pode manter um turno histórico antigo em cache.
