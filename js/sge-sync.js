@@ -3238,6 +3238,14 @@
       const eliminacoes = await _flushPendingDeletes();
       if (eliminacoes && eliminacoes.falhas) console.warn('[SGE-SYNC] Algumas eliminações continuam pendentes:', eliminacoes.falhas);
 
+      // O Histórico Escolar é gravado directamente pelos RPCs autenticados;
+      // não faz parte da fila genérica de stores. Ao concluir Sync, invalidar
+      // os snapshots locais para que a próxima leitura volte à fonte de verdade.
+      if (!falhas && (!eliminacoes || !eliminacoes.falhas) &&
+          window.AcademicHistory && typeof window.AcademicHistory.invalidateStudentHistoryCache === 'function') {
+        window.AcademicHistory.invalidateStudentHistoryCache();
+      }
+
       if (ss) ss.textContent = falhas
         ? '⚠️ ' + enviados + ' enviados; ' + falhas + ' lote(s) pendentes de nova tentativa.'
         : '✅ Sincronização concluída: ' + enviados + ' registo(s) enviados/verificados.';
