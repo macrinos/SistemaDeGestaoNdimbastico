@@ -1960,6 +1960,11 @@
       : classLabel;
     const addr = value => String(value || '').split('!').pop();
     const values = { ...getMetadataDefaults(students, classCode, group), ...(overrides || {}) };
+    // O nome da escola em Início!C4 deve reflectir sempre Definições → Nome da Escola,
+    // nunca o texto estático ou uma fórmula herdada do modelo XLSM.
+    const schoolCell = addr(meta.school);
+    if (cellFormula(getCell(doc, schoolCell))) clearCellInput(doc, schoolCell);
+    setCellValue(doc, schoolCell, window.S && window.S.escola != null ? String(window.S.escola) : '', 'text');
     setCellValue(doc, addr(meta.schoolYear), window.S && window.S.ano || '', 'text');
     setCellValue(doc, addr(meta.class), classText, 'text');
     setCellValue(doc, addr(meta.group), group, 'text');
