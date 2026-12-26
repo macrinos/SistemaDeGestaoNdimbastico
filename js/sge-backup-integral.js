@@ -558,6 +558,8 @@
       /network|fetch failed|failed to fetch|connection reset|timed? out|temporar|gateway/i.test(message);
   }
   const RESTORE_STAGE_MAX_ROWS = 500;
+  // A RPC de staging valida segredos e chaves por registo; limitar o JSON
+  // evita statement_timeout nas tabelas de arquivo/importação com linhas grandes.
   const RESTORE_STAGE_MAX_BYTES = 768 * 1024;
 
   function buildRestoreStageBatches(rows) {
