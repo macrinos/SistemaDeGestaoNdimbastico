@@ -69,7 +69,7 @@ test('as operações administrativas aceitam timestamps equivalentes e rejeitam 
   assert.equal(sameTimestamp('2026-12-23T21:41:17.353Z', '2026-12-23T21:41:18.353+00:00'), false);
   const source = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts'), 'utf8');
   assert.match(source, /function sameTimestamp\(a:unknown,b:unknown\)/);
-  assert.equal((source.match(/if\(!sameTimestamp\(old\.updated_at,expectedUpdatedAt\)\)/g) || []).length, 2);
+  assert.equal((source.match(/if\(!sameTimestamp\(old\.updated_at,expectedUpdatedAt\)\)/g) || []).length, 3);
 });
 
 test('a eliminação preserva o horário como Sem professor e remove referências operacionais', () => {
@@ -122,7 +122,8 @@ test('as abas que usam Directores de Turma actualizam os nomes a partir do roste
   assert.match(app, /nome:prof\?prof\.nome:'Sem professor'/);
   assert.ok(app.includes("key.match(/^([789])ª?\\s*(?:Classe\\s*)?([A-R])$/i)"));
   assert.ok(app.includes("key.match(/^([12])º?\\s*Ano\\s*EJA\\s*-?\\s*([A-R])$/i)"));
-  assert.match(app, /if\(rosterRaw !== _sgeTeacherDashboardStatsSourceRaw\)[\s\S]*?_sgeApplyLocalTeacherRosterDirectors\(\)/);
+  assert.match(app, /function _sgeApplyLocalTeacherRosterDirectors\(\)[\s\S]*?_sgeApplyTeacherRosterDirectors\(roster\)/);
+  assert.match(app, /function _sgeHandleLocalTeacherRosterChange\(\)[\s\S]*?_sgeApplyLocalTeacherRosterDirectors\(\)/);
 });
 
 test('a lista de júris exclui contas de professores eliminadas e fora do roster operacional', () => {
@@ -144,7 +145,7 @@ test('o sistema principal não recupera professores eliminados a partir de conta
   assert.doesNotMatch(app, /if\(!professores\.length && !roster\)/);
   assert.match(app, /A lista central de professores não está disponível/);
   assert.match(app, /const professores=roster\?rosterTeachers\.map/);
-  assert.match(app, /if\(!roster\)return false/);
+  assert.match(app, /if\s*\(!roster\)\s*return false/);
   assert.match(app, /removedTeacherAccountIds/);
   assert.match(app, /removedTeacherIds/);
   assert.match(app, /function _sgeActiveTeacherRoster\(roster\)/);
@@ -296,7 +297,7 @@ test('o sistema principal actualiza os mapas locais quando o módulo sincroniza 
   const end = app.indexOf('\nfunction _carregarTab(n)', at);
   assert.ok(at >= 0 && end > at, 'Listener de alterações do roster não encontrado.');
   const listener = app.slice(at, end);
-  assert.match(listener, /event\.key!=='rh_prof_v2_rqmkhnzuovpcgrsbbcdm'/);
+  assert.match(listener, /event\.key!==window\._sgeProjectStorageKey\('rh_prof_v2'\)/);
   assert.match(listener, /_sgeHandleLocalTeacherRosterChange\(\)/);
   const refreshAt = app.indexOf('function _sgeHandleLocalTeacherRosterChange()');
   const refreshEnd = app.indexOf("\nwindow.addEventListener('storage'", refreshAt);
@@ -340,11 +341,11 @@ test('definições locais podem ser sincronizadas sem substituir um roster centr
   const end = html.indexOf('window.__SGE_TEACHERS_QUEUE_SYNC', at);
   const fn = html.slice(at, end);
   assert.match(fn, /DB\.profs\.length===0&&remoteRosterHasOperationalData/);
-  assert.match(fn, /DB=remote;[\s\S]*?DB\.cfg=Object\.assign\(\{\},DB\.cfg/);
+  assert.match(fn, /DB=remote;[\s\S]*?DB\.cfg=settingsOnlyLocalChange[\s\S]*?Object\.assign\(\{\},DB\.cfg/);
   assert.match(fn, /if\(localYear\)DB\.ano=localYear/);
   assert.match(fn, /localStorage\.setItem\(PENDING_KEY,'1'\)/);
   assert.match(fn, /: \(DB\.cfg&&typeof DB\.cfg==='object'&&!Array\.isArray\(DB\.cfg\)\?DB\.cfg:\{\}\)/);
-  assert.match(html, /if\(DB\.profs\.length===0&&remoteRosterHasOperationalData\)throw new Error/);
+  assert.match(html, /if\(DB\.profs\.length===0&&remoteRosterHasOperationalData&&!allowSettingsOnlyForThisSave\)throw new Error/);
 });
 
 test('a autorização para sincronizar apenas definições é consumida numa única tentativa', () => {
