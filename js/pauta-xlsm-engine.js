@@ -2142,8 +2142,13 @@
     for (const row of getRows(data)) {
       for (const cell of Array.from(row.children).filter(node => node.localName === 'c')) {
         const ref = cell.getAttribute('r');
-        const value = cellText(doc, ref, sharedStrings);
-        if (pattern.test(value)) matches.push({ ref, value });
+        const type = cell.getAttribute('t');
+        const value = type === 's'
+          ? (sharedStrings[Number(nodeText(cell))] || '')
+          : type === 'inlineStr'
+            ? Array.from(cell.getElementsByTagNameNS(MAIN_NS, 't')).map(node => node.textContent || '').join('')
+            : nodeText(cell);
+        if (pattern.test(value)) matches.push({ ref, value, row });
       }
     }
     if (matches.length !== 1) {
@@ -2170,7 +2175,17 @@
       if (setCellValue(doc, pauta.ref, combined, 'text') === false) throw new Error('A célula do cabeçalho da Pauta Final contém uma fórmula e não pode ser substituída com segurança.');
     } else {
       if (setCellValue(doc, pauta.ref, pautaText, 'text') === false) throw new Error('A célula do número da pauta contém uma fórmula e não pode ser substituída com segurança.');
-      if (setCellValue(doc, municipality.ref, municipalityText, 'text') === false) throw new Error('A célula do município contém uma fórmula e não pode ser substituída com segurança.');
+      const municipalityHasCity = /CATUMBELA|CARUMBELA/i.test(municipality.value);
+      const sameRowCityCells = Array.from(municipality.row.children)
+        .filter(node => node.localName === 'c' && node.getAttribute('r') !== municipality.ref)
+        .map(node => ({ ref: node.getAttribute('r'), value: cellText(doc, node.getAttribute('r'), pkg.sharedStrings) }))
+        .filter(item => /^(?:DA?\\s*)?CAR?TUMBELA$/i.test(item.value.trim()) || /CATUMBELA|CARUMBELA/i.test(item.value));
+      if (!municipalityHasCity && sameRowCityCells.length === 1) {
+        if (setCellValue(doc, municipality.ref, 'MUNICÍPIO DA', 'text') === false) throw new Error('A célula do município contém uma fórmula e não pode ser substituída com segurança.');
+        if (setCellValue(doc, sameRowCityCells[0].ref, 'CATUMBELA', 'text') === false) throw new Error('A célula do nome do município contém uma fórmula e não pode ser substituída com segurança.');
+      } else if (setCellValue(doc, municipality.ref, municipalityText, 'text') === false) {
+        throw new Error('A célula do município contém uma fórmula e não pode ser substituída com segurança.');
+      }
     }
     return { number, shift: selectedShift || '' };
   }
