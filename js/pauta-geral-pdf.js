@@ -321,6 +321,7 @@
     if(v.includes('estr'))return disciplines.find(d=>norm(d).includes('ingles')||norm(d).includes('frances'))||'';
     if(v.includes('mat'))return disciplines.find(d=>norm(d)==='matematica')||'';
     if(v.includes('bio'))return disciplines.find(d=>norm(d)==='biologia')||'';
+    if(v.includes('ed. fis')||v.includes('ed fis'))return disciplines.find(d=>norm(d)==='ed fisica')||'';
     if(v.includes('fis'))return disciplines.find(d=>norm(d)==='fisica')||'';
     if(v.includes('qui'))return disciplines.find(d=>norm(d)==='quimica')||'';
     if(v.includes('geo'))return disciplines.find(d=>norm(d)==='geografia')||'';
@@ -459,6 +460,22 @@
       return '<tr style="height:'+rowHeightPt(height)+'pt">'+cells+'</tr>';
     }).join('');
     return '<table style="width:420mm;table-layout:fixed;border-collapse:collapse;border-spacing:0;background:#fff;color:#111;font-family:Arial,sans-serif">'+colgroup+'<tbody>'+body+'</tbody></table>';
+  }
+  async function pdfBlob(group,sequence,year,notas){
+    const clone=await makePrintClone(group,sequence,year,notas);
+    const host=document.createElement('div');
+    host.style.cssText='position:fixed;left:-30000px;top:0;width:420mm;margin:0;padding:0;background:#fff;z-index:-1;';
+    host.appendChild(clone);document.body.appendChild(host);
+    try{
+      return await window.html2pdf().set({
+        margin:0,
+        filename:'Pauta_'+safeName(group.classe)+'_'+safeName(group.turma)+'_'+safeName(year)+'.pdf',
+        image:{type:'jpeg',quality:0.98},
+        html2canvas:{scale:2,useCORS:true,logging:false,backgroundColor:'#ffffff',windowWidth:Math.ceil(420*96/25.4),scrollX:0,scrollY:0},
+        jsPDF:{unit:'mm',format:'a3',orientation:'landscape'},
+        pagebreak:{mode:['css','legacy'],avoid:['tr','thead']}
+      }).from(clone).outputPdf('blob');
+    }finally{host.remove();}
   }
   async function currentGroup(){
     const all=allGroups(await window.getAllAlunosAno());
