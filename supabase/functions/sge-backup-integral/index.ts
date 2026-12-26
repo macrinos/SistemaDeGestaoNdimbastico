@@ -105,6 +105,7 @@ Deno.serve(async(req:Request)=>{
    const started=performance.now(),deadline=started+maxMs;
    const startOffset=offset,rows:unknown[]=[];
    let usedBytes=0,pages=0;
+   const responseReserve=4096;
    while(pages<maxPages&&performance.now()<deadline){
     let pageLimit=pageSize;
     let pageRows:unknown[]=[];
@@ -127,12 +128,12 @@ Deno.serve(async(req:Request)=>{
      }
      pageRows=scrub(data||[]) as unknown[];
      const pageBytes=new TextEncoder().encode(JSON.stringify(pageRows)).length;
-     if(pageBytes>maxBytes){
+     if(pageBytes>maxBytes-responseReserve){
       if(pageLimit<=1)throw new Error("Uma linha de "+table+" excede o limite de bytes por invocação.");
       pageLimit=Math.max(1,Math.floor(pageLimit/2));
       continue;
      }
-     if(pageBytes>maxBytes-usedBytes){batchBudgetReached=true;break;}
+     if(pageBytes>maxBytes-responseReserve-usedBytes){batchBudgetReached=true;break;}
      usedBytes+=pageBytes;
      break;
     }
