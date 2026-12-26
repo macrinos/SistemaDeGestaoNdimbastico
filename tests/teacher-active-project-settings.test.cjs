@@ -46,13 +46,13 @@ test('o Sync envia o roster completo, incluindo cfg, para a base activa', () => 
 });
 
 test('as definições centrais são reaplicadas ao abrir/sincronizar o roster', () => {
-  assert.match(html, /DB\.cfg=Object\.assign\(\{\},localSettings,DB\.cfg&&typeof DB\.cfg==='object'&&!Array\.isArray\(DB\.cfg\)\?DB\.cfg:\{\}\)/);
+  assert.match(html, /DB\.cfg=settingsOnlyLocalChange[\s\S]*?Object\.assign\(\{\},DB\.cfg&&typeof DB\.cfg==='object'/);
   assert.match(html, /syncI4\(\);/);
 });
 
 test('um roster vazio só bloqueia a sincronização se o servidor ainda tiver professores', () => {
   assert.match(html, /if\(!Array\.isArray\(DB\.profs\)\)throw new Error/);
-  assert.match(html, /if\(DB\.profs\.length===0&&remoteRosterHasOperationalData\)throw new Error/);
+  assert.match(html, /if\(DB\.profs\.length===0&&remoteRosterHasOperationalData&&!allowSettingsOnlyForThisSave\)throw new Error/);
   assert.match(html, /function rosterHasOperationalData\(roster\)/);
 });
 
@@ -64,7 +64,7 @@ test('o arranque continua sem consultas remotas e a validação ocorre apenas no
   assert.doesNotMatch(start, /client\.from\(|client\.functions\.invoke\(|client\.auth\.getSession\(/);
   const handler = html.slice(endAt, html.indexOf('start().catch', endAt));
   assert.match(handler, /await validateRemoteAccess\(\)/);
-  assert.match(handler, /await refreshRemote\(\)/);
+  assert.match(handler, /await refreshRemote\(\{manual:true\}\)/);
   assert.match(handler, /await saveRemote\(\{manual:true\}\)/);
 });
 
