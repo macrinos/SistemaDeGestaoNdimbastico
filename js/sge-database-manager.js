@@ -894,9 +894,12 @@
                 });
                 let settled = false;
                 installRequest.then(() => { settled = true; }, () => { settled = true; });
-                while (!settled) {
-                  await new Promise(resolve => setTimeout(resolve, 2500));
-                  if (settled) break;
+                const pollingStartedAt = Date.now();
+                const pollingMaxMs = 5 * 60 * 1000;
+                let pollingDelay = 2500;
+                while (!settled && !document.hidden && Date.now() - pollingStartedAt < pollingMaxMs) {
+                  await new Promise(resolve => setTimeout(resolve, pollingDelay));
+                  if (settled || document.hidden) break;
                   try {
                     const snapshot = await provisionerCall('status');
                     const current = (snapshot.projects || []).find(item => item.id === project.id);
@@ -914,6 +917,12 @@
                   } catch (_) {
                     show('O pedido de instalação foi enviado. A aguardar confirmação da Supabase…', 'info');
                   }
+                  pollingDelay = Math.min(pollingDelay * 2, 10000);
+                }
+                if (!settled && document.hidden) {
+                  show('A consulta automática foi suspensa porque o separador ficou oculto. A instalação continua; usa «Verificar estado» quando regressares.', 'info');
+                } else if (!settled && Date.now() - pollingStartedAt >= pollingMaxMs) {
+                  show('A consulta automática atingiu o limite de 5 minutos. A instalação continua; usa «Verificar estado» antes de repetir.', 'info');
                 }
                 const result = await installRequest;
                 const progress = result.progress || {};
