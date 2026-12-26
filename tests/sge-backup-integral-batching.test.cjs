@@ -364,6 +364,71 @@ test('o ZIP substitui a configuração predefinida do destino mesmo quando esta 
   assert.equal(appliedSettings.directores[0].nome, 'Director da origem');
 });
 
+test('uma configuração cfg local pendente prevalece sobre o ZIP até à sincronização', async () => {
+  const applied = [];
+  const run = extractCfgRestore();
+  const result = await run(
+    {
+      'dados/cfg.json': [{
+        id: 'main',
+        data: { v: { escola: 'Escola do ZIP', directores: [] }, _updatedAt: 100 }
+      }],
+      'dados/config.json': []
+    },
+    {
+      cfg: [{
+        id: 'main', k: 'main',
+        v: { escola: 'Alteração local pendente', directores: [{ classe: '7', turma: 'A', nome: 'Director local' }] },
+        _updatedAt: 200, _syncPending: true
+      }],
+      sync_deletions: [],
+      sync_queue: [{
+        id: 'cfg/main', recordId: 'main', store: 'cfg', table: 'cfg',
+        data: {
+          id: 'main', k: 'main',
+          v: { escola: 'Alteração mais recente na fila', directores: [{ classe: '7', turma: 'A', nome: 'Director da fila' }] },
+          _updatedAt: 300, _syncPending: true
+        }
+      }]
+    },
+    async (store, row) => { applied.push({ store, row }); },
+    { _sgeApplyRemoteSettings: () => {} }
+  );
+
+  assert.equal(result.mainSettings.v.escola, 'Alteração mais recente na fila');
+  assert.equal(result.mainSettings.v.directores[0].nome, 'Director da fila');
+  assert.equal(result.mainSettings._syncPending, true);
+  assert.equal(applied[0].row.v.escola, 'Alteração mais recente na fila');
+});
+
+test('uma configuração cfg sem fila mas marcada _syncPending também mantém o conteúdo local', async () => {
+  const run = extractCfgRestore();
+  const result = await run(
+    {
+      'dados/cfg.json': [{
+        id: 'main',
+        data: { v: { escola: 'Escola do ZIP', directores: [] }, _updatedAt: 100 }
+      }],
+      'dados/config.json': []
+    },
+    {
+      cfg: [{
+        id: 'main', k: 'main',
+        v: { escola: 'Alteração local sem fila', directores: [{ classe: '8', turma: 'B', nome: 'Director pendente' }] },
+        _updatedAt: 200, _syncPending: true
+      }],
+      sync_deletions: [],
+      sync_queue: []
+    },
+    async () => {},
+    { _sgeApplyRemoteSettings: () => {} }
+  );
+
+  assert.equal(result.mainSettings.v.escola, 'Alteração local sem fila');
+  assert.equal(result.mainSettings.v.directores[0].nome, 'Director pendente');
+  assert.equal(result.mainSettings._syncPending, true);
+});
+
 test('o restauro mantém configurações locais que não existem no ZIP', async () => {
   const applied = [];
   const run = extractCfgRestore();
