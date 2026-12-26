@@ -105,8 +105,10 @@ Deno.serve(async(req:Request)=>{
    const startOffset=offset,rows:unknown[]=[];
    let usedBytes=0,pages=0;
    while(pages<maxPages&&performance.now()<deadline){
-    let pageLimit=1000;
+    let pageLimit=pageSize;
     let pageRows:unknown[]=[];
+    let pageTimedOut=false;
+    let batchBudgetReached=false;
     while(true){
      let query=admin.from(table).select("*",{count:total===null&&offset===0?"exact":undefined});
      for(const key of entry[1])query=query.order(key,{ascending:true});
