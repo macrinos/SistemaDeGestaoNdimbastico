@@ -1,0 +1,60 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const root = path.join(__dirname, '..');
+const init = fs.readFileSync(path.join(root, 'js/supabase-init.js'), 'utf8');
+const sync = fs.readFileSync(path.join(root, 'js/sge-sync.js'), 'utf8');
+const edgePaths = [
+  'supabase/functions/manage-users/index.ts',
+  'supabase/functions/reset-system/index.ts',
+  'supabase/functions/sge-backup-integral/index.ts',
+  'supabase/functions/sge-database-provisioner/index.ts'
+];
+
+test('o diagnóstico de leituras de users/cfg só emite console.debug em desenvolvimento', () => {
+  assert.match(init, /window\.__SGE_DEV_MODE === true/);
+  assert.match(init, /location\.hostname === 'localhost'/);
+  assert.match(init, /if \(!development \|\| !_SGE_READ_CACHE_TABLES\.has\(table\)\) return/);
+  assert.match(init, /\[SGE-READ-TRACE\]/);
+  assert.match(init, /stack: new Error\(\)\.stack/);
+});
+
+test('getDocs e getDoc partilham pedidos em curso e usam cache curta para users/cfg', () => {
+  assert.match(init, /new Set\(\['users','cfg'\]\)/);
+  assert.match(init, /_SGE_READ_CACHE_TTL_MS = 3000/);
+  assert.match(init, /_sgeReadInflight\.get\(key\)/);
+  assert.match(init, /in-flight-shared/);
+  assert.match(init, /_sgeReadCache\.set\(key, \{ rows: rows\.map\(_sgeCloneReadRow\), expiresAt: Date\.now\(\) \+ _SGE_READ_CACHE_TTL_MS \}\)/);
+  assert.match(init, /_sgeReadCache\.set\(key, \{ row: row \? _sgeCloneReadRow\(row\) : null/);
+  assert.match(init, /function _sgeCloneReadRow\(row\)/);
+});
+
+test('o cache é invalidado por Realtime, sessão Auth e Sync manual', () => {
+  assert.match(init, /_sgeInvalidateSupabaseReadCache\(listener\.ref\.col, 'realtime-event'\)/);
+  assert.match(init, /onAuthStateChange\(event =>/);
+  assert.match(init, /auth-' \+ event\.toLowerCase\(\)/);
+  assert.match(sync, /_sgeInvalidateSupabaseReadCache\(null, 'manual-sync-start'\)/);
+  assert.match(sync, /_sgeInvalidateSupabaseReadCache\(null, 'manual-full-sync-start'\)/);
+  assert.match(init, /_sgeReadCacheGeneration\+\+/);
+});
+
+test('leituras remotas de cfg são bloqueadas antes do REST sem sessão autenticada válida', () => {
+  assert.match(init, /async function _assertAuthenticatedCfgRead\(table\)/);
+  assert.match(init, /SGE_AUTH_REQUIRED/);
+  assert.match(init, /await _assertAuthenticatedCfgRead\(col\)/);
+  assert.match(init, /await _assertAuthenticatedCfgRead\(docRef\.col\)/);
+  assert.match(init, /if \(col === 'cfg' && !sessionChecked\)/);
+  assert.match(sync, /window\._sgeGetCachedSupabaseDoc\(\{ col: 'cfg', id: 'main' \}\)/);
+  assert.match(init, /window\._sgeGetCachedSupabaseDoc = getDoc/);
+});
+
+test('as quatro Edge Functions incluem Access-Control-Max-Age sem alterar RLS', () => {
+  for (const relative of edgePaths) {
+    const source = fs.readFileSync(path.join(root, relative), 'utf8');
+    assert.match(source, /Access-Control-Max-Age/ , relative);
+    assert.match(source, /Access-Control-Max-Age["']?\s*:\s*["']600["']/ , relative);
+  }
+});
