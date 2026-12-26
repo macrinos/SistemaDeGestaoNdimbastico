@@ -35,7 +35,8 @@ test('a validação remota só é chamada pelo botão de sincronização manual'
 });
 
 test('o envio bloqueia listas locais vazias ou inválidas', () => {
-  assert.match(html, /if\(!Array\.isArray\(DB\.profs\)\|\|DB\.profs\.length===0\)throw new Error/);
+  assert.match(html, /if\(!Array\.isArray\(DB\.profs\)\)throw new Error/);
+  assert.match(html, /if\(DB\.profs\.length===0&&remoteRosterCount>0\)throw new Error/);
 });
 
 test('refreshRemote comunica falha e impede o envio subsequente', () => {
