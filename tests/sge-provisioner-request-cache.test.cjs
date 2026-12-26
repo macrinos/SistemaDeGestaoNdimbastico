@@ -27,7 +27,8 @@ test('status, connect e instalação Auth reutilizam a configuração já lida n
 });
 
 test('o refresh OAuth reutiliza token e segredos e preserva a rotação do refresh token', () => {
-  assert.match(edge, /context\.accessToken = \(async \(\) =>/);
+  assert.match(edge, /const pendingAccessToken = \(async \(\) =>/);
+  assert.match(edge, /context\.accessToken = pendingAccessToken/);
   assert.match(edge, /readSecret\(connection\.refresh_token_secret_id, connection\)/);
   assert.match(edge, /await updateSecret\(connection\.refresh_token_secret_id, data\.refresh_token\)/);
   assert.match(edge, /context\.secrets\.set\(connection\.access_token_secret_id/);
