@@ -1146,7 +1146,10 @@ async function getStudentHistory(currentStudentId,options){
    const local=window.dbGet?await window.dbGet('cfg',context.key):null;
    if(local&&Array.isArray(local.records)){
     const generationMatches=String(local.syncGeneration||'0')===context.generation;
-    if(!force&&(generationMatches||navigator.onLine===false)){
+    // Uma geração invalidada significa que a cache pode conter um turno antigo.
+     // Mesmo offline, nunca reutilizar esse snapshot: a próxima leitura deve
+     // obter a versão confirmada no servidor em vez de ressuscitar dados obsoletos.
+     if(!force&&generationMatches){
      studentHistoryMemoryCache.set(context.key,{generation:String(local.syncGeneration||'0'),records:local.records});
      return local.records;
     }
