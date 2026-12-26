@@ -235,13 +235,21 @@
       window.toast?.(groups.length+' pautas incluídas no ZIP.','success');
     }catch(e){window.toast?.('Erro ao gerar pautas: '+(e.message||e),'error');}
     finally{
-      if(c)c.value=oldC;if(t)t.value=oldT;
-      if(oldC&&oldT&&typeof window.loadPG==='function') await window.loadPG();
+      try{
+        if(c&&t&&oldC){
+          c.value=oldC;
+          c.dispatchEvent(new Event('change',{bubbles:true}));
+          const deadline=Date.now()+5000;
+          while(oldT&&!Array.from(t.options||[]).some(o=>String(o.value)===String(oldT))&&Date.now()<deadline) await wait(50);
+          if(oldT&&Array.from(t.options||[]).some(o=>String(o.value)===String(oldT))) t.value=oldT;
+          if(typeof window.loadPG==='function') await window.loadPG();
+        }
+      }catch(restoreError){window.toast?.('Não foi possível restaurar a pauta seleccionada: '+(restoreError.message||restoreError),'error');}
       if(btn)btn.disabled=false;
     }
   }
   function init(){
-    const actions=document.querySelector('.eval-actions');
+    const actions=document.querySelector('#tab-pautageral .eval-actions');
     if(!actions||$('btn-pg-pdf')) return;
     const single=document.createElement('button');
     single.type='button';single.id='btn-pg-pdf';single.className='btn btn-p btn-sm';single.textContent='📄 PDF';
