@@ -124,6 +124,7 @@ function corsHeaders(req: Request) {
     "Access-Control-Allow-Origin": origin,
     "Access-Control-Allow-Headers": "authorization, apikey, x-client-info, content-type",
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Max-Age": "600",
     "Vary": "Origin"
   };
 }
