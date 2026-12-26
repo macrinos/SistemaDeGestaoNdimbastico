@@ -129,7 +129,17 @@
         width:Number(c.getAttribute('width') || 8.43), hidden:c.getAttribute('hidden') === '1'
       }));
       const merges = Array.from(sheetDoc.getElementsByTagName('mergeCell')).map(m => m.getAttribute('ref'));
-      return { zip, sheetDoc, stylesDoc, rowMap, cols, merges, css:styleCss(stylesDoc), shared, images };
+      // A Direcção Municipal da Educação ocupa sempre A7:O7, independentemente
+      // das mesclagens existentes no ficheiro-modelo.
+      const normalizedMerges = merges.filter(ref => {
+        const match = /^([A-Z]+)(\\d+):([A-Z]+)(\\d+)$/.exec(ref);
+        if (!match) return true;
+        const startCol = colNumber(match[1]), startRow = Number(match[2]);
+        const endCol = colNumber(match[3]), endRow = Number(match[4]);
+        return !(startRow === 7 && endRow === 7 && startCol <= 15 && endCol >= 1);
+      });
+      normalizedMerges.push('A7:O7');
+      return { zip, sheetDoc, stylesDoc, rowMap, cols, merges:normalizedMerges, css:styleCss(stylesDoc), shared, images };
     })();
     try { return await templatePromise; } catch (e) { templatePromise = null; throw e; }
   }
@@ -279,7 +289,7 @@
   }
   function renderPage(template, group, tri, notes, school, offset, last) {
     const overrides=groupOverrides(group,tri,notes,offset,last,school);
-    const rows=buildRows(template,1,17,overrides)+buildRows(template,18,77,overrides)+(last?buildRows(template,78,80,overrides,['B80']):'');
+    const rows=buildRows(template,1,17,overrides,['A7'])+buildRows(template,18,77,overrides)+(last?buildRows(template,78,80,overrides,['B80']):'');
     const totalWidth=Array.from({length:17},(_,i)=>colWidth(template,i+1)).reduce((a,b)=>a+b,0);
     const cols=Array.from({length:17},(_,i)=>{
       const width=colWidth(template,i+1);
