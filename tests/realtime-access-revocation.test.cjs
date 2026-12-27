@@ -25,6 +25,7 @@ test('Revogação bloqueia a sessão local, limpa credenciais offline e encerra 
   assert.match(auth, /window\.SGESync\.parar\(\)/);
   assert.match(auth, /signOut\(\{\s*scope:\s*'local'\s*\}\)/);
   assert.match(auth, /if \(window\.__SGE_ACCESS_REVOKED === true\) return false/);
+  assert.match(auth, /else if \(window\.currentUser\) \{\s*await revokeCurrentAccess/);
 });
 
 test('A sincronização falha fechada depois de uma revogação', () => {
