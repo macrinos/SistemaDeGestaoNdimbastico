@@ -12,11 +12,12 @@ assert.ok(start >= 0 && end > start, 'resolveGeneratedAccountRoster não encontr
 const helper = source.slice(start, end)
   .replace(/:any\[\]/g, '')
   .replace(/:any\b/g, '')
-  .replace(/:string\b/g, '');
+  .replace(/:string\b/g, '')
+  .replace(/new Set<[^>]+>\(/g, 'new Set(');
 
 const sandbox = {
   str: (value, limit = 160) => String(value ?? '').trim().slice(0, limit),
-  normalizedPersonName: value => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\\s+/g, ' ').trim(),
+  normalizedPersonName: value => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim(),
   Set, String, Array
 };
 vm.createContext(sandbox);
