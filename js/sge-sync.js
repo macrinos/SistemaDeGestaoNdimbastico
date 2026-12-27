@@ -76,7 +76,8 @@
   function _isTeacher()    { const u = _currentUser(); return u && u.role === 'teacher'; }
   function _isOnline()     {
     // Fail-safe: undefined window.isOnline nunca deve ser interpretado como online.
-    return navigator.onLine !== false && window.__SGE_OFFLINE_MODE !== true && window.isOnline !== false;
+    return window.__SGE_ACCESS_REVOKED !== true &&
+      navigator.onLine !== false && window.__SGE_OFFLINE_MODE !== true && window.isOnline !== false;
   }
   function _isSyncPaused() { return !!(window._isSupabaseManualPaused && window._isSupabaseManualPaused()); }
   function _automaticLogsEnabled() { return window.__SGE_AUTO_LOGS_ENABLED !== false; }
@@ -1033,6 +1034,9 @@
   }
 
   function _bloquearUtilizadorAtual(msg) {
+    window.__SGE_ACCESS_REVOKED = true;
+    window.__SGE_OFFLINE_MODE = true;
+    window.dispatchEvent(new CustomEvent('sge-access-revoked', { detail: { message: msg } }));
     try { localStorage.removeItem(window._sgeProjectStorageKey('sge_current_user')); } catch(e) {}
     try { localStorage.removeItem(window._sgeProjectStorageKey('sge_user_session')); } catch(e) {}
     try { sessionStorage.removeItem(window._sgeProjectStorageKey('sge_current_user')); } catch(e) {}
@@ -1885,6 +1889,7 @@
   }
 
   function _canSyncStore(store, obj) {
+    if (window.__SGE_ACCESS_REVOKED === true) return false;
     if (!_STORE_TO_TABLE[store]) return false;
     // A tabela users só permite escrita a administradores; admitir apenas
     // a criação inicial do primeiro Administrador antes do primeiro login.
