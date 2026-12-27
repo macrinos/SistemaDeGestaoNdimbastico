@@ -142,6 +142,12 @@
           // Uma sessão sem canal activo não pode continuar a confiar em permissões antigas.
           // Ignorar callbacks de canais que já foram substituídos ou encerrados localmente.
           if (accessChannel === channel && accessWatchUserId === id) {
+            if (!settled) {
+              settled = true;
+              if (accessFailureTimer) clearTimeout(accessFailureTimer);
+              accessFailureTimer = null;
+              reject(new Error('O canal de controlo de acesso em tempo real foi interrompido: ' + status));
+            }
             revokeCurrentAccess(
               'A ligação de controlo de acesso em tempo real foi interrompida. A sessão foi bloqueada por segurança; volte a iniciar sessão quando a ligação estiver estável.'
             );
