@@ -11428,9 +11428,10 @@ async function resetarSistemaEscolar() {
     // stores operacionais antes de qualquer sincronização, sem apagar a sessão.
     try { localStorage.removeItem(window._sgeProjectStorageKey('sge_reset_generation')); } catch (e) {}
     try {
+      const pendingPrefix = window._sgeProjectStorageKey('sge_sync_pending') + '_';
       for (let i = localStorage.length - 1; i >= 0; i--) {
         const key = localStorage.key(i);
-        if (key && key.startsWith('sge_sync_pending_')) localStorage.removeItem(key);
+        if (key && key.startsWith(pendingPrefix)) localStorage.removeItem(key);
       }
     } catch (e) {}
     if (btn) btn.textContent = data.success === true ? '✅ Reset concluído' : '⚠️ Reset parcial';
