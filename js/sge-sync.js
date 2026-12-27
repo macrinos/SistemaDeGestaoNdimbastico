@@ -1027,11 +1027,11 @@
     if (!student) return false;
     const classe = String(student.classe || '');
     const turma = String(student.turma || '').toUpperCase();
-    const disciplina = _normalizeTeacherDiscipline(note.disciplina);
+    // A cache de leitura contém todas as disciplinas das turmas atribuídas.
+    // A disciplina é validada separadamente pelo RLS/RPC quando há escrita.
     const teaching = assignments.some(item =>
       item && String(item.classe || '') === classe &&
-      String(item.turma || '').toUpperCase() === turma &&
-      _normalizeTeacherDiscipline(item.disciplina) === disciplina
+      String(item.turma || '').toUpperCase() === turma
     );
     if (teaching) return true;
     return !!(council && council.classe === classe && council.turmas.has(String(student.turma || '')));
