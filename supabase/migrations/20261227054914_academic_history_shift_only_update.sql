@@ -224,7 +224,7 @@ begin
      )
      or (position('if not v_shift_only then' in v_definition) = 0
          and position('if not v_shift_update then' in v_definition) = 0)
-     or position('on conflict (academic_student_id,class_code,school_year)' || E'\\n' || '    do update set' in v_definition) > 0 then
+     or position('on conflict (academic_student_id,class_code,school_year)' || E'\n' || '    do update set' in v_definition) > 0 then
     raise exception 'A função não passou a verificação estrutural da actualização exclusiva do turno.';
   end if;
 end;
