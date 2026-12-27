@@ -28,8 +28,7 @@ as $function$
 declare
   v_result jsonb;
 begin
-  if p_project_ref is null or p_project_ref !~ '^[a-z0-9-]{8,}
- then
+  if p_project_ref is null or length(p_project_ref) < 8 or p_project_ref ~ '[^a-z0-9-]' then
     raise exception 'Identificador da base de dados inválido.' using errcode = '22023';
   end if;
 
