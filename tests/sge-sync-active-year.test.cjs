@@ -70,6 +70,25 @@ test('O helper não reescreve a configuração quando o ano local já está actu
   assert.equal(applies, 0);
 });
 
+test('O helper interrompe a sincronização se o servidor não fornecer um ano oficial válido', async () => {
+  const invalidConfigs = [
+    { exists: () => false, data: () => null },
+    { exists: () => true, data: () => ({ k: 'main', v: {} }) },
+    { exists: () => true, data: () => ({ k: 'main', v: { ano: ' ' } }) }
+  ];
+
+  for (const remoteDoc of invalidConfigs) {
+    const window = {
+      S: { ano: '2025/2026' },
+      _sgeInvalidateSupabaseReadCache() {},
+      _sgeGetCachedSupabaseDoc: async () => remoteDoc
+    };
+    const refresh = loadYearRefresh({ window, dbPut: async () => {} });
+    await assert.rejects(refresh(), /ano lectivo oficial|configuração oficial/i);
+    assert.equal(window.S.ano, '2025/2026');
+  }
+});
+
 test('A sincronização inicial e a incremental actualizam o ano antes de calcular o cursor', () => {
   const initial = sync.indexOf('async function sincronizacaoInicial(');
   const initialRefresh = sync.indexOf('await _syncRefreshOfficialSchoolYear()', initial);
