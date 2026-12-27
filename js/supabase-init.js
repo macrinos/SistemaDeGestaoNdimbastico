@@ -477,6 +477,80 @@ window.SGEProjectRegistry = {
   }
 };
 
+async function _refreshGlobalActiveDatabase(reloadIfChanged = true) {
+  if (navigator.onLine === false) return false;
+  const next = await _fetchGlobalActiveConfig();
+  const current = window._SGE_ACTIVE_CFG;
+  const changed = !current || current.projectId !== next.projectId ||
+    Number(current.globalRevision || window._SGE_GLOBAL_DB_REVISION || 0) !== next.globalRevision;
+  localStorage.setItem(_GLOBAL_ACTIVE_CONFIG_CACHE_KEY, JSON.stringify(next));
+  window._SGE_GLOBAL_DB_UNVERIFIED = false;
+  window._SGE_GLOBAL_DB_REVISION = next.globalRevision;
+  if (changed && reloadIfChanged) {
+    window._SGE_GLOBAL_DB_SWITCHING = true;
+    window.location.reload();
+    return false;
+  }
+  return !changed;
+}
+
+async function _broadcastGlobalDatabaseChange() {
+  const client = window.supabase.createClient(
+    _MCN_DEFAULT_CFG.supabaseUrl,
+    _MCN_DEFAULT_CFG.supabaseAnonKey,
+    { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'sge-global-db-broadcast' } }
+  );
+  let channel = null;
+  try {
+    channel = client.channel('sge-global-active-database', { config: { broadcast: { self: false } } });
+    await new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error('Tempo limite ao abrir o canal de alternância global.')), 5000);
+      channel.subscribe(status => {
+        if (status === 'SUBSCRIBED') { clearTimeout(timeout); resolve(); }
+        else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') { clearTimeout(timeout); reject(new Error('Não foi possível abrir o canal de alternância global.')); }
+      });
+    });
+    await channel.send({
+      type: 'broadcast',
+      event: 'changed',
+      payload: { revision: Number(window._SGE_GLOBAL_DB_REVISION || 0), projectId: _activeProjectId() }
+    });
+  } finally {
+    try { if (channel) await client.removeChannel(channel); } catch (_) {}
+    try { client.auth.stopAutoRefresh(); } catch (_) {}
+  }
+}
+
+function _startGlobalDatabaseWatch() {
+  if (window._SGE_GLOBAL_DB_WATCH_STARTED || !window.supabase) return;
+  window._SGE_GLOBAL_DB_WATCH_STARTED = true;
+  try {
+    const client = window.supabase.createClient(
+      _MCN_DEFAULT_CFG.supabaseUrl,
+      _MCN_DEFAULT_CFG.supabaseAnonKey,
+      { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'sge-global-db-watch' } }
+    );
+    const channel = client.channel('sge-global-active-database', { config: { broadcast: { self: false } } });
+    channel.on('broadcast', { event: 'changed' }, () => {
+      _refreshGlobalActiveDatabase(true).catch(error =>
+        console.warn('[SGE] Não foi possível actualizar a base activa após aviso global:', error && (error.message || error)));
+    }).subscribe();
+    window._SGE_GLOBAL_DB_CHANNEL = channel;
+    window.addEventListener('focus', () => {
+      _refreshGlobalActiveDatabase(true).catch(error =>
+        console.warn('[SGE] Não foi possível confirmar a base activa ao regressar à aplicação:', error && (error.message || error)));
+    });
+    window.addEventListener('online', () => {
+      _refreshGlobalActiveDatabase(true).catch(error =>
+        console.warn('[SGE] Não foi possível confirmar a base activa após recuperar a ligação:', error && (error.message || error)));
+    });
+  } catch (error) {
+    console.warn('[SGE] Canal de alternância global indisponível; será feita nova validação ao recuperar foco/ligação.', error);
+  }
+}
+
+window._sgeEnsureGlobalDatabaseCurrent = () => _refreshGlobalActiveDatabase(true);
+
 // ══════════════════════════════════════════════════════════════════
 // CLIENTE SUPABASE E ADAPTADOR TEMPORÁRIO DE COMPATIBILIDADE
 // ══════════════════════════════════════════════════════════════════
@@ -1686,6 +1760,7 @@ window.cleanSupabaseData = cleanSupabaseData;
   };
   window._SB_CONFIG_MISSING = false;
   window._SB_INIT_ERROR = null;
+  _startGlobalDatabaseWatch();
 
   console.log('[SGE-v6] ✅ Cliente Supabase criado e disponibilizado | Escola:', supabaseConfig.label);
   // Avisar imediatamente: o app.js já pode usar o cliente autenticado.
