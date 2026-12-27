@@ -1002,6 +1002,149 @@
     }
   }
 
+  // ── Quarentena local de notas cuja autorização foi retirada ─────────
+  function _normalizeTeacherDiscipline(value) {
+    const normalized = String(value || '').toLowerCase()
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]/g, '');
+    if (normalized.includes('port')) return 'linguaportuguesa';
+    if (normalized.includes('ingl')) return 'linguainglesa';
+    if (normalized.includes('franc')) return 'linguafrancesa';
+    if (normalized.includes('mat')) return 'matematica';
+    if (normalized.includes('biolog')) return 'biologia';
+    if (normalized.includes('quim')) return 'quimica';
+    if (normalized.includes('edfis') || normalized.includes('educacaofis')) return 'edf';
+    if (normalized.includes('fis')) return 'fisica';
+    if (normalized.includes('geo')) return 'geografia';
+    if (normalized.includes('hist')) return 'historia';
+    if (normalized.includes('laboral')) return 'edlaboral';
+    if (normalized.includes('evp') || normalized.includes('visual')) return 'evp';
+    if (normalized.includes('emc') || normalized.includes('moral') || normalized.includes('cidadania')) return 'emc';
+    return normalized;
+  }
+
+  function _teacherNoteStillAllowed(note, studentsById, assignments, council) {
+    if (!note || !note.alunoId) return false;
+    const student = studentsById.get(String(note.alunoId));
+    if (!student) return false;
+    const classe = String(student.classe || '');
+    const turma = String(student.turma || '').toUpperCase();
+    const disciplina = _normalizeTeacherDiscipline(note.disciplina);
+    const teaching = assignments.some(item =>
+      item && String(item.classe || '') === classe &&
+      String(item.turma || '').toUpperCase() === turma &&
+      _normalizeTeacherDiscipline(item.disciplina) === disciplina
+    );
+    if (teaching) return true;
+    return !!(council && council.classe === classe && council.turmas.has(String(student.turma || '')));
+  }
+
+  async function _quarentenarNotasSemAcesso(userId, permissionData, options = {}) {
+    const idUser = String(userId || '');
+    if (!idUser) throw new Error('Não foi possível identificar o professor para a quarentena local.');
+    if (typeof window.dbAllStrict !== 'function' || typeof window.dbPut !== 'function' ||
+        typeof window.dbGet !== 'function' || typeof window.dbDelLocalOnly !== 'function') {
+      throw new Error('As operações IndexedDB necessárias para a quarentena não estão disponíveis.');
+    }
+
+    await _ensurePendingQueueLoaded();
+    const [notes, students, users, queued, deletions] = await Promise.all([
+      window.dbAllStrict('notas'),
+      window.dbAllStrict('alunos'),
+      window.dbAllStrict('users'),
+      window.dbAllStrict('sync_queue'),
+      window.dbAllStrict('sync_deletions')
+    ]);
+    const data = permissionData && typeof permissionData === 'object' ? permissionData : {};
+    const assignments = Array.isArray(data) ? data : (Array.isArray(data.assignments) ? data.assignments : []);
+    const studentMap = new Map((students || []).filter(x => x && x.id !== undefined).map(x => [String(x.id), x]));
+    const userRecord = (users || []).find(x => x && String(x.id) === idUser) || null;
+    const userData = userRecord && userRecord.data && typeof userRecord.data === 'object' ? userRecord.data : userRecord;
+    const council = options.includeCouncil === false ? null : {
+      classe: String((userData && userData.conselhoClasse) || ''),
+      turmas: new Set(Array.isArray(userData && userData.conselhoTurmas) ? userData.conselhoTurmas.map(String) : [])
+    };
+    const queueById = new Map((queued || []).filter(item =>
+      item && item.table === 'notas' && item.store === 'notas'
+    ).map(item => [String(item.recordId || item.id || '').replace(/^notas\//, ''), item]));
+    const notesById = new Map();
+    for (const note of notes || []) if (note && note.id !== undefined) notesById.set(String(note.id), note);
+    for (const item of queueById.values()) {
+      if (item && item.data && item.data.id !== undefined && !notesById.has(String(item.data.id))) {
+        notesById.set(String(item.data.id), item.data);
+      }
+    }
+
+    const toQuarantine = [];
+    for (const [noteId, note] of notesById) {
+      if (_teacherNoteStillAllowed(note, studentMap, assignments, council)) continue;
+      const queueItem = queueById.get(noteId) || null;
+      const quarantineId = idUser + '/notas/' + noteId;
+      const existing = await window.dbGet('access_quarantine', quarantineId);
+      const record = {
+        ...(existing || {}),
+        id: quarantineId,
+        userId: idUser,
+        kind: 'note',
+        recordId: noteId,
+        note: note,
+        pendingQueueItem: queueItem || (existing && existing.pendingQueueItem) || null,
+        reason: String(options.reason || 'A atribuição pedagógica deixou de autorizar esta nota.'),
+        quarantinedAt: (existing && existing.quarantinedAt) || Date.now(),
+        updatedAt: Date.now()
+      };
+      await window.dbPut('access_quarantine', record);
+      const verified = await window.dbGet('access_quarantine', quarantineId);
+      if (!verified || verified.userId !== idUser || !verified.note ||
+          String(verified.note.id) !== noteId) {
+        throw new Error('Não foi possível confirmar a preservação da nota ' + noteId + ' na quarentena.');
+      }
+      toQuarantine.push({ noteId, note, queueItem, quarantineId });
+    }
+
+    const pendingDeletes = (deletions || []).filter(item =>
+      item && item.store === 'notas' && String(item.deletedBy || '') === idUser
+    );
+    for (const item of pendingDeletes) {
+      const quarantineId = idUser + '/eliminacoes/' + String(item.recordId || item.id || '');
+      const record = {
+        id: quarantineId,
+        userId: idUser,
+        kind: 'note-deletion',
+        recordId: String(item.recordId || item.id || ''),
+        pendingDeletion: item,
+        reason: String(options.reason || 'Eliminação pendente isolada após alteração de permissões.'),
+        quarantinedAt: Date.now()
+      };
+      await window.dbPut('access_quarantine', record);
+      const verified = await window.dbGet('access_quarantine', quarantineId);
+      if (!verified || verified.userId !== idUser || !verified.pendingDeletion) {
+        throw new Error('Não foi possível preservar uma eliminação pendente na quarentena.');
+      }
+    }
+
+    // Só remover os registos activos depois de confirmar que todas as cópias
+    // foram persistidas no store privado de quarentena.
+    for (const item of toQuarantine) {
+      await window.dbDelLocalOnly('notas', item.note.id);
+      await window.dbDelLocalOnly('sync_queue', 'notas/' + item.noteId);
+      _localWriteQueue.delete('notas/' + item.noteId);
+    }
+    for (const item of pendingDeletes) {
+      await window.dbDelLocalOnly('sync_deletions', item.id);
+    }
+    const remaining = await window.dbAllStrict('notas');
+    for (const item of toQuarantine) {
+      if ((remaining || []).some(note => note && String(note.id) === item.noteId)) {
+        throw new Error('A nota ' + item.noteId + ' permaneceu na cache activa após a quarentena.');
+      }
+    }
+    return {
+      quarantinedNotes: toQuarantine.length,
+      quarantinedDeletions: pendingDeletes.length
+    };
+  }
+
   // ════════════════════════════════════════════════════════════════
   // INICIAR TODOS OS LISTENERS
   // ════════════════════════════════════════════════════════════════
@@ -1423,7 +1566,7 @@
         _localWriteQueue.clear();
 
         const stores = [
-          'alunos','notas','users','cfg','historico','sync_deletions','sync_queue',
+          'alunos','notas','users','cfg','historico','sync_deletions','sync_queue','access_quarantine',
           'teachers','teacher_permissions','academic_history_students',
           'academic_history_grades','academic_history_enrollments',
           'academic_history_imports','academic_history_import_rows',
@@ -3459,6 +3602,7 @@
     carregarPendentes: _loadPersistedWriteQueue,
     registarConfigPendente,
     registarEliminacao,
+    quarentenarNotasSemAcesso: _quarentenarNotasSemAcesso,
     flushPendentes: async function (silent) {
       await _confirmGlobalDatabaseBeforeSync();
       if (_miniPautaFlush) await _miniPautaFlush.catch(() => {});
