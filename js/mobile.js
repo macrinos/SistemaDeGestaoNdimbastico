@@ -265,6 +265,16 @@ async function _sgeMobileSyncAudit() {
   const remoteAno = String(cfg.data && cfg.data[0] && cfg.data[0].data && cfg.data[0].data.v && cfg.data[0].data.v.ano || '');
   const ano = remoteAno || localAno;
   const countRemote = async (table, byYear) => {
+    if (table === 'notas') {
+      if (typeof client.rpc !== 'function') {
+        throw new Error('A RPC segura sge_sync_visible_notes não está disponível nesta base de dados.');
+      }
+      const { count, error } = await client
+        .rpc('sge_sync_visible_notes', { p_ano_lectivo: byYear ? (ano || null) : null })
+        .select('id', { count: 'exact', head: true });
+      if (error) throw new Error('não foi possível contar as notas autorizadas no servidor: ' + error.message);
+      return Number(count || 0);
+    }
     let request = client.from(table).select('id', { count: 'exact', head: true });
     if (byYear && ano) request = request.filter('data->>anoLectivo', 'eq', ano);
     const { count, error } = await request;
