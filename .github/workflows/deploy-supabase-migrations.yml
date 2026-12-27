@@ -1,0 +1,43 @@
+name: Aplicar migrações Supabase nas bases SGE
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "supabase/migrations/**"
+      - ".github/workflows/deploy-supabase-migrations.yml"
+      - "scripts/deploy_supabase_migrations.mjs"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sge-supabase-migrations-production
+  cancel-in-progress: false
+
+jobs:
+  deploy-migrations:
+    name: Validar e aplicar migrações nas bases configuradas
+    runs-on: ubuntu-latest
+    environment: production-supabase
+    timeout-minutes: 30
+    env:
+      SGE_SUPABASE_DATABASE_URLS: ${{ secrets.SGE_SUPABASE_DATABASE_URLS }}
+    steps:
+      - name: Obter código
+        uses: actions/checkout@v4
+
+      - name: Instalar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Instalar Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: 3.7.0
+
+      - name: Validar e aplicar migrações
+        run: node scripts/deploy_supabase_migrations.mjs
