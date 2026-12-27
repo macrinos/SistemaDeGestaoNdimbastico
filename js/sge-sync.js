@@ -257,6 +257,13 @@
     return cursorKey + '_cache_verified_' + year;
   }
 
+  function _isMissingNotesSyncRpc(error) {
+    return !!error && (
+      error.code === 'PGRST202' ||
+      /could not find the function.*sge_sync_visible_notes|sge_sync_visible_notes.*schema cache/i.test(String(error.message || ''))
+    );
+  }
+
   async function _syncCacheNeedsBootstrap(client, ano) {
     for (const item of [{ table: 'alunos', store: 'alunos' }, { table: 'notas', store: 'notas' }]) {
       const local = await _dbAll(item.store);
@@ -266,10 +273,7 @@
       let from = 0;
       while (true) {
         let request;
-        if (item.table === 'notas') {
-          if (typeof client.rpc !== 'function') {
-            throw new Error('A RPC segura sge_sync_visible_notes não está disponível nesta base de dados.');
-          }
+        if (item.table === 'notas' && typeof client.rpc === 'function') {
           request = client.rpc('sge_sync_visible_notes', { p_ano_lectivo: ano || null })
             .select('id')
             .order('id', { ascending: true });
@@ -279,7 +283,12 @@
             .order('id', { ascending: true });
           if (ano) request = request.filter('data->>anoLectivo', 'eq', String(ano));
         }
-        const { data, error } = await request.range(from, from + 499);
+        let { data, error } = await request.range(from, from + 499);
+        if (item.table === 'notas' && _isMissingNotesSyncRpc(error)) {
+          request = client.from('notas').select('id').order('id', { ascending: true });
+          if (ano) request = request.filter('data->>anoLectivo', 'eq', String(ano));
+          ({ data, error } = await request.range(from, from + 499));
+        }
         if (error) {
           throw new Error('Não foi possível verificar a integridade da cache de ' + item.store + ': ' + error.message);
         }
@@ -364,17 +373,26 @@
       const bootstrapWatermark = await _readSyncChangeWatermark(client);
 
       const _fetchNotasVisiveis = async ano => {
-        if (typeof client.rpc !== 'function') {
-          throw new Error('A RPC segura sge_sync_visible_notes não está disponível nesta base de dados. Aplique a migração de sincronização de notas.');
-        }
         const rows = [];
         let from = 0;
+        let useScopedRpc = typeof client.rpc === 'function';
         while (true) {
-          const { data, error } = await client
-            .rpc('sge_sync_visible_notes', { p_ano_lectivo: ano || null })
-            .select('id,data')
-            .order('id', { ascending: true })
-            .range(from, from + 499);
+          let request;
+          if (useScopedRpc) {
+            request = client.rpc('sge_sync_visible_notes', { p_ano_lectivo: ano || null })
+              .select('id,data')
+              .order('id', { ascending: true });
+          } else {
+            request = client.from('notas').select('id,data').order('id', { ascending: true });
+            if (ano) request = request.filter('data->>anoLectivo', 'eq', String(ano));
+          }
+          let { data, error } = await request.range(from, from + 499);
+          if (useScopedRpc && _isMissingNotesSyncRpc(error)) {
+            useScopedRpc = false;
+            request = client.from('notas').select('id,data').order('id', { ascending: true });
+            if (ano) request = request.filter('data->>anoLectivo', 'eq', String(ano));
+            ({ data, error } = await request.range(from, from + 499));
+          }
           if (error) throw new Error('Falha ao carregar notas autorizadas: ' + error.message);
           const page = data || [];
           rows.push(...page);
