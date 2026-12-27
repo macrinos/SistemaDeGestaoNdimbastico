@@ -147,7 +147,7 @@ test('A quarentena comporta-se correctamente com notas atribuídas, Conselho de 
     _localWriteQueue: localWriteQueue,
     Map, Set, Date, String, Array, JSON
   };
-  vm.runInNewContext(block + '\\nthis.quarantine = _quarentenarNotasSemAcesso;', context);
+  vm.runInNewContext(block + '\nthis.quarantine = _quarentenarNotasSemAcesso;', context);
   const result = await context.quarantine('teacher-1', {
     assignments: [{ classe: '7', turma: 'A', disciplina: 'Matemática' }]
   }, { includeCouncil: true, reason: 'teste' });
