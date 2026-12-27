@@ -37,6 +37,7 @@ test('só o Administrador VIP pode mudar a base global e o destino tem de estar 
   assert.match(source, /global_active_database_changed/);
   const config = read('supabase/config.toml');
   assert.match(config, /\[functions\.sge-active-database\]/);
+  assert.match(config, /\[functions\.sge-database-provisioner\][\s\S]*?verify_jwt = false/);
   assert.match(config, /verify_jwt = false/);
 });
 
