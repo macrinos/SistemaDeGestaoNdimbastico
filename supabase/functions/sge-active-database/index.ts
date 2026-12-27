@@ -12,6 +12,21 @@ if (!SUPABASE_URL || !SUPABASE_ANON_KEY || !SUPABASE_SERVICE_ROLE_KEY || !CONTRO
   throw new Error("As variáveis standard do Supabase não estão disponíveis.");
 }
 
+function isPublicSupabaseKey(value: string): boolean {
+  const key = String(value || "").trim();
+  if (!key || /^sb_secret_/i.test(key)) return false;
+  if (/^sb_publishable_[A-Za-z0-9_-]+$/i.test(key)) return true;
+  const parts = key.split(".");
+  if (parts.length !== 3) return false;
+  try {
+    const encoded = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const payload = JSON.parse(atob(encoded + "=".repeat((4 - encoded.length % 4) % 4)));
+    return String(payload.role || "").toLowerCase() === "anon";
+  } catch {
+    return false;
+  }
+}
+
 const admin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
   auth: { persistSession: false, autoRefreshToken: false }
 });
@@ -72,7 +87,7 @@ Deno.serve(async (req: Request) => {
 
     const parsed = new URL(supabaseUrl);
     if (parsed.protocol !== "https:" || parsed.hostname !== projectRef + ".supabase.co" ||
-        !publishableKey || /^sb_secret_/i.test(publishableKey)) {
+        !isPublicSupabaseKey(publishableKey)) {
       return json(503, { error: "A configuração pública da base activa é inválida." });
     }
 
