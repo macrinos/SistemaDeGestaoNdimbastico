@@ -16,6 +16,8 @@ test('a leitura RLS do professor é limitada à classe/turma, não à disciplina
   assert.match(readFn[0], /private\.teacher_has_assignment\([\s\S]*?NULL\s*\)/i);
   assert.match(readFn[0], /private\.teacher_has_council/);
   assert.doesNotMatch(readFn[0], /private\.can_write_note/);
+  assert.match(migration, /DROP POLICY IF EXISTS active_staff_read ON public\.notas/i);
+  assert.match(migration, /CREATE POLICY active_staff_read ON public\.notas[\s\S]*?private\.can_read_note/);
 
   const writeFn = migration.match(/CREATE OR REPLACE FUNCTION private\.can_write_note[\s\S]*?\$function\$;/i);
   assert.equal(writeFn, null, 'a migração não substitui a validação de escrita por disciplina');
