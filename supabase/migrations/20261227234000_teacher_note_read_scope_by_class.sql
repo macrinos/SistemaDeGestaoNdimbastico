@@ -32,6 +32,13 @@ $function$;
 REVOKE ALL ON FUNCTION private.can_read_note(text,text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION private.can_read_note(text,text) TO authenticated;
 
+DROP POLICY IF EXISTS active_staff_read ON public.notas;
+CREATE POLICY active_staff_read ON public.notas
+FOR SELECT TO authenticated
+USING (
+  private.can_read_note(data->>'alunoId', data->>'disciplina')
+);
+
 CREATE OR REPLACE FUNCTION private.sge_sync_visible_notes(p_ano_lectivo text)
 RETURNS TABLE(id text, data jsonb)
 LANGUAGE sql
