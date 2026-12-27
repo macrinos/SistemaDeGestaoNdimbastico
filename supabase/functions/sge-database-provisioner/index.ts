@@ -1647,14 +1647,22 @@ async function setActiveDatabase(userId: string, projectRef: string) {
 
   if (ref !== new URL(SUPABASE_URL).hostname.split(".")[0]) {
     const { data: project, error } = await admin.from("sge_managed_projects")
-      .select("project_ref,project_name,status,publishable_key,health")
+      .select("project_ref,project_name,supabase_url,status,publishable_key,health")
       .eq("owner_user_id", userId).eq("project_ref", ref).maybeSingle();
     if (error) throw error;
     const health = project?.health && typeof project.health === "object" ? project.health : {};
     if (!project || project.status !== "active" || !project.publishable_key ||
+        /^sb_secret_/i.test(String(project.publishable_key || "")) ||
         health.provisioning_status !== "ready" || health.schema_status !== "installed" ||
         health.functions_status !== "installed") {
       fail("A base de destino não tem o esquema, as funções e o Administrador VIP totalmente validados.", 409);
+    }
+    let targetUrl: URL;
+    try { targetUrl = new URL(String(project.supabase_url || ("https://" + ref + ".supabase.co"))); }
+    catch { fail("O URL público da base de destino é inválido.", 409); }
+    if (targetUrl.protocol !== "https:" || targetUrl.hostname !== ref + ".supabase.co" ||
+        targetUrl.pathname !== "/" || targetUrl.search || targetUrl.hash) {
+      fail("O URL público da base de destino não corresponde ao identificador do projecto.", 409);
     }
   }
 
