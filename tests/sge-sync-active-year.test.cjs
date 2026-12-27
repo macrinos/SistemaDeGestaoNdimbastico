@@ -77,7 +77,7 @@ test('A sincronização inicial e a incremental actualizam o ano antes de calcul
   assert.ok(initial >= 0 && initialRefresh > initial && initialCursor > initialRefresh);
 
   const incremental = sync.indexOf('async function sincronizarNotasIncremental(');
-  const incrementalRefresh = sync.indexOf('await _syncRefreshOfficialSchoolYear(client)', incremental);
+  const incrementalRefresh = sync.indexOf('await _syncRefreshOfficialSchoolYear()', incremental);
   const incrementalCursor = sync.indexOf('const cursorKey = _syncChangeCursorKey()', incremental);
   assert.ok(incremental >= 0 && incrementalRefresh > incremental && incrementalCursor > incrementalRefresh);
 });
