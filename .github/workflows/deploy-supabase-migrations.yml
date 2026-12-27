@@ -21,6 +21,7 @@ concurrency:
 jobs:
   deploy-migrations:
     name: Validar e aplicar migrações nas bases configuradas
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: production-supabase
     timeout-minutes: 30
