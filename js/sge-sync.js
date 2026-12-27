@@ -1726,10 +1726,13 @@
     const remoteMainData = remoteMainDoc && remoteMainDoc.exists() ? remoteMainDoc.data() : null;
     const remoteSettings = remoteMainData && remoteMainData.v;
     if (!remoteSettings || typeof remoteSettings !== 'object') {
-      return String((window.S && window.S.ano) || '');
+      throw new Error('A configuração oficial da escola não foi encontrada no servidor; a sincronização foi interrompida para evitar usar um ano lectivo desactualizado.');
     }
 
     const remoteYear = String(remoteSettings.ano || '').trim();
+    if (!remoteYear) {
+      throw new Error('O servidor não devolveu um ano lectivo oficial válido; a sincronização foi interrompida.');
+    }
     const localYear = String((window.S && window.S.ano) || '').trim();
     if (remoteYear && remoteYear !== localYear) {
       if (typeof window._sgeApplyRemoteSettings === 'function') {
