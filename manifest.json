@@ -18,21 +18,27 @@
   "prefer_related_applications": false,
   "icons": [
     {
-      "src": "/icons/icon-192x192.svg?v=sge-brand-20261227-v1",
+      "src": "/icons/icon-192x192.png",
       "sizes": "192x192",
-      "type": "image/svg+xml",
+      "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icons/icon-512x512.svg?v=sge-brand-20261227-v1",
+      "src": "/icons/icon-512x512.png",
       "sizes": "512x512",
-      "type": "image/svg+xml",
+      "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icons/icon-512x512.svg?v=sge-brand-20261227-v1",
+      "src": "/icons/icon-192x192-maskable.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icons/icon-512x512-maskable.png",
       "sizes": "512x512",
-      "type": "image/svg+xml",
+      "type": "image/png",
       "purpose": "maskable"
     },
     {
@@ -50,9 +56,9 @@
       "url": "/?tab=matricula",
       "icons": [
         {
-          "src": "/icons/icon-192x192.svg?v=sge-brand-20261227-v1",
+          "src": "/icons/icon-192x192.png",
           "sizes": "192x192",
-          "type": "image/svg+xml"
+          "type": "image/png"
         }
       ]
     },
@@ -63,9 +69,9 @@
       "url": "/?tab=minipautas",
       "icons": [
         {
-          "src": "/icons/icon-192x192.svg?v=sge-brand-20261227-v1",
+          "src": "/icons/icon-192x192.png",
           "sizes": "192x192",
-          "type": "image/svg+xml"
+          "type": "image/png"
         }
       ]
     },
@@ -76,9 +82,9 @@
       "url": "/?tab=alunos",
       "icons": [
         {
-          "src": "/icons/icon-192x192.svg?v=sge-brand-20261227-v1",
+          "src": "/icons/icon-192x192.png",
           "sizes": "192x192",
-          "type": "image/svg+xml"
+          "type": "image/png"
         }
       ]
     },
@@ -89,9 +95,9 @@
       "url": "/?tab=comunicados",
       "icons": [
         {
-          "src": "/icons/icon-192x192.svg?v=sge-brand-20261227-v1",
+          "src": "/icons/icon-192x192.png",
           "sizes": "192x192",
-          "type": "image/svg+xml"
+          "type": "image/png"
         }
       ]
     }
