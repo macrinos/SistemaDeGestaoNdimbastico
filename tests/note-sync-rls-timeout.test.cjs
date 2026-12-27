@@ -56,7 +56,9 @@ test('RLS original continua como invoker e as novas rotas não abrem acesso dire
 test('índices de notas cobrem o ano lectivo e a junção por aluno sem alterar os dados', () => {
   const yearIndex = read('supabase/migrations/20261227194203_index_notas_ano_lectivo_for_sync.sql');
   const studentIndex = read('supabase/migrations/20261227194346_index_notas_student_year_sync.sql');
+  const dropUnused = read('supabase/migrations/20261227195743_drop_unused_notas_year_index.sql');
   assert.match(yearIndex, /CREATE INDEX IF NOT EXISTS notas_ano_lectivo_id_idx ON public\.notas \(\(data->>'anoLectivo'\), id\)/);
   assert.match(studentIndex, /CREATE INDEX IF NOT EXISTS notas_aluno_ano_id_idx ON public\.notas \(\(data->>'alunoId'\), \(data->>'anoLectivo'\), id\)/);
-  assert.doesNotMatch(yearIndex + studentIndex, /UPDATE public\.notas|DELETE FROM public\.notas|TRUNCATE/i);
+  assert.match(dropUnused, /DROP INDEX IF EXISTS public\.notas_ano_lectivo_id_idx/);
+  assert.doesNotMatch(yearIndex + studentIndex + dropUnused, /UPDATE public\.notas|DELETE FROM public\.notas|TRUNCATE/i);
 });
