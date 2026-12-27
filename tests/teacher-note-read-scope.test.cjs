@@ -35,6 +35,8 @@ test('a RPC de sincronização devolve todas as disciplinas apenas das turmas at
   assert.match(syncFn[0], /assignment\.item->>'classe'/);
   assert.match(syncFn[0], /assignment\.item->>'turma'/);
   assert.match(syncFn[0], /allowed_students AS MATERIALIZED/);
+  assert.match(syncFn[0], /allowed_students AS MATERIALIZED[\s\S]*?\),\s*scoped_notes AS\s*\(/,
+    'a CTE allowed_students tem de ser separada de scoped_notes por vírgula');
   assert.match(syncFn[0], /n\.data->>'alunoId' = allowed\.id/);
   assert.match(syncFn[0], /scoped_notes AS/);
   assert.match(syncFn[0], /JOIN allowed_students allowed[\s\S]*?JOIN public\.notas n/);
