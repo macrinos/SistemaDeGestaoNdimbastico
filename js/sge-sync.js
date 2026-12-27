@@ -255,7 +255,7 @@
   // IndexedDB esteja completa (por exemplo, depois de limpeza/reinstalação).
   function _syncCacheVerificationKey(cursorKey, ano) {
     const year = String(ano || 'all').replace(/[^a-zA-Z0-9_-]/g, '_');
-    return cursorKey + '_cache_verified_' + year;
+    return cursorKey + '_cache_verified_' + year + '_teacher_note_class_v2';
   }
 
   function _isMissingNotesSyncRpc(error) {

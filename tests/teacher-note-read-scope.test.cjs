@@ -72,6 +72,23 @@ test('a leitura é ao nível da turma e a escrita continua limitada à disciplin
   assert.equal(context.checkRead({ alunoId: 'missing', disciplina: 'Matemática' }, students, assignments, council), false);
 });
 
+test('a alteração do âmbito de leitura invalida a verificação antiga da cache local', () => {
+  const sync = read('js/sge-sync.js');
+  const keyFn = sync.match(/function _syncCacheVerificationKey\(cursorKey, ano\) \{[\s\S]*?\n  \}/);
+  assert.ok(keyFn, 'helper da chave de verificação encontrado');
+  const context = { String };
+  vm.runInNewContext(keyFn[0] + '\nthis.makeKey = _syncCacheVerificationKey;', context);
+  const key = context.makeKey('cursor-professor-2026_2027', '2026/2027');
+  assert.equal(key, 'cursor-professor-2026_2027_cache_verified_2026_2027_teacher_note_class_v2');
+  assert.notEqual(key, 'cursor-professor-2026_2027_cache_verified_2026_2027',
+    'o marcador antigo, criado quando a leitura era por disciplina, não pode validar a cache nova');
+  assert.match(sync, /cacheNeedsBootstrap = await _syncCacheNeedsBootstrap\(client, anoActivo\)/);
+  const index = read('index.html');
+  const sw = read('sw.js');
+  assert.match(index, /js\/sge-sync\.js\?v=teacher-note-cache-rebootstrap-v3-20261227/);
+  assert.match(sw, /teacher-note-cache-rebootstrap-v3-20261227/);
+});
+
 test('a Mini-Pauta continua a escolher apenas a disciplina seleccionada', () => {
   const app = read('js/app.js');
   const start = app.indexOf('async function loadMP()');
