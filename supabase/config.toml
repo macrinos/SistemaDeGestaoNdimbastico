@@ -1,3 +1,6 @@
 # Configuração mínima necessária para o Supabase CLI localizar as migrações.
 # Não associa esta pasta a uma base de dados específica.
 project_id = "sge-migrations"
+
+[functions.sge-active-database]
+verify_jwt = false
