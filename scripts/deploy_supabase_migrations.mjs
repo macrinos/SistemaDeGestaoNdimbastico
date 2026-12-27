@@ -75,10 +75,8 @@ function runCli(target, dryRun, runner) {
     windowsHide: true
   });
 
-  const sanitize = (value) => String(value || "").split(target.url).join("[URL protegida]");
-  if (result.stdout) process.stdout.write(sanitize(result.stdout));
-  if (result.stderr) process.stderr.write(sanitize(result.stderr));
-
+  // Não imprimir a saída bruta do CLI: algumas versões podem incluir a URL
+  // de ligação ou partes dela nas mensagens de diagnóstico.
   if (result.error) {
     throw new Error(`Falha ao executar Supabase CLI no destino ${target.name}: ${result.error.message}`);
   }
