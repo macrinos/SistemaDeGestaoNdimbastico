@@ -126,6 +126,7 @@ function _schoolStorageKey(projectId) {
 // Registo multi-projecto: cada base mantém sessão, cache e IndexedDB isoladas.
 const _PROJECTS_KEY = 'sge_database_projects_v1';
 const _ACTIVE_PROJECT_KEY = 'sge_active_database_project_id';
+const _GLOBAL_ACTIVE_CONFIG_CACHE_KEY = 'sge_global_active_database_config_v1';
 const _MCN_PROJECT_ID = 'rqmkhnzuovpcgrsbbcdm';
 const _MCN_DEFAULT_CFG = {
   supabaseUrl: 'https://rqmkhnzuovpcgrsbbcdm.supabase.co',
@@ -209,20 +210,77 @@ function _writeProjectRegistry(items) {
   localStorage.setItem(_PROJECTS_KEY, JSON.stringify(safe));
 }
 
-function _singleSchoolBoot() {
-  // A configuração activa é escolhida por projecto. O registo guarda apenas
-  // URL e chave pública; nunca guarda service_role, tokens de gestão ou passwords.
+async function _fetchGlobalActiveConfig() {
+  const endpoint = _MCN_DEFAULT_CFG.supabaseUrl + '/functions/v1/sge-active-database';
+  const response = await fetch(endpoint, {
+    method: 'GET',
+    headers: { apikey: _MCN_DEFAULT_CFG.supabaseAnonKey },
+    cache: 'no-store',
+    credentials: 'omit'
+  });
+  if (!response.ok) throw new Error('O servidor central não confirmou a base de dados activa (HTTP ' + response.status + ').');
+  const payload = await response.json();
+  const cfg = _normalizarProjectConfig({
+    projectId: payload.projectId,
+    supabaseUrl: payload.supabaseUrl,
+    supabaseAnonKey: payload.supabaseAnonKey,
+    label: payload.label,
+    status: 'ready',
+    validationLevel: 'rpc',
+    checkedAt: Date.now()
+  });
+  const revision = Number(payload.revision);
+  if (!Number.isSafeInteger(revision) || revision < 1) throw new Error('A revisão da configuração global é inválida.');
+  cfg.globalRevision = revision;
+  return cfg;
+}
+
+async function _singleSchoolBoot() {
+  let active = null;
+  try {
+    active = await _fetchGlobalActiveConfig();
+    localStorage.setItem(_GLOBAL_ACTIVE_CONFIG_CACHE_KEY, JSON.stringify(active));
+    window._SGE_GLOBAL_DB_UNVERIFIED = false;
+    window._SGE_GLOBAL_DB_REVISION = active.globalRevision;
+  } catch (error) {
+    window._SGE_GLOBAL_DB_UNVERIFIED = true;
+    if (navigator.onLine !== false) {
+      window._SGE_GLOBAL_DB_ERROR = error && error.message ? error.message : String(error);
+      window._SGE_ACTIVE_CFG = null;
+      return null;
+    }
+    try {
+      const cached = JSON.parse(localStorage.getItem(_GLOBAL_ACTIVE_CONFIG_CACHE_KEY) || 'null');
+      if (cached) active = _normalizarProjectConfig(cached);
+      if (active) {
+        active.globalRevision = Number(cached.globalRevision) || 0;
+        window._SGE_GLOBAL_DB_REVISION = active.globalRevision;
+      }
+    } catch (_) {}
+    if (!active) {
+      const legacy = _readProjectRegistry().find(item => item.projectId ===
+        String(localStorage.getItem(_ACTIVE_PROJECT_KEY) || localStorage.getItem(_SCHOOL_KEY) || ''));
+      if (legacy) active = legacy;
+    }
+    if (!active) {
+      window._SGE_GLOBAL_DB_ERROR = 'Não existe uma configuração global previamente confirmada para utilização offline.';
+      window._SGE_ACTIVE_CFG = null;
+      return null;
+    }
+  }
+
   const projects = _readProjectRegistry();
+  const existing = projects.find(item => item.projectId === active.projectId);
+  if (existing) Object.assign(existing, active);
+  else projects.push(active);
   const mcnProject = projects.find(item => item.projectId === _MCN_PROJECT_ID);
-  if (!mcnProject) {
-    projects.unshift(_normalizarProjectConfig(_MCN_DEFAULT_CFG));
-  } else {
+  if (!mcnProject) projects.unshift(_normalizarProjectConfig(_MCN_DEFAULT_CFG));
+  else {
     mcnProject.status = 'ready';
     if (!mcnProject.checkedAt) mcnProject.checkedAt = Date.now();
   }
-  const requestedId = String(localStorage.getItem(_ACTIVE_PROJECT_KEY) || localStorage.getItem(_SCHOOL_KEY) || _MCN_PROJECT_ID);
-  const active = projects.find(item => item.projectId === requestedId && item.status === 'ready') || projects.find(item => item.projectId === _MCN_PROJECT_ID);
-  if (!active) throw new Error('Não existe uma configuração Supabase válida para iniciar o SGE.');
+
+  active.status = 'ready';
   _writeProjectRegistry(projects);
   localStorage.setItem(_ACTIVE_PROJECT_KEY, active.projectId);
   localStorage.setItem(_SCHOOL_KEY, active.projectId);
@@ -230,6 +288,7 @@ function _singleSchoolBoot() {
   window._SGE_PROJECTS = projects;
   window._SGE_ACTIVE_CFG = active;
   _writeAllLayers(_CFG_KEY, active);
+  return active;
 }
 
 function _activeProjectId() {
@@ -1482,7 +1541,15 @@ window.cleanSupabaseData = cleanSupabaseData;
   // 1. Determinar config activa
   await _singleSchoolBoot();
 
-  const supabaseConfig = window._SGE_ACTIVE_CFG || window._readStoredCfg();
+  if (window._SGE_GLOBAL_DB_UNVERIFIED && navigator.onLine !== false) {
+    window._SB_CONFIG_MISSING = true;
+    window._SB_INIT_ERROR = window._SGE_GLOBAL_DB_ERROR || 'Não foi possível confirmar a base de dados global activa.';
+    console.error('[SGE] Arranque remoto bloqueado: configuração global não confirmada.');
+    window.dispatchEvent(new Event('supabase-ready'));
+    return;
+  }
+
+  const supabaseConfig = window._SGE_ACTIVE_CFG || (navigator.onLine === false ? window._readStoredCfg() : null);
 
   if (!supabaseConfig || !_cfgValida(supabaseConfig)) {
     window._SB_CONFIG_MISSING = true;
