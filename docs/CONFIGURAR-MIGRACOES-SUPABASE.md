@@ -1,6 +1,6 @@
 # Configurar a aplicação automática de migrações Supabase
 
-O workflow `.github/workflows/deploy-supabase-migrations.yml` aplica as migrações versionadas em `supabase/migrations/` nas bases de dados explicitamente registadas. É executado quando alterações de migrações chegam à branch `main`, ou manualmente através de **Actions → Aplicar migrações Supabase nas bases SGE → Run workflow**.
+O workflow `.github/workflows/deploy-supabase-migrations.yml` aplica as migrações versionadas em `supabase/migrations/` nas bases de dados explicitamente registadas. É executado quando alterações de migrações chegam à branch `main`, ou manualmente através de **Actions → Aplicar migrações Supabase nas bases SGE → Run workflow**. Mesmo quando iniciado manualmente a partir de outra branch, o job só prossegue se a referência seleccionada for `main`.
 
 ## 1. Criar o ambiente protegido
 
@@ -8,7 +8,7 @@ No GitHub, abrir **Settings → Environments** e criar o ambiente:
 
 `production-supabase`
 
-Recomenda-se configurar revisores obrigatórios e restringir os ramos autorizados a `main`. O workflow só lê o segredo deste ambiente.
+Configurar revisores obrigatórios e restringir os ramos autorizados a `main`. O job também contém uma condição que impede a execução fora de `main`. O workflow só lê o segredo deste ambiente.
 
 ## 2. Configurar as bases autorizadas
 
