@@ -108,7 +108,8 @@ test('A quarentena comporta-se correctamente com notas atribuídas, Conselho de 
       { id: 'n-revoked', alunoId: 's-2', disciplina: 'Inglês', _syncPending: true },
       { id: 'n-council', alunoId: 's-3', disciplina: 'História' },
       { id: 'n-unknown', alunoId: 'missing', disciplina: 'Biologia' },
-      { id: 'n-queued-diverged', alunoId: 's-1', disciplina: 'Matemática' }
+      { id: 'n-queued-diverged', alunoId: 's-1', disciplina: 'Matemática' },
+      { id: 'n-memory-only', alunoId: 's-1', disciplina: 'Matemática' }
     ],
     alunos: [
       { id: 's-1', classe: '7', turma: 'A' },
@@ -139,7 +140,8 @@ test('A quarentena comporta-se correctamente com notas atribuídas, Conselho de 
   };
   const localWriteQueue = new Map([
     ['notas/n-revoked', {}],
-    ['notas/n-queued-diverged', {}]
+    ['notas/n-queued-diverged', {}],
+    ['notas/n-memory-only', {}]
   ]);
   const context = {
     window,
@@ -152,15 +154,16 @@ test('A quarentena comporta-se correctamente com notas atribuídas, Conselho de 
     assignments: [{ classe: '7', turma: 'A', disciplina: 'Matemática' }]
   }, { includeCouncil: true, reason: 'teste' });
 
-  assert.equal(result.quarantinedNotes, 3);
+  assert.equal(result.quarantinedNotes, 4);
   assert.equal(result.quarantinedDeletions, 1);
   assert.ok(db.notas.some(note => note.id === 'n-allowed'));
   assert.ok(db.notas.some(note => note.id === 'n-council'));
-  for (const id of ['n-revoked', 'n-unknown', 'n-queued-diverged']) {
+  for (const id of ['n-revoked', 'n-unknown', 'n-queued-diverged', 'n-memory-only']) {
     assert.ok(!db.notas.some(note => note.id === id));
     assert.ok(db.access_quarantine.some(item => item.recordId === id && item.note));
   }
   assert.ok(db.access_quarantine.find(item => item.recordId === 'n-queued-diverged').pendingQueueItem);
+  assert.ok(db.access_quarantine.find(item => item.recordId === 'n-memory-only').pendingQueueItem);
   assert.equal(db.sync_queue.length, 0);
   assert.equal(db.sync_deletions.length, 0);
   assert.ok(db.access_quarantine.some(item => item.kind === 'note-deletion' && item.pendingDeletion));
