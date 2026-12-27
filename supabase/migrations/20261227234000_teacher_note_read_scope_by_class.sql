@@ -96,7 +96,7 @@ AS $function$
       JOIN council_assignments ca
         ON ca.classe = a.data->>'classe'
        AND ca.turma = a.data->>'turma'
-  )
+  ),
   scoped_notes AS (
     SELECT n.id, n.data
       FROM actor p
