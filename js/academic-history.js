@@ -25,7 +25,7 @@ function canManageHistory(){
 function invalidateStudentHistoryCacheForCurrentUser(){
  const userId=String(window.currentUser&&window.currentUser.id||'anonymous').replace(/[^a-zA-Z0-9_-]/g,'_');
  try{
-  const key='sge:academic-history:sync-generation:'+userId;
+  const key=window._sgeProjectStorageKey('sge_academic_history_sync_generation')+':'+userId;
   const current=Number(localStorage.getItem(key)||'0');
   localStorage.setItem(key,String(Number.isFinite(current)?current+1:Date.now()));
  }catch(_){}
@@ -358,7 +358,7 @@ let renderImportSequence=0;
 async function renderImport(id){
  const renderToken=++renderImportSequence;
  const isCurrent=()=>renderToken===renderImportSequence&&String(idImportAtual)===String(id);
- const draftKey='sge:academic-history:review-draft:'+id;
+ const draftKey=window._sgeProjectStorageKey('sge_academic_history_review_draft')+':'+id;
  let reviewDraft={};
  try{reviewDraft=JSON.parse(localStorage.getItem(draftKey)||'{}')||{};}catch(_){reviewDraft={};}
  const host=$('ah-review');
@@ -644,14 +644,14 @@ let pendingRestoreSequence=0;
 let lastReportImportIds=[];
 function setReportImportIds(ids){
  lastReportImportIds=[...new Set((ids||[]).map(String).filter(Boolean))];
- try{localStorage.setItem('sge:academic-history:report-import-ids',JSON.stringify(lastReportImportIds));}catch(_){}
+ try{localStorage.setItem(window._sgeProjectStorageKey('sge_academic_history_report_import_ids'),JSON.stringify(lastReportImportIds));}catch(_){}
  const box=$('ah-report-actions');
  // O relatório deve permanecer acessível mesmo depois de recarregar a página.
  if(box)box.style.display='';
 }
 function restoreReportImportIds(){
  try{
-  const ids=JSON.parse(localStorage.getItem('sge:academic-history:report-import-ids')||'[]');
+  const ids=JSON.parse(localStorage.getItem(window._sgeProjectStorageKey('sge_academic_history_report_import_ids'))||'[]');
   if(Array.isArray(ids))setReportImportIds(ids);
  }catch(_){}
 }
@@ -1006,7 +1006,7 @@ async function openImport(id){
  // automática que ainda esteja a consultar importações pendentes.
  pendingRestoreSequence++;
  idImportAtual=id;
- try{localStorage.setItem('sge:academic-history:last-import',String(id));}catch(_){}
+ try{localStorage.setItem(window._sgeProjectStorageKey('sge_academic_history_last_import'),String(id));}catch(_){}
  await renderImport(id);
 }
 async function onImportClick(){
@@ -1107,7 +1107,7 @@ async function restorePendingImports(options={}){
    btn.disabled=true;
    try{
     const deletion=await rpc('delete_academic_history_import_pending',{p_import_id:id});
-    try{localStorage.removeItem('sge:academic-history:review-draft:'+id);if(localStorage.getItem('sge:academic-history:last-import')===String(id))localStorage.removeItem('sge:academic-history:last-import');}catch(_){}
+    try{localStorage.removeItem(window._sgeProjectStorageKey('sge_academic_history_review_draft')+':'+id);if(localStorage.getItem(window._sgeProjectStorageKey('sge_academic_history_last_import'))===String(id))localStorage.removeItem(window._sgeProjectStorageKey('sge_academic_history_last_import'));}catch(_){}
     const review=$('ah-review');
     if(idImportAtual===id&&review)review.innerHTML='<div class="card"><strong>Importação eliminada.</strong><p class="muted">Pode seleccionar novamente o ficheiro Excel para uma nova importação.</p></div>';
     toast('Pendentes eliminados ('+Number(deletion.deleted_rows||0)+' linha(s)); '+Number(deletion.preserved_enrollments||0)+' matrícula(s) histórica(s) preservada(s). Pode importar novamente o ficheiro.','success',9000);
@@ -1115,7 +1115,7 @@ async function restorePendingImports(options={}){
    }catch(error){btn.disabled=false;toast(error.message||'Não foi possível eliminar a importação.','error');}
   }));
   if(options.open===false)return;
-  const remembered=(()=>{try{return localStorage.getItem('sge:academic-history:last-import')||'';}catch(_){return '';}})();
+  const remembered=(()=>{try{return localStorage.getItem(window._sgeProjectStorageKey('sge_academic_history_last_import'))||'';}catch(_){return '';}})();
   const target=actionable.find(item=>String(item.id)===remembered)||actionable[0];
   if(target&&restoreToken===pendingRestoreSequence) await openImport(target.id);
  }catch(error){if(restoreToken!==pendingRestoreSequence)return;host.innerHTML='<strong>Importações por concluir</strong><p class="muted">Não foi possível recuperar a lista: '+esc(error.message)+'</p>';}
@@ -1125,13 +1125,13 @@ function studentHistoryCacheContext(studentId){
  const userId=String(window.currentUser&&window.currentUser.id||'anonymous').replace(/[^a-zA-Z0-9_-]/g,'_');
  const studentKey=String(studentId||'').replace(/[^a-zA-Z0-9_-]/g,'_');
  let generation='0';
- try{generation=localStorage.getItem('sge:academic-history:sync-generation:'+userId)||'0';}catch(_){}
+ try{generation=localStorage.getItem(window._sgeProjectStorageKey('sge_academic_history_sync_generation')+':'+userId)||'0';}catch(_){}
  return {key:'__ah_student_history_'+userId+'_'+studentKey,generation};
 }
 function invalidateStudentHistoryCache(){
  studentHistoryMemoryCache.clear();
  const userId=String(window.currentUser&&window.currentUser.id||'anonymous').replace(/[^a-zA-Z0-9_-]/g,'_');
- const key='sge:academic-history:sync-generation:'+userId;
+ const key=window._sgeProjectStorageKey('sge_academic_history_sync_generation')+':'+userId;
  try{
   const current=Number(localStorage.getItem(key)||'0');
   localStorage.setItem(key,String(Number.isFinite(current)?current+1:Date.now()));
