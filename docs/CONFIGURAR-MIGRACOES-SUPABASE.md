@@ -45,6 +45,7 @@ O valor é uma lista JSON. Exemplo ilustrativo (substituir pelos dados reais de 
 4. Se todas passarem, executa `supabase db push --yes` em cada base.
 5. O Supabase regista as migrações aplicadas e ignora-as em execuções posteriores.
 6. Se uma base falhar durante a aplicação, tenta as restantes e termina com erro identificando apenas os nomes dos destinos afectados.
+7. A pré-validação reduz falhas previsíveis, mas não garante que a execução SQL vá terminar em todas as bases. Se uma falhar durante a aplicação, outras podem já ter concluído; consultar o registo do workflow e o histórico de migrações antes de repetir.
 
 O CLI está fixado na versão 3.7.0. O workflow não usa a chave `service_role` nem executa SQL a partir do browser.
 
