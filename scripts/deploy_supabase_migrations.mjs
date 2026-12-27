@@ -111,7 +111,8 @@ function runCli(target, args, runner, operation) {
   // Não imprimir a saída bruta do CLI: algumas versões podem incluir a URL
   // de ligação ou partes dela nas mensagens de diagnóstico.
   if (result.error) {
-    throw new Error(`Falha ao executar Supabase CLI (${operation}) no destino ${target.name}: ${result.error.message}`);
+    // A mensagem nativa pode incluir argumentos de execução; não a expor nos logs.
+    throw new Error(`Não foi possível iniciar o Supabase CLI (${operation}) no destino ${target.name}.`);
   }
   if (result.status !== 0) {
     throw new Error(`Supabase CLI falhou em ${operation} no destino ${target.name} (código ${result.status ?? "desconhecido"}).`);
