@@ -156,7 +156,7 @@ test("tenta as restantes bases se uma aplicação falhar", () => {
 test("migração adapta a função v_shift_update e mantém o bloqueio das classificações", () => {
   const base = readFileSync(new URL("../supabase/migrations/20261226150000_academic_history_safe_shift_commit.sql", import.meta.url), "utf8");
   const migration = readFileSync(new URL("../supabase/migrations/20261227054914_academic_history_shift_only_update.sql", import.meta.url), "utf8");
-  const oldBlock = migration.match(/v_old_shift_update text := \\$old_shift\\$([\\s\\S]*?)\\$old_shift\\$;/)?.[1]?.trim();
+  const oldBlock = migration.match(/v_old_shift_update text := \\$old_shift\\$([\\s\\S]*?)\\$old_shift\\$;/)?.[1]?.replace(/^\\r?\\n|\\r?\\n$/g, "");
   const newBlock = migration.match(/v_new_shift_update text := \\$new_shift\\$([\\s\\S]*?)\\$new_shift\\$;/)?.[1]?.trim();
 
   assert.ok(oldBlock, "bloco anterior de actualização não encontrado");
