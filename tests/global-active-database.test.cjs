@@ -43,8 +43,11 @@ test('só o Administrador VIP pode mudar a base global e o destino tem de estar 
 test('o Administrador VIP grava a selecção central e notifica os outros dispositivos', () => {
   const manager = read('js/sge-database-manager.js');
   const init = read('js/supabase-init.js');
+  const auth = read('js/sge-auth.js');
   assert.match(manager, /provisionerCall\('set_active_database'/);
   assert.match(manager, /broadcastGlobalChange\(\)/);
+  assert.match(auth, /registry\.setGlobalActive\('rqmkhnzuovpcgrsbbcdm'\)/);
+  assert.match(init, /setGlobalActive: async projectId/);
   assert.match(init, /channel\('sge-global-active-database'/);
   assert.match(init, /_refreshGlobalActiveDatabase\(true\)/);
 });
