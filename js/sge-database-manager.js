@@ -285,11 +285,13 @@
     const pending = window.SGESync && typeof window.SGESync.temAlteracoesPendentes === 'function'
       ? await window.SGESync.temAlteracoesPendentes()
       : false;
-    if (pending && !confirm(
-      'Existem alterações ou eliminações pendentes na base actual.\n\n' +
-      'Serão mantidas na IndexedDB da origem e só poderão ser sincronizadas quando regressares a esse projecto.\n\n' +
-      'Continuar sem enviar a fila?'
-    )) throw new Error('Alternância cancelada. As alterações pendentes permanecem na base de origem.');
+    if (!confirm(
+      'A base de dados activa será alterada GLOBALMENTE para todos os computadores e telemóveis ligados a este SGE.\n\n' +
+      'As sessões serão revalidadas na nova base. Cada utilizador terá de iniciar sessão com uma conta existente nessa base.\n\n' +
+      'Alterações ainda não sincronizadas noutros dispositivos permanecem guardadas localmente na base de origem; não serão copiadas para a nova base. ' +
+      (pending ? 'Este dispositivo também tem alterações pendentes. ' : '') +
+      '\n\nConfirmas a mudança global?'
+    )) throw new Error('Alternância global cancelada. A base actual mantém-se activa.');
 
     let managedProject = null;
     let connection = null;
@@ -329,6 +331,11 @@
       throw new Error('A validação da ligação à base de destino não foi concluída. A base de origem mantém-se activa.');
     }
 
+    const globalSwitch = await provisionerCall('set_active_database', { project_ref: project.projectId });
+    if (!globalSwitch || globalSwitch.active !== true || globalSwitch.project_ref !== project.projectId) {
+      throw new Error('O servidor central não confirmou a mudança global. A base anterior mantém-se activa.');
+    }
+
     if (window.SGESync && typeof window.SGESync.parar === 'function') {
       await Promise.resolve(window.SGESync.parar());
     }
@@ -336,7 +343,14 @@
     try {
       localStorage.setItem('sge_database_switch_signal', String(Date.now()) + ':' + project.projectId);
     } catch (_) {}
-    status(root, 'Administrador VIP, login e permissões validados. A mudar para ' + project.label + '…', 'success');
+    try {
+      if (window.SGEProjectRegistry && typeof window.SGEProjectRegistry.broadcastGlobalChange === 'function') {
+        await window.SGEProjectRegistry.broadcastGlobalChange();
+      }
+    } catch (broadcastError) {
+      console.warn('[SGE-DB] A base activa foi alterada no servidor, mas o aviso imediato falhou; os dispositivos actualizarão ao recuperar foco/ligação.', broadcastError);
+    }
+    status(root, 'Base de dados alterada globalmente para todos os dispositivos. A aplicação será reiniciada…', 'success');
     window.location.reload();
   }
 
