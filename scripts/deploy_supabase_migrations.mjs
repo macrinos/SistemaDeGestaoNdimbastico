@@ -78,8 +78,8 @@ export function validateMigrationHistory(output, targetName = "base") {
     if (columns.length < 3) continue;
     const local = columns[0].trim();
     const remote = columns[1].trim();
-    if (/^\\d{14}$/.test(local)) localVersions.add(local);
-    if (/^\\d{14}$/.test(remote)) remoteVersions.add(remote);
+    if (/^\d{14}$/.test(local)) localVersions.add(local);
+    if (/^\d{14}$/.test(remote)) remoteVersions.add(remote);
   }
 
   if (remoteVersions.size === 0) {
