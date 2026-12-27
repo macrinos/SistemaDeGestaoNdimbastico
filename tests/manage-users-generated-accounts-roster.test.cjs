@@ -7,21 +7,21 @@ const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts'), 'utf8');
 const start = source.indexOf('function resolveGeneratedAccountRoster(');
-const end = source.indexOf('\\nfunction normalizedNamePart(', start);
+const end = source.indexOf('\nfunction normalizedNamePart(', start);
 assert.ok(start >= 0 && end > start, 'resolveGeneratedAccountRoster não encontrada.');
 const helper = source.slice(start, end)
-  .replace(/:any\\[\\]/g, '')
-  .replace(/:any\\b/g, '')
-  .replace(/:string\\b/g, '')
-  .replace(/new Set<[^>]+>\\(/g, 'new Set(');
+  .replace(/:any\[\]/g, '')
+  .replace(/:any\b/g, '')
+  .replace(/:string\b/g, '')
+  .replace(/new Set<[^>]+>\(/g, 'new Set(');
 
 const sandbox = {
   str: (value, limit = 160) => String(value ?? '').trim().slice(0, limit),
-  normalizedPersonName: value => String(value ?? '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().replace(/\\s+/g, ' ').trim(),
+  normalizedPersonName: value => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim(),
   Set, String, Array
 };
 vm.createContext(sandbox);
-vm.runInContext(helper + '\\nthis.resolve = resolveGeneratedAccountRoster;', sandbox, { timeout: 5000 });
+vm.runInContext(helper + '\nthis.resolve = resolveGeneratedAccountRoster;', sandbox, { timeout: 5000 });
 
 function fixture(frontCount = 72, directionCount = 3, administrativeCount = 9, withoutSchedule = 3) {
   const profs = Array.from({ length: frontCount + withoutSchedule }, (_, i) => ({
