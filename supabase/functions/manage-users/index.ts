@@ -168,6 +168,29 @@ async function listAllRows(db:any,table:string,columns:string,orderBy="id",pageS
  throw new Error("A paginação da tabela "+table+" excedeu o limite de segurança.");
 }
 
+function resolveGeneratedAccountRoster(roster:any){
+ if(!roster||!Array.isArray(roster.profs))return null;
+ const force=Array.isArray(roster.forcaTrabalho)?roster.forcaTrabalho.filter((t:any)=>t&&t.ativo!==false):[];
+ const front=force.filter((t:any)=>t.grupo==="Professores frente ao aluno");
+ const direction=force.filter((t:any)=>t.grupo==="Direcção do Colégio");
+ const administrative=force.filter((t:any)=>t.grupo==="Pessoal administrativo");
+ if(front.length!==72||direction.length!==3||administrative.length!==9)return null;
+ const teachers:any[]=[],linkedIds=new Set<string>();
+ for(const item of front){
+  const id=str(item.operacionalProfessorId,80);
+  if(!id||linkedIds.has(id)||!str(item.nome,160))return null;
+  const matches=roster.profs.filter((t:any)=>t&&String(t.id)===id&&(!t.func||t.func==="Professor"));
+  if(matches.length!==1)return null;
+  const teacher=matches[0];
+  if(normalizedPersonName(item.nome)!==normalizedPersonName(teacher.nome))return null;
+  linkedIds.add(id);
+  teachers.push(teacher);
+ }
+ const staff=[...direction,...administrative];
+ if(staff.some((t:any)=>!str(t.nome,160)))return null;
+ return {teachers,direction,administrative,staff};
+}
+
 function normalizedNamePart(v:string){return String(v||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z]/g,"");}
 function normalizedPersonName(v:string){return str(v,160).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/\s+/g," ").trim();}
 function teacherIdentity(name:string){
@@ -326,29 +349,6 @@ async function syncTeacherRoster(db:any,roster:any,allowRemovals=true){
  return {synced,removed:0,preservedUnmatched:candidatesForReview.length,candidatesForReview,failed};
 }
 
-
-function resolveGeneratedAccountRoster(roster:any){
- if(!roster||!Array.isArray(roster.profs))return null;
- const force=Array.isArray(roster.forcaTrabalho)?roster.forcaTrabalho.filter((t:any)=>t&&t.ativo!==false):[];
- const front=force.filter((t:any)=>t.grupo==="Professores frente ao aluno");
- const direction=force.filter((t:any)=>t.grupo==="Direcção do Colégio");
- const administrative=force.filter((t:any)=>t.grupo==="Pessoal administrativo");
- if(front.length!==72||direction.length!==3||administrative.length!==9)return null;
- const teachers:any[]=[],linkedIds=new Set<string>();
- for(const item of front){
-  const id=str(item.operacionalProfessorId,80);
-  if(!id||linkedIds.has(id)||!str(item.nome,160))return null;
-  const matches=roster.profs.filter((t:any)=>t&&String(t.id)===id&&(!t.func||t.func==="Professor"));
-  if(matches.length!==1)return null;
-  const teacher=matches[0];
-  if(normalizedPersonName(item.nome)!==normalizedPersonName(teacher.nome))return null;
-  linkedIds.add(id);
-  teachers.push(teacher);
- }
- const staff=[...direction,...administrative];
- if(staff.some((t:any)=>!str(t.nome,160)))return null;
- return {teachers,direction,administrative,staff};
-}
 
 Deno.serve(async(req:Request)=>{
  if(req.method==="OPTIONS")return new Response("ok",{headers:cors});
