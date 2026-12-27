@@ -170,10 +170,15 @@ test('A quarentena comporta-se correctamente com notas atribuídas, Conselho de 
   assert.equal(result.quarantinedDeletions, 1);
   assert.ok(db.notas.some(note => note.id === 'n-allowed'));
   assert.ok(db.notas.some(note => note.id === 'n-council'));
-  for (const id of ['n-revoked', 'n-unknown', 'n-memory-only']) {
+  for (const id of ['n-revoked', 'n-unknown']) {
     assert.ok(!db.notas.some(note => note.id === id));
     assert.ok(db.access_quarantine.some(item => item.recordId === id && item.note));
   }
+  assert.ok(db.notas.some(note => note.id === 'n-memory-only'),
+    'a nota legível permanece activa mesmo quando a versão pendente em memória é inválida');
+  assert.ok(db.access_quarantine.some(item =>
+    item.recordId === 'n-memory-only' && item.kind === 'note-pending-write'
+  ));
   assert.ok(db.notas.some(note => note.id === 'n-queued-diverged'),
     'a nota continua visível porque o aluno original pertence à turma atribuída');
   assert.ok(db.access_quarantine.some(item =>
