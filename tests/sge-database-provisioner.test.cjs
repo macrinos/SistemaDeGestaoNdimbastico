@@ -81,7 +81,7 @@ test('schema installer pins the current incremental migrations and the complete 
   const sourceVersionGuard = functionSource.indexOf('previous.base_commit !== BASE_MIGRATION_SOURCE_COMMIT');
   const completedShortcut = functionSource.indexOf('health.schema_status === "installed" && MIGRATION_PATHS.every');
   assert.ok(sourceVersionGuard >= 0 && completedShortcut > sourceVersionGuard, 'A versão das duas fontes deve ser validada antes do atalho de instalação concluída.');
-  assert.match(functionSource, /EDGE_FUNCTION_SOURCE_COMMIT = "958f9480f1311331859bf5429dfee102b94821a2"/);
+  assert.match(functionSource, /EDGE_FUNCTION_SOURCE_COMMIT = "c68adb54ef8b7ff355dc98a08a13fa44abd22e20"/);
   const manifestBlock = functionSource.match(/const MIGRATION_PATHS = \[([\s\S]*?)\n\];/);
   assert.ok(manifestBlock, 'O manifesto de migrações deve estar declarado.');
   const manifestEntries = [...manifestBlock[1].matchAll(/"supabase\/migrations\/\d{14}_[^"]+\.sql"/g)].map(match => match[0]);
@@ -156,14 +156,15 @@ test('Auth setup creates or verifies the VIP without persisting the supplied pas
   assert.match(managerSource, /vipPassword\.value = ''/);
 });
 
-test('final provisioning verifies both required Storage buckets and the Realtime migration', () => {
+test('final provisioning verifies Storage buckets and all access-control Realtime tables', () => {
   assert.match(functionSource, /academic-year-archives/);
   assert.match(functionSource, /school-assets/);
-  assert.match(functionSource, /_enable_sge_realtime_publication\.sql/);
+  assert.match(functionSource, /_enable_sge_realtime_publication\\.sql/);
+  assert.match(functionSource, /20261227232000_enable_realtime_access_control_tables\\.sql/);
+  assert.match(functionSource, /ARRAY\\['notas', 'profiles', 'teacher_permissions'\\]/);
   assert.match(functionSource, /storage_status = "verified"/);
-  assert.match(functionSource, /health\.realtime_status = Array\.isArray[\s\S]*"configured_by_migration"/);
+  assert.match(functionSource, /health\\.realtime_status = Array\\.isArray[\\s\\S]*"configured_by_migration"/);
 });
-
 test('OAuth scopes are configured on the published app, not requested through the deprecated scope parameter', () => {
   assert.doesNotMatch(functionSource, /searchParams\.set\("scope"/);
   assert.match(managerSource, /activa Scoped access/);
@@ -199,7 +200,7 @@ test('project registration is shown only when the health provisioning state is r
 
 test('the roadmap and progress UI use the migration total returned by the provisioner', () => {
   assert.match(managerSource, /schemaMigrationTotal/);
-  assert.match(managerSource, /project\.health\.schema_install\.total\) \|\| 94/);
+  assert.match(managerSource, /project\.health\.schema_install\.total\) \|\| 95/);
   assert.doesNotMatch(managerSource, /\|\| 86\b/);
   assert.match(managerSource, /progress\.total \|\| schemaMigrationTotal/);
   assert.doesNotMatch(managerSource, /\|\| 86\b/);
