@@ -56,6 +56,7 @@ test('O helper não reescreve a configuração quando o ano local já está actu
   let applies = 0;
   const window = {
     S: { ano: '2026/2027' },
+    _sgeInvalidateSupabaseReadCache() {},
     _sgeGetCachedSupabaseDoc: async () => ({
       exists: () => true,
       data: () => ({ k: 'main', v: { ano: '2026/2027' } })
@@ -71,7 +72,7 @@ test('O helper não reescreve a configuração quando o ano local já está actu
 
 test('A sincronização inicial e a incremental actualizam o ano antes de calcular o cursor', () => {
   const initial = sync.indexOf('async function sincronizacaoInicial(');
-  const initialRefresh = sync.indexOf('await _syncRefreshOfficialSchoolYear(client)', initial);
+  const initialRefresh = sync.indexOf('await _syncRefreshOfficialSchoolYear()', initial);
   const initialCursor = sync.indexOf('const cursorKey = _syncChangeCursorKey()', initial);
   assert.ok(initial >= 0 && initialRefresh > initial && initialCursor > initialRefresh);
 
