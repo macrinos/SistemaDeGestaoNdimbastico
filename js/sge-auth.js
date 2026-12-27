@@ -748,8 +748,7 @@
           window.__SGE_OFFLINE_MODE = false;
           await enterWithSession(data.session);
         } else if (window.currentUser) {
-          window.__SGE_OFFLINE_MODE = true;
-          showConnectionStatus();
+          await revokeCurrentAccess('A ligação regressou, mas não existe uma sessão Auth válida para confirmar as permissões. Inicie sessão novamente.');
         }
       } catch (error) {
         console.warn('[SGE-AUTH] Revalidação após reconexão adiada:', error.message);
