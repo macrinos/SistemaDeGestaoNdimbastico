@@ -1682,7 +1682,7 @@ async function setActiveDatabase(userId: string, projectRef: string) {
     resource_id: ref,
     metadata: { revision: updated.revision }
   });
-  if (auditError) throw auditError;
+  if (auditError) console.warn("[sge-database-provisioner] Não foi possível registar a auditoria da alternância global:", safeErrorDiagnostic(auditError));
   return { active: true, project_ref: ref, revision: updated.revision, updated_at: updated.updated_at };
 }
 
@@ -1713,16 +1713,15 @@ Deno.serve(async (req: Request) => {
     if (action === "configure") {
       return json(req, 200, await configureOAuth(req, body, user.id));
     }
+    if (action === "set_active_database") {
+      return json(req, 200, await setActiveDatabase(user.id, clean(body.project_ref, 100)));
+    }
 
     const config = await requireConfigured();
     sameOrigin(req, String(config.return_url));
 
     if (action === "status") return json(req, 200, await getStatus(user.id, config));
     if (action === "connect") return json(req, 200, await startOAuth(req, user.id, config));
-    if (action === "set_active_database") {
-      return json(req, 200, await setActiveDatabase(user.id, clean(body.project_ref, 100)));
-    }
-
     const connectionId = clean(body.connection_id, 80);
     const connection = await getOwnedConnection(connectionId, user.id);
     bindRequestConfig(connection, config);
