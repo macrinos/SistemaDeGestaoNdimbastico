@@ -1715,14 +1715,13 @@
   // O ano lectivo é uma definição oficial da escola, não uma preferência local
   // do professor. Actualizá-lo antes de escolher o cursor ou filtrar dados.
   async function _syncRefreshOfficialSchoolYear() {
-    if (typeof window._sgeGetCachedSupabaseDoc !== 'function') {
-      throw new Error('Não foi possível consultar a configuração oficial do ano lectivo.');
+    if (typeof window._sgeGetCachedSupabaseDoc !== 'function' ||
+        typeof window._sgeInvalidateSupabaseReadCache !== 'function') {
+      throw new Error('Não foi possível validar no servidor a configuração oficial do ano lectivo.');
     }
-    // A sincronização manual deve validar o ano actual no servidor, nunca
-    // aceitar uma entrada cfg/main ainda dentro do TTL da cache do navegador.
-    if (typeof window._sgeInvalidateSupabaseReadCache === 'function') {
-      window._sgeInvalidateSupabaseReadCache('cfg', 'official-school-year-sync');
-    }
+    // A sincronização deve validar o ano actual no servidor, nunca aceitar
+    // uma entrada cfg/main ainda dentro do TTL da cache do navegador.
+    window._sgeInvalidateSupabaseReadCache('cfg', 'official-school-year-sync');
     const remoteMainDoc = await window._sgeGetCachedSupabaseDoc({ col: 'cfg', id: 'main' });
     const remoteMainData = remoteMainDoc && remoteMainDoc.exists() ? remoteMainDoc.data() : null;
     const remoteSettings = remoteMainData && remoteMainData.v;
@@ -2178,7 +2177,7 @@
     if (!client || typeof client.from !== 'function' || !_isOnline()) {
       return { ok: false, recebidos: 0, skipped: true, reason: 'offline-or-unavailable' };
     }
-    await _syncRefreshOfficialSchoolYear(client);
+    await _syncRefreshOfficialSchoolYear();
     const cursorKey = _syncChangeCursorKey();
     const cursorRaw = localStorage.getItem(cursorKey);
     if (cursorRaw === null) return sincronizacaoInicial({ ...options, manual: true });
