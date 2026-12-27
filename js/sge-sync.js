@@ -330,9 +330,7 @@
       if (typeof window._sgeGetCachedSupabaseDoc !== 'function') {
         throw new Error('O leitor autenticado e cacheado de cfg ainda não está disponível.');
       }
-      const remoteMainDoc = await window._sgeGetCachedSupabaseDoc({ col: 'cfg', id: 'main' });
-      const remoteMainData = remoteMainDoc && remoteMainDoc.exists() ? remoteMainDoc.data() : null;
-      const remoteYear = remoteMainData && remoteMainData.v && remoteMainData.v.ano;
+      const remoteYear = await _syncRefreshOfficialSchoolYear();
       const cursorKey = _syncChangeCursorKey();
       const cursorRaw = localStorage.getItem(cursorKey);
       const anoActivo = String(remoteYear || (window.S && window.S.ano) || '');
@@ -1714,6 +1712,44 @@
     return _syncCursorPrefix() + uid + '_' + year;
   }
 
+  // O ano lectivo é uma definição oficial da escola, não uma preferência local
+  // do professor. Actualizá-lo antes de escolher o cursor ou filtrar dados.
+  async function _syncRefreshOfficialSchoolYear() {
+    if (typeof window._sgeGetCachedSupabaseDoc !== 'function' ||
+        typeof window._sgeInvalidateSupabaseReadCache !== 'function') {
+      throw new Error('Não foi possível validar no servidor a configuração oficial do ano lectivo.');
+    }
+    // A sincronização deve validar o ano actual no servidor, nunca aceitar
+    // uma entrada cfg/main ainda dentro do TTL da cache do navegador.
+    window._sgeInvalidateSupabaseReadCache('cfg', 'official-school-year-sync');
+    const remoteMainDoc = await window._sgeGetCachedSupabaseDoc({ col: 'cfg', id: 'main' });
+    const remoteMainData = remoteMainDoc && remoteMainDoc.exists() ? remoteMainDoc.data() : null;
+    const remoteSettings = remoteMainData && remoteMainData.v;
+    if (!remoteSettings || typeof remoteSettings !== 'object') {
+      throw new Error('A configuração oficial da escola não foi encontrada no servidor; a sincronização foi interrompida para evitar usar um ano lectivo desactualizado.');
+    }
+
+    const remoteYear = String(remoteSettings.ano || '').trim();
+    if (!remoteYear) {
+      throw new Error('O servidor não devolveu um ano lectivo oficial válido; a sincronização foi interrompida.');
+    }
+    const localYear = String((window.S && window.S.ano) || '').trim();
+    if (remoteYear && remoteYear !== localYear) {
+      if (typeof window._sgeApplyRemoteSettings === 'function') {
+        window._sgeApplyRemoteSettings(remoteSettings);
+      } else {
+        window.S = { ...(window.S || {}), ...remoteSettings };
+        if (typeof window.applySettings === 'function') {
+          try { window.applySettings(); } catch (_) {}
+        }
+      }
+      const cfgRecord = { ...remoteMainData, k: 'main', id: 'main' };
+      await _dbPut('cfg', cfgRecord);
+      console.log('[SGE-SYNC] Ano lectivo oficial actualizado:', localYear || 'não definido', '→', remoteYear);
+    }
+    return remoteYear || localYear;
+  }
+
   async function _readSyncChangeWatermark(client) {
     const { data, error } = await client.rpc('sge_sync_change_watermark');
     if (error) {
@@ -2144,6 +2180,7 @@
     if (!client || typeof client.from !== 'function' || !_isOnline()) {
       return { ok: false, recebidos: 0, skipped: true, reason: 'offline-or-unavailable' };
     }
+    await _syncRefreshOfficialSchoolYear();
     const cursorKey = _syncChangeCursorKey();
     const cursorRaw = localStorage.getItem(cursorKey);
     if (cursorRaw === null) return sincronizacaoInicial({ ...options, manual: true });
