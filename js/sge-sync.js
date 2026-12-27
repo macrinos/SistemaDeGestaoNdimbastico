@@ -3409,7 +3409,7 @@
       const alteracoes = await _flushLocalWriteQueue(silent);
       return { eliminacoes, alteracoes };
     },
-    flushEliminacoes: _flushPendingDeletes,
+    flushEliminacoes: async (...args) => { await _confirmGlobalDatabaseBeforeSync(); return _flushPendingDeletes(...args); },
     reiniciarListeners: function () { _pararTodosListeners(); _iniciarTodosListeners(); },
     estaActivo: () => _inicializado,
     aplicarInsignia: _aplicarInsignia,
