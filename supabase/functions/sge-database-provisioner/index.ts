@@ -1666,22 +1666,14 @@ async function setActiveDatabase(userId: string, projectRef: string) {
     }
   }
 
-  const { data: current, error: currentError } = await admin.from("sge_active_database_config")
-    .select("revision").eq("id", true).maybeSingle();
-  if (currentError) throw currentError;
-  if (!current) fail("A configuração global ainda não foi instalada na base central MCN.", 409);
-
-  const { data: updated, error: updateError } = await admin.from("sge_active_database_config")
-    .update({
-      active_project_ref: ref,
-      revision: Number(current.revision || 0) + 1,
-      updated_by: userId,
-      updated_at: new Date().toISOString()
-    })
-    .eq("id", true)
-    .select("active_project_ref,revision,updated_at")
-    .single();
+  const { data: updated, error: updateError } = await admin.rpc("sge_set_active_database", {
+    p_project_ref: ref,
+    p_updated_by: userId
+  });
   if (updateError) throw updateError;
+  if (!updated || updated.active_project_ref !== ref || !Number.isSafeInteger(Number(updated.revision))) {
+    fail("O servidor central não confirmou a alteração da base activa.", 500);
+  }
 
   const { error: auditError } = await admin.from("sge_database_audit_log").insert({
     owner_user_id: userId,
