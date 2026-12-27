@@ -1544,11 +1544,12 @@ async function installAuthAndVip(connection: Json, userId: string, projectId: st
   health.storage_status = "verified";
   health.storage_buckets = bucketNames;
   health.realtime_status = Array.isArray(health.schema_install?.applied) &&
-    health.schema_install.applied.some((path: string) => path.endsWith("_enable_sge_realtime_publication.sql"))
+    health.schema_install.applied.some((path: string) => path.endsWith("_enable_sge_realtime_publication.sql")) &&
+    health.schema_install.applied.some((path: string) => path.endsWith("_enable_realtime_access_control_tables.sql"))
     ? "configured_by_migration"
     : "not_verified";
   if (health.realtime_status !== "configured_by_migration") {
-    fail("A migração da publicação Realtime não consta no manifesto aplicado.", 409);
+    fail("As migrações da publicação Realtime e do controlo de acesso não constam do manifesto aplicado.", 409);
   }
   health.provisioning_status = "ready";
   health.provisioned_at = new Date().toISOString();
