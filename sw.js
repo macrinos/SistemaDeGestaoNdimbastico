@@ -7,7 +7,7 @@
  * ══════════════════════════════════════════════════════════════════
  */
 
-const SW_VERSION = 'sge-vip-log-control-auto-20261225-log-ingest-20261224-multi-project-db-manager-v1-integral-backup-restore-20261225-v8-log-ingest-reduction-20261226-v1-resume-pending-restore-20261226-v1-brand-icon-20261227-v1';
+const SW_VERSION = 'sge-vip-log-control-auto-20261225-log-ingest-20261224-multi-project-db-manager-v1-integral-backup-restore-20261225-v8-log-ingest-reduction-20261226-v1-resume-pending-restore-20261226-v1-brand-icon-20261227-v1-png-icons-20261227-v1';
 const CACHE_STATIC = SW_VERSION + '-static';
 const CACHE_PAGES = SW_VERSION + '-pages';
 const CACHE_API = SW_VERSION + '-api';
@@ -21,8 +21,10 @@ const PRECACHE_ASSETS = [
   '/index.html',
   '/manifest.json',
   '/favicon.svg',
-  '/icons/icon-192x192.svg',
-  '/icons/icon-512x512.svg'
+  '/icons/icon-192x192.png',
+  '/icons/icon-512x512.png',
+  '/icons/icon-192x192-maskable.png',
+  '/icons/icon-512x512-maskable.png'
 ];
 
 // Domínios que NUNCA devem ser interceptados (sempre rede)
@@ -242,8 +244,8 @@ self.addEventListener('push', function(event) {
   const title = data.title || 'SGE Escolar';
   const options = {
     body: data.body || 'Nova notificação do sistema escolar.',
-    icon: data.icon || '/icons/icon-512x512.svg',
-    badge: data.badge || '/icons/icon-512x512.svg',
+    icon: data.icon || '/icons/icon-512x512.png',
+    badge: data.badge || '/icons/icon-512x512.png',
     tag: data.tag || 'sge-notification',
     renotify: true,
     requireInteraction: data.requireInteraction || false,
