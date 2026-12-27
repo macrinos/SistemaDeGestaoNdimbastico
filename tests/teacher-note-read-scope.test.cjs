@@ -33,7 +33,9 @@ test('a RPC de sincronização devolve todas as disciplinas apenas das turmas at
   assert.match(syncFn[0], /assignment\.item->>'classe'/);
   assert.match(syncFn[0], /assignment\.item->>'turma'/);
   assert.match(syncFn[0], /allowed_students AS MATERIALIZED/);
-  assert.match(syncFn[0], /allowed\.id = n\.data->>'alunoId'/);
+  assert.match(syncFn[0], /n\.data->>'alunoId' = allowed\.id/);
+  assert.match(syncFn[0], /scoped_notes AS/);
+  assert.match(syncFn[0], /JOIN allowed_students allowed[\s\S]*?JOIN public\.notas n/);
   assert.doesNotMatch(syncFn[0], /normalize_teacher_disc|allowed_student_disciplines|assignment\.item->>'disciplina'/);
   assert.match(syncFn[0], /council_assignments/);
   assert.match(syncFn[0], /p_ano_lectivo IS NULL OR n\.data->>'anoLectivo' = p_ano_lectivo/);
