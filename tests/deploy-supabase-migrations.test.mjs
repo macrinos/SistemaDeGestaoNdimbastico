@@ -108,6 +108,37 @@ test("selecciona cada base pelo argumento --remote com a URL exacta", () => {
   }
 });
 
+test("bloqueia todas as aplicações se a consulta do histórico falhar", () => {
+  const calls = [];
+  const runner = (_bin, args) => {
+    calls.push(args);
+    return { status: 1, stdout: "", stderr: "" };
+  };
+  assert.throws(() => deployDatabaseTargets(validTargets, runner), /Nenhuma migração foi aplicada/);
+  assert.equal(calls.filter((args) => args.includes("--yes")).length, 0);
+  assert.equal(calls.filter((args) => args.includes("--dry-run")).length, 0);
+});
+
+test("não expõe mensagens nativas que possam conter URLs ou credenciais", () => {
+  const calls = [];
+  const secret = validTargets[0].url;
+  const runner = (_bin, args) => {
+    calls.push(args);
+    return { status: null, error: new Error(`spawn failed for ${secret}`), stdout: "", stderr: "" };
+  };
+  const originalError = console.error;
+  const logged = [];
+  console.error = (...args) => logged.push(args.join(" "));
+  try {
+    assert.throws(() => deployDatabaseTargets(validTargets, runner), /Nenhuma migração foi aplicada/);
+  } finally {
+    console.error = originalError;
+  }
+  assert.ok(logged.length > 0);
+  assert.ok(logged.every((line) => !line.includes(secret)));
+  assert.equal(calls.filter((args) => args.includes("--yes")).length, 0);
+});
+
 test("tenta as restantes bases se uma aplicação falhar", () => {
   const calls = [];
   const runner = createRunner(calls, (args) => {
