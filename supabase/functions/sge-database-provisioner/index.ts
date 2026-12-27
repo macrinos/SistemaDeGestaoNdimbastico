@@ -1641,6 +1641,51 @@ async function getStatus(userId: string, config: Json | null) {
   };
 }
 
+async function setActiveDatabase(userId: string, projectRef: string) {
+  const ref = clean(projectRef, 100);
+  if (!/^[a-z0-9-]{8,}$/i.test(ref)) fail("Identificador da base de dados inválido.");
+
+  if (ref !== new URL(SUPABASE_URL).hostname.split(".")[0]) {
+    const { data: project, error } = await admin.from("sge_managed_projects")
+      .select("project_ref,project_name,status,publishable_key,health")
+      .eq("owner_user_id", userId).eq("project_ref", ref).maybeSingle();
+    if (error) throw error;
+    const health = project?.health && typeof project.health === "object" ? project.health : {};
+    if (!project || project.status !== "active" || !project.publishable_key ||
+        health.provisioning_status !== "ready" || health.schema_status !== "installed" ||
+        health.functions_status !== "installed") {
+      fail("A base de destino não tem o esquema, as funções e o Administrador VIP totalmente validados.", 409);
+    }
+  }
+
+  const { data: current, error: currentError } = await admin.from("sge_active_database_config")
+    .select("revision").eq("id", true).maybeSingle();
+  if (currentError) throw currentError;
+  if (!current) fail("A configuração global ainda não foi instalada na base central MCN.", 409);
+
+  const { data: updated, error: updateError } = await admin.from("sge_active_database_config")
+    .update({
+      active_project_ref: ref,
+      revision: Number(current.revision || 0) + 1,
+      updated_by: userId,
+      updated_at: new Date().toISOString()
+    })
+    .eq("id", true)
+    .select("active_project_ref,revision,updated_at")
+    .single();
+  if (updateError) throw updateError;
+
+  const { error: auditError } = await admin.from("sge_database_audit_log").insert({
+    owner_user_id: userId,
+    action: "global_active_database_changed",
+    resource_type: "project",
+    resource_id: ref,
+    metadata: { revision: updated.revision }
+  });
+  if (auditError) throw auditError;
+  return { active: true, project_ref: ref, revision: updated.revision, updated_at: updated.updated_at };
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders(req) });
 
@@ -1674,6 +1719,9 @@ Deno.serve(async (req: Request) => {
 
     if (action === "status") return json(req, 200, await getStatus(user.id, config));
     if (action === "connect") return json(req, 200, await startOAuth(req, user.id, config));
+    if (action === "set_active_database") {
+      return json(req, 200, await setActiveDatabase(user.id, clean(body.project_ref, 100)));
+    }
 
     const connectionId = clean(body.connection_id, 80);
     const connection = await getOwnedConnection(connectionId, user.id);
