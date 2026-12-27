@@ -327,6 +327,29 @@ async function syncTeacherRoster(db:any,roster:any,allowRemovals=true){
 }
 
 
+function resolveGeneratedAccountRoster(roster:any){
+ if(!roster||!Array.isArray(roster.profs))return null;
+ const force=Array.isArray(roster.forcaTrabalho)?roster.forcaTrabalho.filter((t:any)=>t&&t.ativo!==false):[];
+ const front=force.filter((t:any)=>t.grupo==="Professores frente ao aluno");
+ const direction=force.filter((t:any)=>t.grupo==="Direcção do Colégio");
+ const administrative=force.filter((t:any)=>t.grupo==="Pessoal administrativo");
+ if(front.length!==72||direction.length!==3||administrative.length!==9)return null;
+ const teachers:any[]=[],linkedIds=new Set<string>();
+ for(const item of front){
+  const id=str(item.operacionalProfessorId,80);
+  if(!id||linkedIds.has(id)||!str(item.nome,160))return null;
+  const matches=roster.profs.filter((t:any)=>t&&String(t.id)===id&&(!t.func||t.func==="Professor"));
+  if(matches.length!==1)return null;
+  const teacher=matches[0];
+  if(normalizedPersonName(item.nome)!==normalizedPersonName(teacher.nome))return null;
+  linkedIds.add(id);
+  teachers.push(teacher);
+ }
+ const staff=[...direction,...administrative];
+ if(staff.some((t:any)=>!str(t.nome,160)))return null;
+ return {teachers,direction,administrative,staff};
+}
+
 Deno.serve(async(req:Request)=>{
  if(req.method==="OPTIONS")return new Response("ok",{headers:cors});
  if(req.method!=="POST")return response(405,{error:"Método não permitido."});
@@ -674,9 +697,9 @@ Deno.serve(async(req:Request)=>{
   if(action==="generate_teacher_accounts"){
    const {data:row,error:re}=await db.from("teachers").select("data").eq("id","main").maybeSingle();if(re)throw re;
    if(!row?.data||!Array.isArray(row.data.profs))return response(400,{error:"A lista da Força de Trabalho ainda não foi sincronizada. Abra primeiro «Gerir Professores»."});
-   const roster=row.data,teachers=roster.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor"));
-   const force=Array.isArray(roster.forcaTrabalho)?roster.forcaTrabalho:[],direction=force.filter((t:any)=>t&&t.grupo==="Direcção do Colégio"),administrative=force.filter((t:any)=>t&&t.grupo==="Pessoal administrativo"),staff=[...direction,...administrative];
-   if(teachers.length!==72||direction.length!==3||administrative.length!==9)return response(400,{error:"Mapa incompleto ou inconsistente. Esperados: 72 professores frente ao aluno, 3 membros da Direcção e 9 funcionários administrativos. Não foram criadas contas."});
+   const roster=row.data,accountRoster=resolveGeneratedAccountRoster(roster);
+   if(!accountRoster)return response(400,{error:"Mapa incompleto ou inconsistente. Esperados: 72 professores frente ao aluno ligados a perfis operacionais únicos, 3 membros activos da Direcção e 9 funcionários administrativos activos. Não foram criadas contas."});
+   const {teachers,staff}=accountRoster;
    const allAuthUsers=await listAllAuthUsers(db.auth.admin,1000);
    const authByEmail=new Map(allAuthUsers.map((u:any)=>[String(u.email||"").toLowerCase(),u]));
    const credentials:any[]=[],skipped:any[]=[],conflicts:any[]=[],accountChanges:any[]=[];
