@@ -382,6 +382,53 @@ window.SGEProjectRegistry = {
   },
   refreshGlobal: () => _refreshGlobalActiveDatabase(true),
   broadcastGlobalChange: () => _broadcastGlobalDatabaseChange(),
+  setGlobalActive: async projectId => {
+    const target = String(projectId || '');
+    if (!/^[a-z0-9-]{8,}$/i.test(target)) throw new Error('Identificador da base de destino inválido.');
+    const cfg = _MCN_DEFAULT_CFG;
+    const client = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, {
+      auth: {
+        persistSession: true,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+        storageKey: 'sb-' + _MCN_PROJECT_ID + '-auth-token'
+      }
+    });
+    try {
+      const sessionResult = await client.auth.getSession();
+      let session = sessionResult.data && sessionResult.data.session;
+      if (sessionResult.error || !session) throw new Error('Inicia sessão como Administrador VIP na base central MCN.');
+      if (session.expires_at && Number(session.expires_at) * 1000 <= Date.now() + 60000) {
+        const refreshed = await client.auth.refreshSession();
+        if (refreshed.error || !refreshed.data || !refreshed.data.session) {
+          throw new Error('A sessão VIP da MCN expirou. Inicia sessão novamente na base central.');
+        }
+        session = refreshed.data.session;
+      }
+      const response = await fetch(cfg.supabaseUrl.replace(/\\/+$/, '') + '/functions/v1/sge-database-provisioner', {
+        method: 'POST',
+        headers: {
+          apikey: cfg.supabaseAnonKey,
+          Authorization: 'Bearer ' + session.access_token,
+          'Content-Type': 'application/json',
+          'x-client-info': 'sge-global-database-switch/1'
+        },
+        body: JSON.stringify({ action: 'set_active_database', project_ref: target })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data || data.active !== true || data.project_ref !== target) {
+        throw new Error(data && data.error || 'O servidor central não confirmou a mudança global.');
+      }
+      try { await _broadcastGlobalDatabaseChange(); }
+      catch (error) {
+        console.warn('[SGE] A base global foi alterada, mas o aviso Realtime falhou:', error);
+      }
+      return data;
+    } finally {
+      try { client.auth.stopAutoRefresh(); } catch (_) {}
+      try { client.removeAllChannels(); } catch (_) {}
+    }
+  },
   register: input => {
     const cfg = _normalizarProjectConfig(input);
     const projects = _readProjectRegistry();
