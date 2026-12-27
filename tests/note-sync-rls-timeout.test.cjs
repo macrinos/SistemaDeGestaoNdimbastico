@@ -8,12 +8,15 @@ const path = require('node:path');
 const root = path.resolve(__dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 
-test('sincronização inicial e verificação da cache usam a RPC de notas autorizadas', () => {
+test('sincronização inicial e verificação da cache usam RPC e fallback RLS apenas quando a RPC falta', () => {
   const sync = read('js/sge-sync.js');
   assert.match(sync, /client\.rpc\('sge_sync_visible_notes', \{ p_ano_lectivo: ano \|\| null \}\)/);
   assert.match(sync, /_fetchNotasVisiveis\(ano\)/);
-  assert.match(sync, /\.select\('id,data'\)[\s\S]*?\.order\('id', \{ ascending: true \}\)[\s\S]*?\.range\(from, from \+ 499\)/);
-  assert.match(sync, /item\.table === 'notas'[\s\S]*?client\.rpc\('sge_sync_visible_notes'/);
+  assert.match(sync, /item\.table === 'notas' && _isMissingNotesSyncRpc\(error\)/);
+  assert.match(sync, /client\.from\('notas'\)\.select\('id'\)/);
+  assert.match(sync, /useScopedRpc && _isMissingNotesSyncRpc\(error\)/);
+  assert.match(sync, /client\.from\('notas'\)\.select\('id,data'\)/);
+  assert.match(sync, /error\.code === 'PGRST202'/);
 });
 
 test('auditoria mobile conta apenas as notas acessíveis ao utilizador autenticado', () => {
@@ -22,6 +25,8 @@ test('auditoria mobile conta apenas as notas acessíveis ao utilizador autentica
   assert.match(audit, /client\.rpc\('sge_sync_visible_notes'/);
   assert.match(audit, /p_ano_lectivo: byYear \? \(ano \|\| null\) : null/);
   assert.match(audit, /select\('id', \{ count: 'exact', head: true \}\)/);
+  assert.match(audit, /result\.error\.code === 'PGRST202'/);
+  assert.match(audit, /client\.from\('notas'\)\.select\('id', \{ count: 'exact', head: true \}\)/);
   assert.doesNotMatch(audit, /countRemote\('notas', false\)[\s\S]{0,120}client\.from\('notas'\)/);
 });
 
