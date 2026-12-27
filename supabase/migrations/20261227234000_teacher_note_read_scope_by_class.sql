@@ -90,19 +90,24 @@ AS $function$
         ON ca.classe = a.data->>'classe'
        AND ca.turma = a.data->>'turma'
   )
-  SELECT n.id, n.data
-    FROM public.notas n
-    JOIN actor p ON true
-   WHERE (p_ano_lectivo IS NULL OR n.data->>'anoLectivo' = p_ano_lectivo)
-     AND (
-       p.role <> 'teacher'
-       OR EXISTS (
-         SELECT 1
-           FROM allowed_students allowed
-          WHERE allowed.id = n.data->>'alunoId'
-       )
-     )
-   ORDER BY n.id;
+  scoped_notes AS (
+    SELECT n.id, n.data
+      FROM actor p
+      JOIN public.notas n
+        ON (p_ano_lectivo IS NULL OR n.data->>'anoLectivo' = p_ano_lectivo)
+     WHERE p.role <> 'teacher'
+    UNION
+    SELECT n.id, n.data
+      FROM actor p
+      JOIN allowed_students allowed
+        ON p.role = 'teacher'
+      JOIN public.notas n
+        ON n.data->>'alunoId' = allowed.id
+       AND (p_ano_lectivo IS NULL OR n.data->>'anoLectivo' = p_ano_lectivo)
+  )
+  SELECT scoped.id, scoped.data
+    FROM scoped_notes scoped
+   ORDER BY scoped.id;
 $function$;
 
 REVOKE ALL ON FUNCTION private.sge_sync_visible_notes(text) FROM PUBLIC, anon;
