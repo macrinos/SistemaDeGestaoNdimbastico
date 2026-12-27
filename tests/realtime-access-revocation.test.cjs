@@ -76,3 +76,20 @@ test('Revogação executa a quarentena antes de parar a sincronização', () => 
   assert.match(auth, /payload\.new\.data/);
   assert.match(auth, /await window\.SGESync\.quarentenarNotasSemAcesso\(/);
 });
+
+test('A quarentena também isola uma versão pendente divergente da nota em cache', () => {
+  const sync = read('js/sge-sync.js');
+  assert.match(sync, /const queuedData = queueItem && queueItem\.data/);
+  assert.match(sync, /const queuedVersionAllowed = !queuedData/);
+  assert.match(sync, /if \(noteAllowed && queuedVersionAllowed\) continue/);
+  assert.match(sync, /remainingDelete = await window\.dbGet\('sync_deletions'/);
+  assert.match(sync, /window\.dbGet\('sync_queue', 'notas\/' \+ item\.noteId\)/);
+});
+
+test('O registo em quarentena mantém a nota original e a versão pendente completa', () => {
+  const sync = read('js/sge-sync.js');
+  assert.match(sync, /note: note,/);
+  assert.match(sync, /pendingQueueItem: queueItem/);
+  assert.match(sync, /pendingDeletion: item/);
+  assert.match(sync, /verified\.note\.id/);
+});
