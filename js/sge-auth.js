@@ -5,6 +5,121 @@
   const clientReady = () => window._SB && window._SB._client && window._SB._client.auth;
   let client = null;
   let booted = false;
+  let accessChannel = null;
+  let accessWatchUserId = '';
+  let accessFailureTimer = null;
+  let accessRevocationPromise = null;
+
+  function stopAccessWatch() {
+    if (accessFailureTimer) clearTimeout(accessFailureTimer);
+    accessFailureTimer = null;
+    const channel = accessChannel;
+    accessChannel = null;
+    accessWatchUserId = '';
+    if (channel && client && typeof client.removeChannel === 'function') {
+      Promise.resolve(client.removeChannel(channel)).catch(() => {});
+    }
+  }
+
+  function revokeCurrentAccess(message) {
+    if (accessRevocationPromise) return accessRevocationPromise;
+    accessRevocationPromise = (async function () {
+      const user = window.currentUser;
+      window.__SGE_ACCESS_REVOKED = true;
+      window.__SGE_OFFLINE_MODE = true;
+      if (user) {
+        clearOfflineProfile(user.id);
+        clearOfflineCredential(user.email);
+      }
+      stopAccessWatch();
+      if (window.SGESync && typeof window.SGESync.parar === 'function') {
+        window.SGESync.parar();
+      }
+      window.currentUser = null;
+      const main = document.getElementById('main-system');
+      const login = document.getElementById('login-screen');
+      if (main) main.style.display = 'none';
+      if (login) login.style.display = 'flex';
+      const reason = message || 'As permissões desta conta foram alteradas. Inicie sessão novamente para validar o acesso.';
+      if (typeof window._sgeShowBlockScreen === 'function') {
+        window._sgeShowBlockScreen(reason, '#ef4444', '🚫');
+      } else {
+        showError(reason);
+      }
+      try {
+        if (client && client.auth) {
+          const result = await client.auth.signOut({ scope: 'local' });
+          if (result && result.error) throw result.error;
+        }
+      } catch (error) {
+        console.warn('[SGE-AUTH] A sessão foi bloqueada localmente, mas não foi possível concluir o signOut:', error);
+      }
+    })().finally(function () {
+      accessRevocationPromise = null;
+    });
+    return accessRevocationPromise;
+  }
+
+  function startAccessWatch(userId, user) {
+    if (!client || typeof client.channel !== 'function') {
+      return Promise.reject(new Error('O canal Realtime de controlo de acesso não está disponível.'));
+    }
+    const id = String(userId || '');
+    if (!id) return Promise.reject(new Error('Não foi possível identificar a conta para vigiar as permissões.'));
+    stopAccessWatch();
+
+    const channel = client.channel('sge-access-control-' + id)
+      .on('postgres_changes', {
+        event: '*',
+        schema: 'public',
+        table: 'profiles',
+        filter: 'id=eq.' + id
+      }, payload => {
+        const profile = payload && payload.new;
+        const changed = !profile ||
+          payload.eventType === 'DELETE' ||
+          profile.status !== 'active' ||
+          profile.role !== user.role ||
+          String(profile.email || '').trim().toLowerCase() !== String(user.email || '').trim().toLowerCase() ||
+          JSON.stringify(profile.permissions || {}) !== JSON.stringify(user.permissions || {});
+        if (changed) {
+          revokeCurrentAccess('O perfil, o estado ou as permissões da sua conta foram alterados. Inicie sessão novamente para validar o novo acesso.');
+        }
+      })
+      .on('postgres_changes', {
+        event: '*',
+        schema: 'public',
+        table: 'teacher_permissions',
+        filter: 'user_id=eq.' + id
+      }, () => {
+        revokeCurrentAccess('As atribuições pedagógicas desta conta foram alteradas. Inicie sessão novamente para carregar as permissões actualizadas.');
+      });
+
+    accessChannel = channel;
+    accessWatchUserId = id;
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      accessFailureTimer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        accessFailureTimer = null;
+        reject(new Error('Não foi possível activar o controlo de acesso em tempo real.'));
+      }, 20000);
+      channel.subscribe(status => {
+        if (status === 'SUBSCRIBED' && !settled) {
+          settled = true;
+          if (accessFailureTimer) clearTimeout(accessFailureTimer);
+          accessFailureTimer = null;
+          resolve(true);
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          console.warn('[SGE-AUTH] Canal de controlo de acesso em tempo real:', status);
+        }
+      });
+    }).catch(error => {
+      stopAccessWatch();
+      throw error;
+    });
+  }
   const OFFLINE_CREDENTIAL_KEY = () => window._sgeProjectStorageKey('sge_offline_credential_v1');
   const OFFLINE_CREDENTIALS_KEY = () => window._sgeProjectStorageKey('sge_offline_credentials_v1');
   const OFFLINE_PROFILES_KEY = () => window._sgeProjectStorageKey('sge_offline_profiles_v1');
@@ -277,6 +392,7 @@
   }
 
   async function enterOfflineSession(session, cached) {
+    if (window.__SGE_ACCESS_REVOKED === true) return false;
     if (!cached || !session || !session.user || cached.userId !== session.user.id) return false;
     // O estatuto VIP em cache nunca autoriza acesso administrativo offline.
     const offlineProfile = { ...cached.profile, isVip: false };
@@ -442,8 +558,17 @@
     window.__SGE_OFFLINE_MODE = false;
     showConnectionStatus();
     const user = buildSessionUser(data, teacherExtra, session);
+    window.__SGE_ACCESS_REVOKED = false;
     if (typeof window._sgeSetAuthUser === 'function') window._sgeSetAuthUser(user);
     window.currentUser = user;
+    try {
+      await startAccessWatch(data.id, user);
+    } catch (watchError) {
+      await revokeCurrentAccess('Não foi possível confirmar o controlo de acesso em tempo real. Por segurança, a sessão foi bloqueada. Tente novamente quando a ligação estiver estável.');
+      console.warn('[SGE-AUTH] Sessão bloqueada porque o canal de permissões não ficou activo:', watchError);
+      return false;
+    }
+    if (window.__SGE_ACCESS_REVOKED === true) return false;
     const login = document.getElementById('login-screen');
     const main = document.getElementById('main-system');
     if (login) login.style.display = 'none';
@@ -586,6 +711,7 @@
       });
       client.auth.onAuthStateChange((event) => {
         if (event === 'SIGNED_OUT') {
+          stopAccessWatch();
           if (typeof finishInitialAuth === 'function') finishInitialAuth(true);
           // Fechar explicitamente os listeners e retries do módulo de sync no logout.
           if (window.SGESync && typeof window.SGESync.parar === 'function') {
@@ -598,6 +724,10 @@
           if (login) login.style.display = 'flex';
           if (main) main.style.display = 'none';
         }
+      });
+      window.addEventListener('sge-access-revoked', event => {
+        const detail = event && event.detail ? event.detail : {};
+        revokeCurrentAccess(detail.message || 'O acesso a esta conta foi revogado pelo administrador.');
       });
     } else {
       // Sem a biblioteca Supabase em cache, continuar a permitir o login local.
