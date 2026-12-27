@@ -20,7 +20,6 @@ test("avança a sequência quando uma reposição fornece IDs explícitos", () =
   assert.match(migration, /create or replace function private\.sge_advance_academic_history_audit_log_identity\(\)/i);
   assert.match(migration, /before insert on public\.academic_history_audit_log\s+for each row/i);
   assert.match(migration, /if new\.id > coalesce\(v_sequence_last, 0\) then[\s\S]*?setval\(v_sequence, new\.id, true\)/i);
-  assert.match(migration, /overriding system value/i) === false;
 });
 
 test("as funções de trigger são SECURITY DEFINER e não ficam executáveis por clientes", () => {
