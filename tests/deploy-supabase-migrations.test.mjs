@@ -156,8 +156,8 @@ test("tenta as restantes bases se uma aplicação falhar", () => {
 test("migração adapta a função v_shift_update e mantém o bloqueio das classificações", () => {
   const base = readFileSync(new URL("../supabase/migrations/20261226150000_academic_history_safe_shift_commit.sql", import.meta.url), "utf8");
   const migration = readFileSync(new URL("../supabase/migrations/20261227054914_academic_history_shift_only_update.sql", import.meta.url), "utf8");
-  const oldBlock = migration.match(/v_old_shift_update text := \\$old_shift\\$([\\s\\S]*?)\\$old_shift\\$;/)?.[1]?.replace(/^\\r?\\n|\\r?\\n$/g, "");
-  const newBlock = migration.match(/v_new_shift_update text := \\$new_shift\\$([\\s\\S]*?)\\$new_shift\\$;/)?.[1]?.replace(/^\\r?\\n|\\r?\\n$/g, "");
+  const oldBlock = migration.match(/v_old_shift_update text := \$old_shift\$([\s\S]*?)\$old_shift\$;/)?.[1]?.replace(/^\r?\n|\r?\n$/g, "");
+  const newBlock = migration.match(/v_new_shift_update text := \$new_shift\$([\s\S]*?)\$new_shift\$;/)?.[1]?.replace(/^\r?\n|\r?\n$/g, "");
 
   assert.ok(oldBlock, "bloco anterior de actualização não encontrado");
   assert.ok(newBlock, "bloco novo de actualização não encontrado");
@@ -165,7 +165,7 @@ test("migração adapta a função v_shift_update e mantém o bloqueio das class
 
   const transformed = base.replace(oldBlock, newBlock);
   assert.equal(transformed.split("set shift = v_import.source_shift,").length - 1, 0);
-  assert.ok(transformed.includes("set shift = v_import.source_shift\\n      where id = v_enrollment_id;"));
+  assert.ok(transformed.includes("set shift = v_import.source_shift\n      where id = v_enrollment_id;"));
   assert.ok(transformed.includes("if not v_shift_update then"), "a protecção das classificações deve permanecer activa");
   assert.ok(migration.includes("elsif position('v_shift_update boolean := false;' in v_definition) > 0 then"));
   assert.ok(migration.includes("if position('v_shift_only boolean := false;' in v_definition) > 0 then"));
