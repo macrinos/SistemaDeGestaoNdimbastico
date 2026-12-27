@@ -21,7 +21,7 @@
     }
   }
 
-  function revokeCurrentAccess(message) {
+  function revokeCurrentAccess(message, quarantineOptions) {
     if (accessRevocationPromise) return accessRevocationPromise;
     accessRevocationPromise = (async function () {
       const user = window.currentUser;
@@ -30,6 +30,20 @@
       if (user) {
         clearOfflineProfile(user.id);
         clearOfflineCredential(user.email);
+        if (user.role === 'teacher' && window.SGESync &&
+            typeof window.SGESync.quarentenarNotasSemAcesso === 'function') {
+          try {
+            const options = quarantineOptions || {};
+            await window.SGESync.quarentenarNotasSemAcesso(
+              user.id,
+              Array.isArray(options.assignments) ? options.assignments : (user.teacherAssignments || []),
+              { includeCouncil: options.includeCouncil !== false, reason: options.reason || message }
+            );
+          } catch (quarantineError) {
+            console.error('[SGE-AUTH] A quarentena de notas não foi concluída; o acesso permanece bloqueado:', quarantineError);
+            window.__SGE_ACCESS_QUARANTINE_FAILED = true;
+          }
+        }
       }
       stopAccessWatch();
       if (window.SGESync && typeof window.SGESync.parar === 'function') {
@@ -83,7 +97,14 @@
           String(profile.email || '').trim().toLowerCase() !== String(user.email || '').trim().toLowerCase() ||
           JSON.stringify(profile.permissions || {}) !== JSON.stringify(user.permissions || {});
         if (changed) {
-          revokeCurrentAccess('O perfil, o estado ou as permissões da sua conta foram alterados. Inicie sessão novamente para validar o novo acesso.');
+          const roleOrStatusChanged = !profile || payload.eventType === 'DELETE' ||
+            profile.status !== 'active' || profile.role !== user.role;
+          revokeCurrentAccess(
+            'O perfil, o estado ou as permissões da sua conta foram alterados. Inicie sessão novamente para validar o novo acesso.',
+            roleOrStatusChanged
+              ? { assignments: [], includeCouncil: false }
+              : { assignments: user.teacherAssignments || [], includeCouncil: true }
+          );
         }
       })
       .on('postgres_changes', {
@@ -91,8 +112,13 @@
         schema: 'public',
         table: 'teacher_permissions',
         filter: 'user_id=eq.' + id
-      }, () => {
-        revokeCurrentAccess('As atribuições pedagógicas desta conta foram alteradas. Inicie sessão novamente para carregar as permissões actualizadas.');
+      }, payload => {
+        const permissionData = payload && payload.new && payload.new.data &&
+          typeof payload.new.data === 'object' ? payload.new.data : { assignments: [] };
+        revokeCurrentAccess(
+          'As atribuições pedagógicas desta conta foram alteradas. Inicie sessão novamente para carregar as permissões actualizadas.',
+          { assignments: Array.isArray(permissionData.assignments) ? permissionData.assignments : [], includeCouncil: true }
+        );
       });
 
     accessChannel = channel;
@@ -569,6 +595,23 @@
       return false;
     }
     if (window.__SGE_ACCESS_REVOKED === true) return false;
+    if (user.role === 'teacher' && window.SGESync &&
+        typeof window.SGESync.quarentenarNotasSemAcesso === 'function') {
+      try {
+        await window.SGESync.quarentenarNotasSemAcesso(
+          user.id,
+          user.teacherAssignments || [],
+          { includeCouncil: true, reason: 'Validação da autorização pedagógica antes de abrir a sessão.' }
+        );
+        window.__SGE_ACCESS_QUARANTINE_FAILED = false;
+      } catch (quarantineError) {
+        console.error('[SGE-AUTH] Não foi possível reconciliar a cache local com as atribuições actuais:', quarantineError);
+        await revokeCurrentAccess('Não foi possível proteger os dados locais após validar as atribuições. A sessão foi bloqueada por segurança.', {
+          assignments: [], includeCouncil: false
+        });
+        return false;
+      }
+    }
     const login = document.getElementById('login-screen');
     const main = document.getElementById('main-system');
     if (login) login.style.display = 'none';
