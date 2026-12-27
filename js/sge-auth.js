@@ -139,6 +139,13 @@
           resolve(true);
         } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
           console.warn('[SGE-AUTH] Canal de controlo de acesso em tempo real:', status);
+          // Uma sessão sem canal activo não pode continuar a confiar em permissões antigas.
+          // Ignorar callbacks de canais que já foram substituídos ou encerrados localmente.
+          if (accessChannel === channel && accessWatchUserId === id) {
+            revokeCurrentAccess(
+              'A ligação de controlo de acesso em tempo real foi interrompida. A sessão foi bloqueada por segurança; volte a iniciar sessão quando a ligação estiver estável.'
+            );
+          }
         }
       });
     }).catch(error => {
