@@ -139,9 +139,9 @@ test('A quarentena comporta-se correctamente com notas atribuídas, Conselho de 
     dbDelLocalOnly: async (store, id) => { db[store] = db[store].filter(item => item.id !== id); }
   };
   const localWriteQueue = new Map([
-    ['notas/n-revoked', {}],
-    ['notas/n-queued-diverged', {}],
-    ['notas/n-memory-only', {}]
+    ['notas/n-revoked', { store: 'notas', table: 'notas', id: 'n-revoked', data: { id: 'n-revoked', alunoId: 's-2', disciplina: 'Inglês' } }],
+    ['notas/n-queued-diverged', { store: 'notas', table: 'notas', id: 'n-queued-diverged', data: { id: 'n-queued-diverged', alunoId: 's-2', disciplina: 'Inglês' } }],
+    ['notas/n-memory-only', { store: 'notas', table: 'notas', id: 'n-memory-only', data: { id: 'n-memory-only', alunoId: 's-2', disciplina: 'Inglês' } }]
   ]);
   const context = {
     window,
