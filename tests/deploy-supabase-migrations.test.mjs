@@ -1,11 +1,30 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseDatabaseTargets, deployDatabaseTargets } from "../scripts/deploy_supabase_migrations.mjs";
+import {
+  parseDatabaseTargets,
+  validateMigrationHistory,
+  deployDatabaseTargets
+} from "../scripts/deploy_supabase_migrations.mjs";
 
 const validTargets = [
   { name: "milca", url: "postgresql://postgres:secret@db.example-one.supabase.co:5432/postgres?sslmode=require" },
   { name: "mcn", url: "postgresql://postgres:secret@db.example-two.supabase.co:5432/postgres?sslmode=require" }
 ];
+
+const historyOutput = [
+  "LOCAL      │     REMOTE     │     TIME (UTC)",
+  "─────────────────┼────────────────┼──────────────────────",
+  "20261226212137 │ 20261226212137 │ 2026-12-26 21:21:37",
+  "20261227054914 │                │"
+].join("\n");
+
+function createRunner(calls, decide = () => ({ status: 0, stdout: "", stderr: "" })) {
+  return (_bin, args) => {
+    calls.push(args);
+    if (args[0] === "migration") return { status: 0, stdout: historyOutput, stderr: "" };
+    return decide(args, calls.length);
+  };
+}
 
 test("aceita uma lista de destinos PostgreSQL válidos", () => {
   const targets = parseDatabaseTargets(JSON.stringify(validTargets));
@@ -25,37 +44,65 @@ test("rejeita URLs não PostgreSQL, nomes repetidos e URLs repetidas", () => {
   assert.throws(() => parseDatabaseTargets(JSON.stringify([validTargets[0], { ...validTargets[1], url: validTargets[0].url }])), /mais de uma vez/);
 });
 
-test("faz pré-validação de todos os destinos antes de aplicar qualquer migração", () => {
-  const calls = [];
-  const runner = (_bin, args) => {
-    calls.push(args);
-    return { status: calls.length === 1 ? 1 : 0, stdout: "", stderr: "" };
-  };
-  assert.throws(() => deployDatabaseTargets(validTargets, runner), /Pré-validação/);
-  assert.equal(calls.length, 2);
-  assert.ok(calls.every((args) => args.includes("--dry-run")));
-  assert.ok(calls.every((args) => !args.includes("--yes")));
+test("aceita histórico completo com migrações novas pendentes", () => {
+  const result = validateMigrationHistory(historyOutput, "teste");
+  assert.equal(result.latestRemote, "20261226212137");
+  assert.ok(result.localVersions.has("20261227054914"));
+  assert.ok(!result.remoteVersions.has("20261227054914"));
 });
 
-test("só aplica depois de todos os dry-runs passarem", () => {
+test("bloqueia base sem histórico remoto", () => {
+  const empty = [
+    "LOCAL      │     REMOTE     │     TIME (UTC)",
+    "─────────────────┼────────────────┼──────────────────────",
+    "20261226212137 │                │"
+  ].join("\n");
+  assert.throws(() => validateMigrationHistory(empty, "teste"), /não tem histórico remoto/);
+});
+
+test("bloqueia lacunas no histórico e versões remotas desconhecidas", () => {
+  const gap = [
+    "LOCAL      │     REMOTE     │     TIME (UTC)",
+    "20261212105018 │ 20261212105018 │",
+    "20261213200000 │                │",
+    "20261214044500 │ 20261214044500 │"
+  ].join("\n");
+  assert.throws(() => validateMigrationHistory(gap, "teste"), /tem lacunas/);
+
+  const unknown = [
+    "LOCAL      │     REMOTE     │     TIME (UTC)",
+    "20261226212137 │ 20261226212137 │",
+    "                │ 20261227000000 │"
+  ].join("\n");
+  assert.throws(() => validateMigrationHistory(unknown, "teste"), /não existe na pasta local/);
+});
+
+test("faz histórico e pré-validação de todos os destinos antes de qualquer escrita", () => {
   const calls = [];
-  const runner = (_bin, args) => {
-    calls.push(args);
-    return { status: 0, stdout: "", stderr: "" };
-  };
-  deployDatabaseTargets(validTargets, runner);
+  const runner = createRunner(calls, (args) => ({
+    status: args[0] === "db" && args.includes("--dry-run") && args.some((arg) => arg.includes("db.example-one")) ? 1 : 0,
+    stdout: "",
+    stderr: ""
+  }));
+  assert.throws(() => deployDatabaseTargets(validTargets, runner), /Nenhuma migração foi aplicada/);
   assert.equal(calls.length, 4);
-  assert.ok(calls.slice(0, 2).every((args) => args.includes("--dry-run")));
-  assert.ok(calls.slice(2).every((args) => args.includes("--yes") && !args.includes("--dry-run")));
+  assert.equal(calls.filter((args) => args[0] === "migration").length, 2);
+  assert.equal(calls.filter((args) => args.includes("--dry-run")).length, 2);
+  assert.equal(calls.filter((args) => args.includes("--yes")).length, 0);
+});
+
+test("só aplica depois de todos os históricos e dry-runs passarem", () => {
+  const calls = [];
+  deployDatabaseTargets(validTargets, createRunner(calls));
+  assert.equal(calls.length, 6);
+  assert.equal(calls.filter((args) => args[0] === "migration").length, 2);
+  assert.equal(calls.filter((args) => args.includes("--dry-run")).length, 2);
+  assert.equal(calls.filter((args) => args.includes("--yes")).length, 2);
 });
 
 test("selecciona cada base pelo argumento --remote com a URL exacta", () => {
   const calls = [];
-  const runner = (_bin, args) => {
-    calls.push(args);
-    return { status: 0, stdout: "", stderr: "" };
-  };
-  deployDatabaseTargets(validTargets, runner);
+  deployDatabaseTargets(validTargets, createRunner(calls));
   for (const target of validTargets) {
     assert.ok(calls.some((args) => args.includes(`--remote=${target.url}`)));
   }
@@ -63,12 +110,12 @@ test("selecciona cada base pelo argumento --remote com a URL exacta", () => {
 
 test("tenta as restantes bases se uma aplicação falhar", () => {
   const calls = [];
-  const runner = (_bin, args) => {
-    calls.push(args);
+  const runner = createRunner(calls, (args) => {
     const isApply = args.includes("--yes");
     const isFirstTarget = args.some((arg) => arg.includes("db.example-one"));
     return { status: isApply && isFirstTarget ? 1 : 0, stdout: "", stderr: "" };
-  };
+  });
   assert.throws(() => deployDatabaseTargets(validTargets, runner), /milca/);
-  assert.equal(calls.length, 4);
+  assert.equal(calls.length, 6);
+  assert.equal(calls.filter((args) => args.includes("--yes")).length, 2);
 });
