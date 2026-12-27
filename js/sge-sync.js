@@ -1067,6 +1067,13 @@
     const queueById = new Map((queued || []).filter(item =>
       item && item.table === 'notas' && item.store === 'notas'
     ).map(item => [String(item.recordId || item.id || '').replace(/^notas\//, ''), item]));
+    // A fila em memória pode conter uma mutação mais recente cuja persistência
+    // IndexedDB falhou; preservá-la também, sem a voltar a colocar na fila activa.
+    for (const item of _localWriteQueue.values()) {
+      if (item && item.table === 'notas' && item.store === 'notas') {
+        queueById.set(String(item.id || item.recordId || ''), item);
+      }
+    }
     const notesById = new Map();
     for (const note of notes || []) if (note && note.id !== undefined) notesById.set(String(note.id), note);
     for (const item of queueById.values()) {
