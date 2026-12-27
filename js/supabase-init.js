@@ -405,7 +405,7 @@ window.SGEProjectRegistry = {
         }
         session = refreshed.data.session;
       }
-      const response = await fetch(cfg.supabaseUrl.replace(/\\/+$/, '') + '/functions/v1/sge-database-provisioner', {
+      const response = await fetch(cfg.supabaseUrl.replace(/\/+$/, '') + '/functions/v1/sge-database-provisioner', {
         method: 'POST',
         headers: {
           apikey: cfg.supabaseAnonKey,
