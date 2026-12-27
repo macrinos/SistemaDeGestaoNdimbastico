@@ -1,0 +1,75 @@
+# Configurar a aplicação automática de migrações Supabase
+
+O workflow `.github/workflows/deploy-supabase-migrations.yml` aplica as migrações versionadas em `supabase/migrations/` nas bases de dados explicitamente registadas. É executado quando alterações de migrações chegam à branch `main`, ou manualmente através de **Actions → Aplicar migrações Supabase nas bases SGE → Run workflow**.
+
+## 1. Criar o ambiente protegido
+
+No GitHub, abrir **Settings → Environments** e criar o ambiente:
+
+`production-supabase`
+
+Recomenda-se configurar revisores obrigatórios e restringir os ramos autorizados a `main`. O workflow só lê o segredo deste ambiente.
+
+## 2. Configurar as bases autorizadas
+
+No ambiente `production-supabase`, criar o segredo:
+
+`SGE_SUPABASE_DATABASE_URLS`
+
+O valor é uma lista JSON. Exemplo ilustrativo (substituir pelos dados reais de cada projecto):
+
+```json
+[
+  {
+    "name": "milca",
+    "url": "postgresql://postgres:[PASSWORD]@db.[PROJECT-REF].supabase.co:5432/postgres?sslmode=require"
+  },
+  {
+    "name": "mcn",
+    "url": "postgresql://postgres:[PASSWORD]@db.[PROJECT-REF].supabase.co:5432/postgres?sslmode=require"
+  }
+]
+```
+
+- Cada destino tem um nome único e uma URL PostgreSQL completa.
+- Adicionar uma nova base significa acrescentar um objecto à lista.
+- Não colocar URLs, palavras-passe ou chaves Supabase no repositório, em variáveis públicas, no código do navegador ou nos registos.
+- Usar a palavra-passe de base de dados apropriada e codificar caracteres especiais da URL conforme RFC 3986.
+- O segredo deve conter apenas bases que estão autorizadas a receber todas as migrações pendentes deste repositório.
+
+## 3. Como funciona a execução
+
+1. Valida o formato e a unicidade de todos os destinos.
+2. Executa `supabase db push --dry-run` em todas as bases.
+3. Se qualquer pré-validação falhar, não aplica migrações em nenhuma base.
+4. Se todas passarem, executa `supabase db push --yes` em cada base.
+5. O Supabase regista as migrações aplicadas e ignora-as em execuções posteriores.
+6. Se uma base falhar durante a aplicação, tenta as restantes e termina com erro identificando apenas os nomes dos destinos afectados.
+
+O CLI está fixado na versão 3.7.0. O workflow não usa a chave `service_role` nem executa SQL a partir do browser.
+
+## 4. Limites e operação segura
+
+- A automatização só começa depois de a alteração chegar a `main); abrir uma PR não altera bases de dados.
+- Todas as bases listadas recebem as migrações pendentes existentes na pasta `supabase/migrations/`, não apenas a migração mais recente.
+- Bases com histórico de migrações divergente ou incompleto podem falhar na pré-validação; corrigir o histórico conscientemente, nunca apagar ou reparar entradas automaticamente.
+- Bases não incluídas no segredo não são contactadas.
+- A execução manual também usa exactamente a lista configurada no segredo; não permite introduzir uma URL arbitrária pelo formulário do workflow.
+- A instalação inicial de uma base deve ter o histórico de migrações alinhado com o estado real do schema antes de activar a aplicação automática.
+
+## 5. Validação local
+
+Executar os testes específicos:
+
+```powershell
+node --check scripts/deploy_supabase_migrations.mjs
+node --test tests/deploy-supabase-migrations.test.mjs
+```
+
+Para validar apenas o segredo sem contactar bases de dados:
+
+```powershell
+$env:SGE_SUPABASE_DATABASE_URLS = '[{"name":"teste","url":"postgresql://postgres:senha@db.example.supabase.co:5432/postgres?sslmode=require"}]'
+node scripts/deploy_supabase_migrations.mjs --validate-only
+Remove-Item Env:SGE_SUPABASE_DATABASE_URLS
+```
