@@ -3352,6 +3352,15 @@
   });
 
   // ── API Pública ───────────────────────────────────────────────────
+  async function _confirmGlobalDatabaseBeforeSync() {
+    if (typeof window._sgeEnsureGlobalDatabaseCurrent === 'function') {
+      await window._sgeEnsureGlobalDatabaseCurrent();
+    }
+    if (window._SGE_GLOBAL_DB_UNVERIFIED) {
+      throw new Error('A base de dados activa ainda não foi confirmada pelo servidor central. A sincronização permanece bloqueada.');
+    }
+  }
+
   window.SGESync = {
     iniciar: async function () {
       _inicializado = false; _prevCountPendentes = -1;
@@ -3375,12 +3384,12 @@
       _pararTodosListeners();
       console.log('[SGE-SYNC] Listeners e automação parados (logout).');
     },
-    sincronizarAgora: sincronizacaoInicial,
-    sincronizarTudo,
-    sincronizarNotasIncremental,
-    sincronizarNotasImportadas,
-    flushNotasMiniPauta,
-    flushNotasPendentes,
+    sincronizarAgora: async (...args) => { await _confirmGlobalDatabaseBeforeSync(); return sincronizacaoInicial(...args); },
+    sincronizarTudo: async (...args) => { await _confirmGlobalDatabaseBeforeSync(); return sincronizarTudo(...args); },
+    sincronizarNotasIncremental: async (...args) => { await _confirmGlobalDatabaseBeforeSync(); return sincronizarNotasIncremental(...args); },
+    sincronizarNotasImportadas: async (...args) => { await _confirmGlobalDatabaseBeforeSync(); return sincronizarNotasImportadas(...args); },
+    flushNotasMiniPauta: async (...args) => { await _confirmGlobalDatabaseBeforeSync(); return flushNotasMiniPauta(...args); },
+    flushNotasPendentes: async (...args) => { await _confirmGlobalDatabaseBeforeSync(); return flushNotasPendentes(...args); },
     temAlteracoesPendentes,
     prepararGravacaoLocal: _prepareLocalWrite,
     registarAlteracao: _registerLocalWrite,
@@ -3389,6 +3398,7 @@
     registarConfigPendente,
     registarEliminacao,
     flushPendentes: async function (silent) {
+      await _confirmGlobalDatabaseBeforeSync();
       if (_miniPautaFlush) await _miniPautaFlush.catch(() => {});
       await _loadPersistedWriteQueue();
       if (_miniPautaFlush) await _miniPautaFlush.catch(() => {});
