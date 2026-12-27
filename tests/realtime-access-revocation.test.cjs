@@ -166,10 +166,15 @@ test('A quarentena comporta-se correctamente com notas atribuídas, Conselho de 
   assert.equal(result.quarantinedDeletions, 1);
   assert.ok(db.notas.some(note => note.id === 'n-allowed'));
   assert.ok(db.notas.some(note => note.id === 'n-council'));
-  for (const id of ['n-revoked', 'n-unknown', 'n-queued-diverged', 'n-memory-only']) {
+  for (const id of ['n-revoked', 'n-unknown', 'n-memory-only']) {
     assert.ok(!db.notas.some(note => note.id === id));
     assert.ok(db.access_quarantine.some(item => item.recordId === id && item.note));
   }
+  assert.ok(db.notas.some(note => note.id === 'n-queued-diverged'),
+    'a nota continua visível porque o aluno original pertence à turma atribuída');
+  assert.ok(db.access_quarantine.some(item =>
+    item.recordId === 'n-queued-diverged' && item.kind === 'note-pending-write' && item.pendingQueueItem
+  ), 'a alteração pendente com identidade fora da turma é isolada');
   assert.ok(db.access_quarantine.find(item => item.recordId === 'n-queued-diverged').pendingQueueItem);
   assert.ok(db.access_quarantine.find(item => item.recordId === 'n-memory-only').pendingQueueItem);
   assert.equal(db.sync_queue.length, 0);
