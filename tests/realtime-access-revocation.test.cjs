@@ -50,3 +50,29 @@ test('O HTML e o Service Worker invalidam os scripts e caches anteriores', () =>
   assert.match(html, /sge-auth\.js\?v=access-watch-v1-20261227/);
   assert.match(sw, /access-watch-20261227-v1/);
 });
+
+test('IndexedDB cria um store isolado para a quarentena e aumenta a versão do esquema', () => {
+  const app = read('js/app.js');
+  assert.match(app, /createObjectStore\('access_quarantine', \{keyPath:'id'\}\)/);
+  assert.match(app, /'sync_deletions','sync_queue','access_quarantine'/);
+  assert.match(app, /Math\.max\(12, info\.version/);
+});
+
+test('Notas sem atribuição são preservadas e retiradas da cache e da fila activas', () => {
+  const sync = read('js/sge-sync.js');
+  assert.match(sync, /function _teacherNoteStillAllowed/);
+  assert.match(sync, /_teacherNoteStillAllowed\(note, studentMap, assignments, council\)/);
+  assert.match(sync, /window\.dbPut\('access_quarantine', record\)/);
+  assert.match(sync, /window\.dbDelLocalOnly\('notas', item\.note\.id\)/);
+  assert.match(sync, /window\.dbDelLocalOnly\('sync_queue', 'notas\/' \+ item\.noteId\)/);
+  assert.match(sync, /quarentenarNotasSemAcesso: _quarentenarNotasSemAcesso/);
+});
+
+test('Revogação executa a quarentena antes de parar a sincronização', () => {
+  const auth = read('js/sge-auth.js');
+  const quarantine = auth.indexOf('await window.SGESync.quarentenarNotasSemAcesso');
+  const stop = auth.indexOf('window.SGESync.parar()', quarantine);
+  assert.ok(quarantine >= 0 && stop > quarantine);
+  assert.match(auth, /payload\.new\.data/);
+  assert.match(auth, /await window\.SGESync\.quarentenarNotasSemAcesso\(/);
+});
