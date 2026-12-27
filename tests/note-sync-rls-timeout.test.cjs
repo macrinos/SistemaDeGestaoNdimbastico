@@ -27,7 +27,6 @@ test('auditoria mobile conta apenas as notas acessíveis ao utilizador autentica
 
 test('RPC de leitura em lote valida identidade activa e replica atribuições e conselho de turma', () => {
   const migration = read('supabase/migrations/20261227195847_move_scoped_note_sync_rpc_to_private.sql');
-  const grants = read('supabase/migrations/20261227195242_add_scoped_note_sync_rpc.sql');
   assert.match(migration, /FUNCTION private\.sge_sync_visible_notes\(p_ano_lectivo text\)/);
   assert.match(migration, /SECURITY DEFINER/);
   assert.match(migration, /FUNCTION public\.sge_sync_visible_notes\(p_ano_lectivo text\)[\s\S]*?SECURITY INVOKER/);
@@ -42,8 +41,10 @@ test('RPC de leitura em lote valida identidade activa e replica atribuições e 
   assert.match(migration, /allowed_student_disciplines/);
   assert.match(migration, /allowed\.disciplina IS NULL/);
   assert.match(migration, /p_ano_lectivo IS NULL OR n\.data->>'anoLectivo' = p_ano_lectivo/);
-  assert.match(grants, /REVOKE ALL ON FUNCTION public\.sge_sync_visible_notes\(text\) FROM PUBLIC, anon/);
-  assert.match(grants, /GRANT EXECUTE ON FUNCTION public\.sge_sync_visible_notes\(text\) TO authenticated/);
+  assert.match(migration, /REVOKE ALL ON FUNCTION private\.sge_sync_visible_notes\(text\) FROM PUBLIC, anon/);
+  assert.match(migration, /GRANT EXECUTE ON FUNCTION private\.sge_sync_visible_notes\(text\) TO authenticated/);
+  assert.match(migration, /REVOKE ALL ON FUNCTION public\.sge_sync_visible_notes\(text\) FROM PUBLIC, anon/);
+  assert.match(migration, /GRANT EXECUTE ON FUNCTION public\.sge_sync_visible_notes\(text\) TO authenticated/);
   assert.doesNotMatch(migration, /service_role|EXECUTE IMMEDIATE/i);
 });
 
