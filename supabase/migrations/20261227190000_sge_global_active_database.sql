@@ -12,7 +12,7 @@ create table if not exists public.sge_active_database_config (
 );
 
 insert into public.sge_active_database_config (id, active_project_ref, revision)
-values (true, 'rqmkhnzuovpcgrsbbcdm', 1)
+values (true, 'tdqjtzimvnusdopnmjrs', 1)
 on conflict (id) do nothing;
 
 alter table public.sge_active_database_config enable row level security;
