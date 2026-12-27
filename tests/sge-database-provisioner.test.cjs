@@ -72,7 +72,7 @@ test('the project plan is taken from its organisation and is not sent as a depre
   assert.doesNotMatch(functionSource, /payload\.plan\s*=/);
 });
 
-test('schema installer pins the current incremental migrations and the complete 94-migration manifest', () => {
+test('schema installer pins the current incremental migrations and the complete 95-migration manifest', () => {
   assert.match(functionSource, /MIGRATION_SOURCE_COMMIT = "958f9480f1311331859bf5429dfee102b94821a2"/);
   assert.match(functionSource, /BASE_MIGRATION_SOURCE_COMMIT = "e68a307125fe4cb182e4f771e50687c61fad2a72"/);
   assert.match(functionSource, /previous\.commit !== MIGRATION_SOURCE_COMMIT \|\| previous\.base_commit !== BASE_MIGRATION_SOURCE_COMMIT/);
@@ -85,8 +85,11 @@ test('schema installer pins the current incremental migrations and the complete 
   const manifestBlock = functionSource.match(/const MIGRATION_PATHS = \[([\s\S]*?)\n\];/);
   assert.ok(manifestBlock, 'O manifesto de migrações deve estar declarado.');
   const manifestEntries = [...manifestBlock[1].matchAll(/"supabase\/migrations\/\d{14}_[^"]+\.sql"/g)].map(match => match[0]);
-  assert.equal(manifestEntries.length, 94);
-  assert.equal(new Set(manifestEntries).size, 94, 'O manifesto não pode repetir migrações.');
+  assert.equal(manifestEntries.length, 95);
+  assert.equal(new Set(manifestEntries).size, 95, 'O manifesto não pode repetir migrações.');
+  assert.ok(manifestEntries.some(path => path.includes('20261227232000_enable_realtime_access_control_tables.sql')));
+  assert.match(functionSource, /REALTIME_ACCESS_MIGRATION_SOURCE_COMMIT = "429f817214157821aecb3b2fbf82999b29e19696"/);
+  assert.match(functionSource, /if \(path === "supabase\/migrations\/20261227232000_enable_realtime_access_control_tables\.sql"\)/);
   assert.ok(manifestEntries.some(path => path.includes('20261225120000_sge_integral_backup_restore.sql')));
   assert.ok(manifestEntries.some(path => path.includes('20261226110000_academic_history_director_name.sql')));
   assert.ok(manifestEntries.some(path => path.includes('20261222235900_sge_incremental_sync_change_log.sql')));
