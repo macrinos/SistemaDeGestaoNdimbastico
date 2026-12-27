@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 
 const root = path.resolve(__dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
@@ -92,4 +93,76 @@ test('O registo em quarentena mantém a nota original e a versão pendente compl
   assert.match(sync, /pendingQueueItem: queueItem/);
   assert.match(sync, /pendingDeletion: item/);
   assert.match(sync, /verified\.note\.id/);
+});
+
+test('A quarentena comporta-se correctamente com notas atribuídas, Conselho de Classe e filas pendentes', async () => {
+  const sync = read('js/sge-sync.js');
+  const start = sync.indexOf('  // ── Quarentena local de notas cuja autorização foi retirada');
+  const end = sync.indexOf('  // ════════════════════════════════════════════════════════════════\\n  // INICIAR TODOS OS LISTENERS', start);
+  assert.ok(start >= 0 && end > start, 'bloco de quarentena encontrado');
+  const block = sync.slice(start, end);
+  const clone = value => JSON.parse(JSON.stringify(value));
+  const db = {
+    notas: [
+      { id: 'n-allowed', alunoId: 's-1', disciplina: 'Matemática' },
+      { id: 'n-revoked', alunoId: 's-2', disciplina: 'Inglês', _syncPending: true },
+      { id: 'n-council', alunoId: 's-3', disciplina: 'História' },
+      { id: 'n-unknown', alunoId: 'missing', disciplina: 'Biologia' },
+      { id: 'n-queued-diverged', alunoId: 's-1', disciplina: 'Matemática' }
+    ],
+    alunos: [
+      { id: 's-1', classe: '7', turma: 'A' },
+      { id: 's-2', classe: '8', turma: 'B' },
+      { id: 's-3', classe: '9', turma: 'C' }
+    ],
+    users: [{ id: 'teacher-1', conselhoClasse: '9', conselhoTurmas: ['C'] }],
+    sync_queue: [
+      { id: 'notas/n-revoked', table: 'notas', store: 'notas', recordId: 'n-revoked',
+        data: { id: 'n-revoked', alunoId: 's-2', disciplina: 'Inglês', _syncPending: true } },
+      { id: 'notas/n-queued-diverged', table: 'notas', store: 'notas', recordId: 'n-queued-diverged',
+        data: { id: 'n-queued-diverged', alunoId: 's-2', disciplina: 'Inglês', _syncPending: true } }
+    ],
+    sync_deletions: [
+      { id: 'notas/n-deleted', store: 'notas', table: 'notas', recordId: 'n-deleted', deletedBy: 'teacher-1' }
+    ],
+    access_quarantine: []
+  };
+  const window = {
+    dbAllStrict: async store => db[store].map(clone),
+    dbPut: async (store, row) => {
+      const index = db[store].findIndex(item => item.id === row.id);
+      if (index >= 0) db[store][index] = clone(row);
+      else db[store].push(clone(row));
+    },
+    dbGet: async (store, id) => clone(db[store].find(item => item.id === id) || null),
+    dbDelLocalOnly: async (store, id) => { db[store] = db[store].filter(item => item.id !== id); }
+  };
+  const localWriteQueue = new Map([
+    ['notas/n-revoked', {}],
+    ['notas/n-queued-diverged', {}]
+  ]);
+  const context = {
+    window,
+    _ensurePendingQueueLoaded: async () => {},
+    _localWriteQueue: localWriteQueue,
+    Map, Set, Date, String, Array, JSON
+  };
+  vm.runInNewContext(block + '\\nthis.quarantine = _quarentenarNotasSemAcesso;', context);
+  const result = await context.quarantine('teacher-1', {
+    assignments: [{ classe: '7', turma: 'A', disciplina: 'Matemática' }]
+  }, { includeCouncil: true, reason: 'teste' });
+
+  assert.equal(result.quarantinedNotes, 3);
+  assert.equal(result.quarantinedDeletions, 1);
+  assert.ok(db.notas.some(note => note.id === 'n-allowed'));
+  assert.ok(db.notas.some(note => note.id === 'n-council'));
+  for (const id of ['n-revoked', 'n-unknown', 'n-queued-diverged']) {
+    assert.ok(!db.notas.some(note => note.id === id));
+    assert.ok(db.access_quarantine.some(item => item.recordId === id && item.note));
+  }
+  assert.ok(db.access_quarantine.find(item => item.recordId === 'n-queued-diverged').pendingQueueItem);
+  assert.equal(db.sync_queue.length, 0);
+  assert.equal(db.sync_deletions.length, 0);
+  assert.ok(db.access_quarantine.some(item => item.kind === 'note-deletion' && item.pendingDeletion));
+  assert.equal(localWriteQueue.size, 0);
 });
