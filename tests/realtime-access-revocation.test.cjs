@@ -98,7 +98,7 @@ test('O registo em quarentena mantém a nota original e a versão pendente compl
 test('A quarentena comporta-se correctamente com notas atribuídas, Conselho de Classe e filas pendentes', async () => {
   const sync = read('js/sge-sync.js');
   const start = sync.indexOf('  // ── Quarentena local de notas cuja autorização foi retirada');
-  const end = sync.indexOf('  // ════════════════════════════════════════════════════════════════\\n  // INICIAR TODOS OS LISTENERS', start);
+  const end = sync.indexOf('  // ════════════════════════════════════════════════════════════════\n  // INICIAR TODOS OS LISTENERS', start);
   assert.ok(start >= 0 && end > start, 'bloco de quarentena encontrado');
   const block = sync.slice(start, end);
   const clone = value => JSON.parse(JSON.stringify(value));
