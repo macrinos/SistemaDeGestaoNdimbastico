@@ -1027,14 +1027,28 @@
     if (!student) return false;
     const classe = String(student.classe || '');
     const turma = String(student.turma || '').toUpperCase();
-    const disciplina = _normalizeTeacherDiscipline(note.disciplina);
+    // A cache de leitura contém todas as disciplinas das turmas atribuídas.
+    // A disciplina é validada separadamente quando existe uma escrita pendente.
     const teaching = assignments.some(item =>
+      item && String(item.classe || '') === classe &&
+      String(item.turma || '').toUpperCase() === turma
+    );
+    if (teaching) return true;
+    return !!(council && council.classe === classe && council.turmas.has(String(student.turma || '')));
+  }
+
+  function _teacherNoteWriteStillAllowed(note, studentsById, assignments) {
+    if (!note || !note.alunoId) return false;
+    const student = studentsById.get(String(note.alunoId));
+    if (!student) return false;
+    const classe = String(student.classe || '');
+    const turma = String(student.turma || '').toUpperCase();
+    const disciplina = _normalizeTeacherDiscipline(note.disciplina);
+    return assignments.some(item =>
       item && String(item.classe || '') === classe &&
       String(item.turma || '').toUpperCase() === turma &&
       _normalizeTeacherDiscipline(item.disciplina) === disciplina
     );
-    if (teaching) return true;
-    return !!(council && council.classe === classe && council.turmas.has(String(student.turma || '')));
   }
 
   async function _quarentenarNotasSemAcesso(userId, permissionData, options = {}) {
@@ -1073,7 +1087,13 @@
       }
     }
     const notesById = new Map();
-    for (const note of notes || []) if (note && note.id !== undefined) notesById.set(String(note.id), note);
+    const notesInCache = new Set();
+    for (const note of notes || []) {
+      if (note && note.id !== undefined) {
+        notesById.set(String(note.id), note);
+        notesInCache.add(String(note.id));
+      }
+    }
     for (const item of queueById.values()) {
       if (item && item.data && item.data.id !== undefined && !notesById.has(String(item.data.id))) {
         notesById.set(String(item.data.id), item.data);
@@ -1087,7 +1107,7 @@
         ? queueItem.data : null;
       const noteAllowed = _teacherNoteStillAllowed(note, studentMap, assignments, council);
       const queuedVersionAllowed = !queuedData ||
-        _teacherNoteStillAllowed(queuedData, studentMap, assignments, council);
+        _teacherNoteWriteStillAllowed(queuedData, studentMap, assignments);
       if (noteAllowed && queuedVersionAllowed) continue;
       const quarantineId = idUser + '/notas/' + noteId;
       const existing = await window.dbGet('access_quarantine', quarantineId);
@@ -1095,11 +1115,13 @@
         ...(existing || {}),
         id: quarantineId,
         userId: idUser,
-        kind: 'note',
+        kind: noteAllowed ? 'note-pending-write' : 'note',
         recordId: noteId,
         note: note,
         pendingQueueItem: queueItem || (existing && existing.pendingQueueItem) || null,
-        reason: String(options.reason || 'A atribuição pedagógica deixou de autorizar esta nota.'),
+        reason: String(options.reason || (noteAllowed
+          ? 'A alteração pendente deixou de estar autorizada para a disciplina.'
+          : 'A atribuição pedagógica deixou de autorizar esta nota.')),
         quarantinedAt: (existing && existing.quarantinedAt) || Date.now(),
         updatedAt: Date.now()
       };
@@ -1109,7 +1131,11 @@
           String(verified.note.id) !== noteId) {
         throw new Error('Não foi possível confirmar a preservação da nota ' + noteId + ' na quarentena.');
       }
-      toQuarantine.push({ noteId, note, queueItem, quarantineId });
+      toQuarantine.push({
+        noteId, note, queueItem, quarantineId,
+        removeNote: !noteAllowed,
+        wasInCache: notesInCache.has(noteId)
+      });
     }
 
     const pendingDeletes = (deletions || []).filter(item =>
@@ -1136,7 +1162,7 @@
     // Só remover os registos activos depois de confirmar que todas as cópias
     // foram persistidas no store privado de quarentena.
     for (const item of toQuarantine) {
-      await window.dbDelLocalOnly('notas', item.note.id);
+      if (item.removeNote) await window.dbDelLocalOnly('notas', item.note.id);
       await window.dbDelLocalOnly('sync_queue', 'notas/' + item.noteId);
       _localWriteQueue.delete('notas/' + item.noteId);
     }
@@ -1147,11 +1173,15 @@
     }
     const remaining = await window.dbAllStrict('notas');
     for (const item of toQuarantine) {
-      if ((remaining || []).some(note => note && String(note.id) === item.noteId)) {
+      const remainsActive = (remaining || []).some(note => note && String(note.id) === item.noteId);
+      if (item.removeNote && remainsActive) {
         throw new Error('A nota ' + item.noteId + ' permaneceu na cache activa após a quarentena.');
       }
+      if (!item.removeNote && item.wasInCache && !remainsActive) {
+        throw new Error('A nota ' + item.noteId + ' foi removida da cache apesar de continuar autorizada para leitura.');
+      }
       if (await window.dbGet('sync_queue', 'notas/' + item.noteId)) {
-        throw new Error('A nota ' + item.noteId + ' permaneceu na fila de sincronização após a quarentena.');
+        throw new Error('A alteração pendente da nota ' + item.noteId + ' permaneceu na fila após a quarentena.');
       }
     }
     return {
