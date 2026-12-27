@@ -50,7 +50,7 @@ O CLI está fixado na versão 3.7.0. O workflow não usa a chave `service_role` 
 
 ## 4. Limites e operação segura
 
-- A automatização só começa depois de a alteração chegar a `main); abrir uma PR não altera bases de dados.
+- A automatização só começa depois de a alteração chegar a `main`; abrir uma PR não altera bases de dados.
 - Todas as bases listadas recebem as migrações pendentes existentes na pasta `supabase/migrations/`, não apenas a migração mais recente.
 - Bases com histórico de migrações divergente ou incompleto podem falhar na pré-validação; corrigir o histórico conscientemente, nunca apagar ou reparar entradas automaticamente.
 - Bases não incluídas no segredo não são contactadas.
