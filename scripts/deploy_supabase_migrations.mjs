@@ -64,11 +64,44 @@ export function parseDatabaseTargets(raw) {
   });
 }
 
-function runCli(target, dryRun, runner) {
-  const args = ["db", "push", `--remote=${target.url}`];
-  if (dryRun) args.push("--dry-run");
-  else args.push("--yes");
+export function validateMigrationHistory(output, targetName = "base") {
+  const lines = String(output || "").split(/\r?\n/);
+  if (!lines.some((line) => line.includes("LOCAL") && line.includes("REMOTE"))) {
+    throw new Error(`Não foi possível ler o histórico de migrações da base ${targetName}.`);
+  }
 
+  const localVersions = new Set();
+  const remoteVersions = new Set();
+  for (const line of lines) {
+    if (!line.includes("│")) continue;
+    const columns = line.split("│");
+    if (columns.length < 3) continue;
+    const local = columns[0].trim();
+    const remote = columns[1].trim();
+    if (/^\\d{14}$/.test(local)) localVersions.add(local);
+    if (/^\\d{14}$/.test(remote)) remoteVersions.add(remote);
+  }
+
+  if (remoteVersions.size === 0) {
+    throw new Error(`A base ${targetName} não tem histórico remoto de migrações. É necessária uma inicialização/alinhamento controlado antes da automatização; nenhuma migração será aplicada.`);
+  }
+
+  for (const version of remoteVersions) {
+    if (!localVersions.has(version)) {
+      throw new Error(`A base ${targetName} contém a migração ${version}, que não existe na pasta local; revisão do histórico necessária.`);
+    }
+  }
+
+  const latestRemote = [...remoteVersions].sort().at(-1);
+  const missing = [...localVersions].filter((version) => version <= latestRemote && !remoteVersions.has(version)).sort();
+  if (missing.length) {
+    throw new Error(`O histórico da base ${targetName} tem lacunas antes de ${latestRemote}: ${missing.join(", ")}. Nenhuma migração será aplicada.`);
+  }
+
+  return { localVersions, remoteVersions, latestRemote };
+}
+
+function runCli(target, args, runner, operation) {
   const result = runner("supabase", args, {
     encoding: "utf8",
     maxBuffer: 8 * 1024 * 1024,
@@ -78,11 +111,12 @@ function runCli(target, dryRun, runner) {
   // Não imprimir a saída bruta do CLI: algumas versões podem incluir a URL
   // de ligação ou partes dela nas mensagens de diagnóstico.
   if (result.error) {
-    throw new Error(`Falha ao executar Supabase CLI no destino ${target.name}: ${result.error.message}`);
+    throw new Error(`Falha ao executar Supabase CLI (${operation}) no destino ${target.name}: ${result.error.message}`);
   }
   if (result.status !== 0) {
-    throw new Error(`Supabase CLI terminou com código ${result.status ?? "desconhecido"} no destino ${target.name}.`);
+    throw new Error(`Supabase CLI falhou em ${operation} no destino ${target.name} (código ${result.status ?? "desconhecido"}).`);
   }
+  return result;
 }
 
 export function deployDatabaseTargets(targets, runner = spawnSync) {
@@ -90,12 +124,16 @@ export function deployDatabaseTargets(targets, runner = spawnSync) {
     throw new Error("Não existem bases de dados configuradas.");
   }
 
-  // Pré-validar todos os destinos antes de permitir qualquer alteração.
+  // Pré-validar o histórico e o plano de todas as bases antes de qualquer escrita.
   const preflightFailures = [];
   for (const target of targets) {
     try {
+      console.log(`[Histórico] ${target.name}`);
+      const history = runCli(target, ["migration", "list", `--remote=${target.url}`], runner, "consulta do histórico");
+      validateMigrationHistory(`${history.stdout || ""}\n${history.stderr || ""}`, target.name);
+
       console.log(`[Pré-validação] ${target.name}`);
-      runCli(target, true, runner);
+      runCli(target, ["db", "push", `--remote=${target.url}`, "--dry-run"], runner, "pré-validação");
     } catch (error) {
       preflightFailures.push({ name: target.name, message: error.message });
       console.error(`[Pré-validação falhou] ${target.name}: ${error.message}`);
@@ -105,14 +143,13 @@ export function deployDatabaseTargets(targets, runner = spawnSync) {
     throw new Error(`Pré-validação falhou em: ${preflightFailures.map((item) => item.name).join(", ")}. Nenhuma migração foi aplicada.`);
   }
 
-  console.log("Pré-validação concluída em todas as bases. A iniciar aplicação.");
+  console.log("Históricos e pré-validações concluídos em todas as bases. A iniciar aplicação.");
   const failures = [];
 
-  // As bases são independentes: tentar todas e apresentar apenas os nomes que falharam.
   for (const target of targets) {
     try {
       console.log(`[Aplicação] ${target.name}`);
-      runCli(target, false, runner);
+      runCli(target, ["db", "push", `--remote=${target.url}`, "--yes"], runner, "aplicação");
     } catch (error) {
       failures.push({ name: target.name, message: error.message });
       console.error(`[Falha] ${target.name}: ${error.message}`);
