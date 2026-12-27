@@ -1233,7 +1233,7 @@
   let _priorityNotesRetryTimer = null;
   let _priorityNotesRetryDelay = 5000;
   let _miniPautaFlush = null;
-  const _RESET_GENERATION_KEY = window._sgeProjectStorageKey('sge_sync_reset_generation');
+  function _resetGenerationKey() { return window._sgeProjectStorageKey('sge_sync_reset_generation'); }
   const _RESET_GENERATION_RECHECK_MS = 15000;
   let _resetGenerationPromise = null;
   let _resetGenerationCheckedAt = 0;
@@ -1343,7 +1343,7 @@
 
       let stored = null;
       try {
-        const raw = localStorage.getItem(_RESET_GENERATION_KEY);
+        const raw = localStorage.getItem(_resetGenerationKey());
         if (raw !== null) {
           stored = Number(raw);
           if (!Number.isSafeInteger(stored) || stored < 0) {
@@ -1402,8 +1402,8 @@
           for (let i = localStorage.length - 1; i >= 0; i--) {
             const key = localStorage.key(i);
             if (key && (key.startsWith('sge_sync_pending_') ||
-                        key.startsWith(_SYNC_CURSOR_PREFIX) ||
-                        key === _SYNC_QUEUE_BACKFILL_KEY)) localStorage.removeItem(key);
+                        key.startsWith(_syncCursorPrefix()) ||
+                        key === _syncQueueBackfillKey())) localStorage.removeItem(key);
           }
         } catch (error) {
           throw new Error('Não foi possível limpar as filas locais pendentes: ' + (error.message || error));
@@ -1413,7 +1413,7 @@
         _setLastSyncAt(0);
       }
 
-      localStorage.setItem(_RESET_GENERATION_KEY, String(generation));
+      localStorage.setItem(_resetGenerationKey(), String(generation));
       _resetGenerationCheckedAt = Date.now();
       window.__SGE_RESET_GENERATION_BLOCKED = false;
       if (_resetGenerationRetryTimer) clearTimeout(_resetGenerationRetryTimer);
@@ -1486,14 +1486,14 @@
     } catch (_) { return false; }
   }
 
-  const _SYNC_CURSOR_PREFIX = window._sgeProjectStorageKey('sge_sync_change_cursor') + '_';
-  const _SYNC_QUEUE_BACKFILL_KEY = window._sgeProjectStorageKey('sge_sync_queue_backfill_v1');
+  function _syncCursorPrefix() { return window._sgeProjectStorageKey('sge_sync_change_cursor') + '_'; }
+  function _syncQueueBackfillKey() { return window._sgeProjectStorageKey('sge_sync_queue_backfill_v1'); }
 
   function _syncChangeCursorKey() {
     const user = _currentUser();
     const uid = String(user && user.id || 'anonymous').replace(/[^a-zA-Z0-9_-]/g, '_');
     const year = String((window.S && window.S.ano) || 'all').replace(/[^a-zA-Z0-9_-]/g, '_');
-    return _SYNC_CURSOR_PREFIX + uid + '_' + year;
+    return _syncCursorPrefix() + uid + '_' + year;
   }
 
   async function _readSyncChangeWatermark(client) {
@@ -1606,7 +1606,7 @@
         if (item && (item.store === 'alunos' || item.store === 'notas')) _localWriteQueue.delete(key);
       }
       const uid = String(currentUser.id).replace(/[^a-zA-Z0-9_-]/g, '_');
-      const prefix = _SYNC_CURSOR_PREFIX + uid + '_';
+      const prefix = _syncCursorPrefix() + uid + '_';
       try {
         for (let i = localStorage.length - 1; i >= 0; i--) {
           const key = localStorage.key(i);
@@ -1796,7 +1796,7 @@
     }
 
     let backfillDone = false;
-    try { backfillDone = localStorage.getItem(_SYNC_QUEUE_BACKFILL_KEY) === '1'; } catch(_) {}
+    try { backfillDone = localStorage.getItem(_syncQueueBackfillKey()) === '1'; } catch(_) {}
     if (!backfillDone && !options.skipBackfill) {
       for (const store of Object.keys(_STORE_TO_TABLE)) {
         const rows = await _dbAll(store).catch(() => []);
@@ -1811,7 +1811,7 @@
           await _persistQueueItem(item);
         }
       }
-      try { localStorage.setItem(_SYNC_QUEUE_BACKFILL_KEY, '1'); } catch(_) {}
+      try { localStorage.setItem(_syncQueueBackfillKey(), '1'); } catch(_) {}
     }
     return _localWriteQueue.size;
   }
@@ -1821,7 +1821,7 @@
       // Só fazer o backfill legado se ainda não tiver sido concluído neste
       // dispositivo; nas sessões seguintes lê apenas a fila persistida.
       let backfillDone = false;
-      try { backfillDone = localStorage.getItem(_SYNC_QUEUE_BACKFILL_KEY) === '1'; } catch (_) {}
+      try { backfillDone = localStorage.getItem(_syncQueueBackfillKey()) === '1'; } catch (_) {}
       _pendingQueueReady = _loadPersistedWriteQueue({ skipBackfill: backfillDone }).catch(error => {
         _pendingQueueReady = null;
         throw error;
@@ -1850,7 +1850,7 @@
     _localWriteQueue.set(table + '/' + id, item);
     return _persistQueueItem(item).catch(error => {
       console.error('[SGE-SYNC] Não foi possível persistir a fila local:', error);
-      try { localStorage.removeItem(_SYNC_QUEUE_BACKFILL_KEY); } catch(_) {}
+      try { localStorage.removeItem(_syncQueueBackfillKey()); } catch(_) {}
     });
   }
 
