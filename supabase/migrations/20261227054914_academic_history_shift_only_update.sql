@@ -214,10 +214,17 @@ begin
 
   if position('set shift = v_import.source_shift' in v_definition) = 0
      or position('set shift = v_import.source_shift,' in v_definition) > 0
-     or position('private.clear_academic_history_enrollment_grades(v_enrollment_id)' in v_definition) = 0
+     or (
+       position('if not v_shift_only then' in v_definition) > 0
+       and position('private.clear_academic_history_enrollment_grades(v_enrollment_id)' in v_definition) = 0
+     )
+     or (
+       position('if not v_shift_update then' in v_definition) > 0
+       and position('v_grade_count := v_grade_count + 1;' in v_definition) = 0
+     )
      or (position('if not v_shift_only then' in v_definition) = 0
          and position('if not v_shift_update then' in v_definition) = 0)
-     or position('on conflict (academic_student_id,class_code,school_year)' || E'\n' || '    do update set' in v_definition) > 0 then
+     or position('on conflict (academic_student_id,class_code,school_year)' || E'\\n' || '    do update set' in v_definition) > 0 then
     raise exception 'A função não passou a verificação estrutural da actualização exclusiva do turno.';
   end if;
 end;
