@@ -265,6 +265,28 @@ async function _sgeMobileSyncAudit() {
   const remoteAno = String(cfg.data && cfg.data[0] && cfg.data[0].data && cfg.data[0].data.v && cfg.data[0].data.v.ano || '');
   const ano = remoteAno || localAno;
   const countRemote = async (table, byYear) => {
+    if (table === 'notas') {
+      let result;
+      if (typeof client.rpc === 'function') {
+        result = await client
+          .rpc('sge_sync_visible_notes', { p_ano_lectivo: byYear ? (ano || null) : null })
+          .select('id', { count: 'exact', head: true });
+      } else {
+        let request = client.from('notas').select('id', { count: 'exact', head: true });
+        if (byYear && ano) request = request.filter('data->>anoLectivo', 'eq', ano);
+        result = await request;
+      }
+      if (result.error && (
+        result.error.code === 'PGRST202' ||
+        /could not find the function.*sge_sync_visible_notes|sge_sync_visible_notes.*schema cache/i.test(String(result.error.message || ''))
+      )) {
+        let request = client.from('notas').select('id', { count: 'exact', head: true });
+        if (byYear && ano) request = request.filter('data->>anoLectivo', 'eq', ano);
+        result = await request;
+      }
+      if (result.error) throw new Error('não foi possível contar as notas autorizadas no servidor: ' + result.error.message);
+      return Number(result.count || 0);
+    }
     let request = client.from(table).select('id', { count: 'exact', head: true });
     if (byYear && ano) request = request.filter('data->>anoLectivo', 'eq', ano);
     const { count, error } = await request;

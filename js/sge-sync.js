@@ -257,6 +257,13 @@
     return cursorKey + '_cache_verified_' + year;
   }
 
+  function _isMissingNotesSyncRpc(error) {
+    return !!error && (
+      error.code === 'PGRST202' ||
+      /could not find the function.*sge_sync_visible_notes|sge_sync_visible_notes.*schema cache/i.test(String(error.message || ''))
+    );
+  }
+
   async function _syncCacheNeedsBootstrap(client, ano) {
     for (const item of [{ table: 'alunos', store: 'alunos' }, { table: 'notas', store: 'notas' }]) {
       const local = await _dbAll(item.store);
@@ -264,12 +271,26 @@
         .filter(row => row && row.id && (!ano || String(row.anoLectivo || '') === String(ano)))
         .map(row => String(row.id)));
       let from = 0;
+      let useScopedRpc = item.table === 'notas' && typeof client.rpc === 'function';
       while (true) {
-        let request = client.from(item.table)
-          .select('id')
-          .order('id', { ascending: true });
-        if (ano) request = request.filter('data->>anoLectivo', 'eq', String(ano));
-        const { data, error } = await request.range(from, from + 499);
+        let request;
+        if (useScopedRpc) {
+          request = client.rpc('sge_sync_visible_notes', { p_ano_lectivo: ano || null })
+            .select('id')
+            .order('id', { ascending: true });
+        } else {
+          request = client.from(item.table)
+            .select('id')
+            .order('id', { ascending: true });
+          if (ano) request = request.filter('data->>anoLectivo', 'eq', String(ano));
+        }
+        let { data, error } = await request.range(from, from + 499);
+        if (useScopedRpc && _isMissingNotesSyncRpc(error)) {
+          useScopedRpc = false;
+          request = client.from('notas').select('id').order('id', { ascending: true });
+          if (ano) request = request.filter('data->>anoLectivo', 'eq', String(ano));
+          ({ data, error } = await request.range(from, from + 499));
+        }
         if (error) {
           throw new Error('Não foi possível verificar a integridade da cache de ' + item.store + ': ' + error.message);
         }
@@ -352,6 +373,39 @@
         }
       }
       const bootstrapWatermark = await _readSyncChangeWatermark(client);
+
+      const _fetchNotasVisiveis = async ano => {
+        const rows = [];
+        let from = 0;
+        let useScopedRpc = typeof client.rpc === 'function';
+        while (true) {
+          let request;
+          if (useScopedRpc) {
+            request = client.rpc('sge_sync_visible_notes', { p_ano_lectivo: ano || null })
+              .select('id,data')
+              .order('id', { ascending: true });
+          } else {
+            request = client.from('notas').select('id,data').order('id', { ascending: true });
+            if (ano) request = request.filter('data->>anoLectivo', 'eq', String(ano));
+          }
+          let { data, error } = await request.range(from, from + 499);
+          if (useScopedRpc && _isMissingNotesSyncRpc(error)) {
+            useScopedRpc = false;
+            request = client.from('notas').select('id,data').order('id', { ascending: true });
+            if (ano) request = request.filter('data->>anoLectivo', 'eq', String(ano));
+            ({ data, error } = await request.range(from, from + 499));
+          }
+          if (error) throw new Error('Falha ao carregar notas autorizadas: ' + error.message);
+          const page = data || [];
+          rows.push(...page);
+          if (page.length < 500 || rows.length >= 50000) break;
+          from += page.length;
+        }
+        return { docs: rows.map(row => ({
+          id: String(row.id),
+          data: () => ({ ...(row.data && typeof row.data === 'object' ? row.data : {}), id: String(row.id) })
+        })) };
+      };
 
       // ────────────────────────────────────────────────────────────
       // ETAPA 1 — Conectar
@@ -437,7 +491,7 @@
       // Só depois de conhecer o ano remoto consultar os dados operacionais.
       const [alunosSnap, notasSnap, usersSnap] = await Promise.all([
         _fetch('alunos', ano ? query(collection(db,'alunos'), where('anoLectivo','==',ano)) : null),
-        _fetch('notas',  ano ? query(collection(db,'notas'),  where('anoLectivo','==',ano)) : null),
+        _fetchNotasVisiveis(ano),
         _fetch('users'),
       ]);
 

@@ -11,9 +11,9 @@ const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 test('o browser recebe a versão nova do sincronizador e invalida a cache anterior', () => {
   const html = read('index.html');
   const sw = read('sw.js');
-  assert.match(html, /sge-sync\.js\?v=vip-startup-cache-v2-20261223/);
-  assert.match(html, /app\.js\?v=vip-startup-cache-v2-20261223/);
-  assert.match(sw, /sge-v6\.41-vip-startup-cache-v2-20261223/);
+  assert.match(html, /sge-sync\.js\?v=notes-rpc-v1-20261227/);
+  assert.match(html, /mobile\.js\?v=notes-rpc-v1-20261227/);
+  assert.match(sw, /global-db-switch-20261227-v1-notes-rpc-v1-20261227/);
 });
 
 test('notas normais enviam baseline por campo e não fazem confirmação por JSON.stringify integral', () => {
