@@ -2,5 +2,9 @@
 # Não associa esta pasta a uma base de dados específica.
 project_id = "sge-migrations"
 
+[functions.sge-database-provisioner]
+# A função também recebe o callback OAuth sem JWT; as acções POST validam VIP no handler.
+verify_jwt = false
+
 [functions.sge-active-database]
 verify_jwt = false
