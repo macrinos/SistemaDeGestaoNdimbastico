@@ -87,6 +87,10 @@ begin
     raise exception 'A variável de controlo de turno já existe; revisão manual necessária.';
   end if;
 
+  v_occurrences := (length(v_definition) - length(replace(v_definition, '  v_grade_count integer := 0;', ''))) / length('  v_grade_count integer := 0;');
+  if v_occurrences <> 1 then
+    raise exception 'Não foi encontrada exactamente uma declaração do contador de classificações.';
+  end if;
   v_definition := replace(
     v_definition,
     '  v_grade_count integer := 0;',
@@ -94,10 +98,10 @@ begin
     '  v_shift_only boolean := false;'
   );
 
-  if position('v_shift_only boolean := false;' in v_definition) = 0 then
-    raise exception 'Não foi possível acrescentar a variável de controlo de turno.';
+  v_occurrences := (length(v_definition) - length(replace(v_definition, '    insert into public.academic_history_enrollments (', ''))) / length('    insert into public.academic_history_enrollments (');
+  if v_occurrences <> 1 then
+    raise exception 'Não foi encontrado exactamente um ponto de inserção da matrícula.';
   end if;
-
   v_definition := replace(
     v_definition,
     '    insert into public.academic_history_enrollments (',
@@ -105,6 +109,18 @@ begin
     '    insert into public.academic_history_enrollments ('
   );
 
+  v_occurrences := (length(v_definition) - length(replace(
+    v_definition,
+    '    perform private.clear_academic_history_enrollment_grades(v_enrollment_id);' || E'\n' ||
+    E'\n' || '    for v_grade in',
+    ''
+  ))) / length(
+    '    perform private.clear_academic_history_enrollment_grades(v_enrollment_id);' || E'\n' ||
+    E'\n' || '    for v_grade in'
+  );
+  if v_occurrences <> 1 then
+    raise exception 'Não foi encontrado exactamente um bloco de substituição das classificações.';
+  end if;
   v_definition := replace(
     v_definition,
     '    perform private.clear_academic_history_enrollment_grades(v_enrollment_id);' || E'\n' ||
@@ -114,6 +130,15 @@ begin
     E'\n' || '      for v_grade in'
   );
 
+  v_occurrences := (length(v_definition) - length(replace(
+    v_definition,
+    '      v_grade_count := v_grade_count + 1;' || E'\n' ||
+    '    end loop;',
+    ''
+  ))) / length('      v_grade_count := v_grade_count + 1;' || E'\n' || '    end loop;');
+  if v_occurrences <> 1 then
+    raise exception 'Não foi encontrado exactamente o fim do ciclo de gravação das classificações.';
+  end if;
   v_definition := replace(
     v_definition,
     '      v_grade_count := v_grade_count + 1;' || E'\n' ||
@@ -125,7 +150,8 @@ begin
 
   if position('if not v_shift_only then' in v_definition) = 0
      or position('v_grade_count := v_grade_count + 1;' in v_definition) = 0
-     or position('set shift = v_import.source_shift' in v_definition) = 0 then
+     or position('set shift = v_import.source_shift' in v_definition) = 0
+     or position('on conflict (academic_student_id,class_code,school_year)' || E'\n' || '    do update set' in v_definition) > 0 then
     raise exception 'A protecção das classificações ou a actualização exclusiva do turno não foi instalada.';
   end if;
 
