@@ -265,10 +265,20 @@
         .map(row => String(row.id)));
       let from = 0;
       while (true) {
-        let request = client.from(item.table)
-          .select('id')
-          .order('id', { ascending: true });
-        if (ano) request = request.filter('data->>anoLectivo', 'eq', String(ano));
+        let request;
+        if (item.table === 'notas') {
+          if (typeof client.rpc !== 'function') {
+            throw new Error('A RPC segura sge_sync_visible_notes não está disponível nesta base de dados.');
+          }
+          request = client.rpc('sge_sync_visible_notes', { p_ano_lectivo: ano || null })
+            .select('id')
+            .order('id', { ascending: true });
+        } else {
+          request = client.from(item.table)
+            .select('id')
+            .order('id', { ascending: true });
+          if (ano) request = request.filter('data->>anoLectivo', 'eq', String(ano));
+        }
         const { data, error } = await request.range(from, from + 499);
         if (error) {
           throw new Error('Não foi possível verificar a integridade da cache de ' + item.store + ': ' + error.message);
@@ -352,6 +362,30 @@
         }
       }
       const bootstrapWatermark = await _readSyncChangeWatermark(client);
+
+      const _fetchNotasVisiveis = async ano => {
+        if (typeof client.rpc !== 'function') {
+          throw new Error('A RPC segura sge_sync_visible_notes não está disponível nesta base de dados. Aplique a migração de sincronização de notas.');
+        }
+        const rows = [];
+        let from = 0;
+        while (true) {
+          const { data, error } = await client
+            .rpc('sge_sync_visible_notes', { p_ano_lectivo: ano || null })
+            .select('id,data')
+            .order('id', { ascending: true })
+            .range(from, from + 499);
+          if (error) throw new Error('Falha ao carregar notas autorizadas: ' + error.message);
+          const page = data || [];
+          rows.push(...page);
+          if (page.length < 500 || rows.length >= 50000) break;
+          from += page.length;
+        }
+        return { docs: rows.map(row => ({
+          id: String(row.id),
+          data: () => ({ ...(row.data && typeof row.data === 'object' ? row.data : {}), id: String(row.id) })
+        })) };
+      };
 
       // ────────────────────────────────────────────────────────────
       // ETAPA 1 — Conectar
@@ -437,7 +471,7 @@
       // Só depois de conhecer o ano remoto consultar os dados operacionais.
       const [alunosSnap, notasSnap, usersSnap] = await Promise.all([
         _fetch('alunos', ano ? query(collection(db,'alunos'), where('anoLectivo','==',ano)) : null),
-        _fetch('notas',  ano ? query(collection(db,'notas'),  where('anoLectivo','==',ano)) : null),
+        _fetchNotasVisiveis(ano),
         _fetch('users'),
       ]);
 
