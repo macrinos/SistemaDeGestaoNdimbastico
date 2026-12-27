@@ -14,9 +14,10 @@ function load({ remote, local, localAno = '2026/2027' }) {
     querySelectorAll: () => [], createElement: element, head: element(), body: element(), documentElement: element(),
     readyState: 'loading' };
   // Servidor simulado: filtra por ano quando recebe .filter('data->>anoLectivo','eq',ano).
-  const client = { from(table) {
-    let year = null;
+  const makeRequest = (table, initialYear = null) => {
+    let year = initialYear;
     const request = { select: () => request, eq: () => request, limit: () => request,
+      order: () => request, range: () => request,
       filter(field, op, value) { year = value; return request; },
       then(resolve) {
         if (table === 'cfg') return resolve({ data: [{ id: 'main', data: { v: { ano: remote.ano } } }], error: null });
@@ -24,7 +25,14 @@ function load({ remote, local, localAno = '2026/2027' }) {
         return resolve({ count: rows.length, data: null, error: null });
       } };
     return request;
-  } };
+  };
+  const client = {
+    from(table) { return makeRequest(table); },
+    rpc(name, args) {
+      if (name !== 'sge_sync_visible_notes') throw new Error('RPC inesperada: ' + name);
+      return makeRequest('notas', args && args.p_ano_lectivo || null);
+    }
+  };
   const window = { S: { ano: localAno }, _SB: { db: { _supabaseClient: client } }, addEventListener: noop,
     dbAll: async store => local[store] || [], matchMedia: () => ({ matches: false, addEventListener: noop }), setTimeout: noop };
   window.window = window;
