@@ -1641,6 +1641,66 @@ async function getStatus(userId: string, config: Json | null) {
   };
 }
 
+function isPublicSupabaseKey(value: string): boolean {
+  const key = String(value || "").trim();
+  if (!key || /^sb_secret_/i.test(key)) return false;
+  if (/^sb_publishable_[A-Za-z0-9_-]+$/i.test(key)) return true;
+  const parts = key.split(".");
+  if (parts.length !== 3) return false;
+  try {
+    const encoded = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const payload = JSON.parse(atob(encoded + "=".repeat((4 - encoded.length % 4) % 4)));
+    return String(payload.role || "").toLowerCase() === "anon";
+  } catch {
+    return false;
+  }
+}
+
+async function setActiveDatabase(userId: string, projectRef: string) {
+  const ref = clean(projectRef, 100);
+  if (!/^[a-z0-9-]{8,}$/i.test(ref)) fail("Identificador da base de dados inválido.");
+
+  if (ref !== new URL(SUPABASE_URL).hostname.split(".")[0]) {
+    const { data: project, error } = await admin.from("sge_managed_projects")
+      .select("project_ref,project_name,supabase_url,status,publishable_key,health")
+      .eq("owner_user_id", userId).eq("project_ref", ref).maybeSingle();
+    if (error) throw error;
+    const health = project?.health && typeof project.health === "object" ? project.health : {};
+    if (!project || project.status !== "active" || !project.publishable_key ||
+        !isPublicSupabaseKey(String(project.publishable_key || "")) ||
+        health.provisioning_status !== "ready" || health.schema_status !== "installed" ||
+        health.functions_status !== "installed") {
+      fail("A base de destino não tem o esquema, as funções e o Administrador VIP totalmente validados.", 409);
+    }
+    let targetUrl: URL;
+    try { targetUrl = new URL(String(project.supabase_url || ("https://" + ref + ".supabase.co"))); }
+    catch { fail("O URL público da base de destino é inválido.", 409); }
+    if (targetUrl.protocol !== "https:" || targetUrl.hostname !== ref + ".supabase.co" ||
+        targetUrl.pathname !== "/" || targetUrl.search || targetUrl.hash) {
+      fail("O URL público da base de destino não corresponde ao identificador do projecto.", 409);
+    }
+  }
+
+  const { data: updated, error: updateError } = await admin.rpc("sge_set_active_database", {
+    p_project_ref: ref,
+    p_updated_by: userId
+  });
+  if (updateError) throw updateError;
+  if (!updated || updated.active_project_ref !== ref || !Number.isSafeInteger(Number(updated.revision))) {
+    fail("O servidor central não confirmou a alteração da base activa.", 500);
+  }
+
+  const { error: auditError } = await admin.from("sge_database_audit_log").insert({
+    owner_user_id: userId,
+    action: "global_active_database_changed",
+    resource_type: "project",
+    resource_id: ref,
+    metadata: { revision: updated.revision }
+  });
+  if (auditError) console.warn("[sge-database-provisioner] Não foi possível registar a auditoria da alternância global:", safeErrorDiagnostic(auditError));
+  return { active: true, project_ref: ref, revision: updated.revision, updated_at: updated.updated_at };
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders(req) });
 
@@ -1668,13 +1728,15 @@ Deno.serve(async (req: Request) => {
     if (action === "configure") {
       return json(req, 200, await configureOAuth(req, body, user.id));
     }
+    if (action === "set_active_database") {
+      return json(req, 200, await setActiveDatabase(user.id, clean(body.project_ref, 100)));
+    }
 
     const config = await requireConfigured();
     sameOrigin(req, String(config.return_url));
 
     if (action === "status") return json(req, 200, await getStatus(user.id, config));
     if (action === "connect") return json(req, 200, await startOAuth(req, user.id, config));
-
     const connectionId = clean(body.connection_id, 80);
     const connection = await getOwnedConnection(connectionId, user.id);
     bindRequestConfig(connection, config);

@@ -5,9 +5,9 @@
   const clientReady = () => window._SB && window._SB._client && window._SB._client.auth;
   let client = null;
   let booted = false;
-  const OFFLINE_CREDENTIAL_KEY = window._sgeProjectStorageKey('sge_offline_credential_v1');
-  const OFFLINE_CREDENTIALS_KEY = window._sgeProjectStorageKey('sge_offline_credentials_v1');
-  const OFFLINE_PROFILES_KEY = window._sgeProjectStorageKey('sge_offline_profiles_v1');
+  const OFFLINE_CREDENTIAL_KEY = () => window._sgeProjectStorageKey('sge_offline_credential_v1');
+  const OFFLINE_CREDENTIALS_KEY = () => window._sgeProjectStorageKey('sge_offline_credentials_v1');
+  const OFFLINE_PROFILES_KEY = () => window._sgeProjectStorageKey('sge_offline_profiles_v1');
   const OFFLINE_PROFILE_MAX_AGE = 7 * 24 * 60 * 60 * 1000;
   const PBKDF2_ITERATIONS = 600000;
 
@@ -63,20 +63,20 @@
       cachedAt: Date.now()
     };
     let records = {};
-    try { records = JSON.parse(localStorage.getItem(OFFLINE_CREDENTIALS_KEY) || '{}') || {}; } catch (_) {}
+    try { records = JSON.parse(localStorage.getItem(OFFLINE_CREDENTIALS_KEY()) || '{}') || {}; } catch (_) {}
     records[record.email] = record;
-    localStorage.setItem(OFFLINE_CREDENTIALS_KEY, JSON.stringify(records));
+    localStorage.setItem(OFFLINE_CREDENTIALS_KEY(), JSON.stringify(records));
     // Manter leitura retrocompatível com dispositivos que só tinham um registo.
-    localStorage.setItem(OFFLINE_CREDENTIAL_KEY, JSON.stringify(record));
+    localStorage.setItem(OFFLINE_CREDENTIAL_KEY(), JSON.stringify(record));
   }
 
   function readOfflineCredential(email) {
     try {
       const normalizedEmail = String(email || '').trim().toLowerCase();
       let records = {};
-      try { records = JSON.parse(localStorage.getItem(OFFLINE_CREDENTIALS_KEY) || '{}') || {}; } catch (_) {}
+      try { records = JSON.parse(localStorage.getItem(OFFLINE_CREDENTIALS_KEY()) || '{}') || {}; } catch (_) {}
       const record = records[normalizedEmail] ||
-        JSON.parse(localStorage.getItem(OFFLINE_CREDENTIAL_KEY) || 'null');
+        JSON.parse(localStorage.getItem(OFFLINE_CREDENTIAL_KEY()) || 'null');
       if (!record || record.version !== 1 || record.email !== normalizedEmail ||
           !record.userId || !record.salt || !record.verifier ||
           !Number.isSafeInteger(record.iterations) || record.iterations < 100000 ||
@@ -88,18 +88,18 @@
   function clearOfflineCredential(email) {
     try {
       const normalizedEmail = email ? String(email).trim().toLowerCase() : null;
-      let records = JSON.parse(localStorage.getItem(OFFLINE_CREDENTIALS_KEY) || '{}') || {};
+      let records = JSON.parse(localStorage.getItem(OFFLINE_CREDENTIALS_KEY()) || '{}') || {};
       if (!normalizedEmail) {
-        localStorage.removeItem(OFFLINE_CREDENTIALS_KEY);
-        localStorage.removeItem(OFFLINE_CREDENTIAL_KEY);
+        localStorage.removeItem(OFFLINE_CREDENTIALS_KEY());
+        localStorage.removeItem(OFFLINE_CREDENTIAL_KEY());
         return;
       }
       delete records[normalizedEmail];
-      localStorage.setItem(OFFLINE_CREDENTIALS_KEY, JSON.stringify(records));
-      const legacy = JSON.parse(localStorage.getItem(OFFLINE_CREDENTIAL_KEY) || 'null');
-      if (legacy && legacy.email === normalizedEmail) localStorage.removeItem(OFFLINE_CREDENTIAL_KEY);
+      localStorage.setItem(OFFLINE_CREDENTIALS_KEY(), JSON.stringify(records));
+      const legacy = JSON.parse(localStorage.getItem(OFFLINE_CREDENTIAL_KEY()) || 'null');
+      if (legacy && legacy.email === normalizedEmail) localStorage.removeItem(OFFLINE_CREDENTIAL_KEY());
     } catch (_) {
-      try { localStorage.removeItem(OFFLINE_CREDENTIAL_KEY); } catch (_) {}
+      try { localStorage.removeItem(OFFLINE_CREDENTIAL_KEY()); } catch (_) {}
     }
   }
 
@@ -148,13 +148,15 @@
     button.className = 'btn btn-s';
     button.textContent = '↩ Voltar à base principal (SGE Escolar)';
     button.style.cssText = 'position:fixed;z-index:10080;left:50%;bottom:max(16px,env(safe-area-inset-bottom,16px));transform:translateX(-50%);max-width:calc(100vw - 24px);white-space:normal;box-shadow:0 2px 12px #0003';
-    button.addEventListener('click', function () {
-      if (!window.confirm('Regressar à base principal SGE Escolar (MCN)? A sessão e os dados da outra base serão preservados.')) return;
+    button.addEventListener('click', async function () {
+      if (!window.confirm('Regressar GLOBALMENTE à base principal SGE Escolar (MCN) para todos os computadores e telemóveis? As sessões e os dados da outra base serão preservados.')) return;
+      button.disabled = true;
       try {
-        registry.activate('rqmkhnzuovpcgrsbbcdm');
+        await registry.setGlobalActive('rqmkhnzuovpcgrsbbcdm');
         window.location.reload();
       } catch (error) {
-        showError('Não foi possível regressar à base principal: ' + (error.message || error));
+        button.disabled = false;
+        showError('Não foi possível regressar globalmente à base principal: ' + (error.message || error));
       }
     });
     login.appendChild(button);
@@ -222,7 +224,7 @@
   function readOfflineProfile(userId) {
     try {
       let profiles = {};
-      try { profiles = JSON.parse(localStorage.getItem(OFFLINE_PROFILES_KEY) || '{}') || {}; } catch (_) {}
+      try { profiles = JSON.parse(localStorage.getItem(OFFLINE_PROFILES_KEY()) || '{}') || {}; } catch (_) {}
       const legacy = JSON.parse(localStorage.getItem(window._sgeProjectStorageKey('sge_offline_profile')) || 'null');
       const cached = profiles[String(userId)] ||
         (legacy && legacy.userId === userId ? legacy : null);
@@ -236,17 +238,17 @@
   function saveOfflineProfile(userId, profile, teacherExtra) {
     const cached = { userId, profile, teacherExtra, cachedAt: Date.now() };
     let profiles = {};
-    try { profiles = JSON.parse(localStorage.getItem(OFFLINE_PROFILES_KEY) || '{}') || {}; } catch (_) {}
+    try { profiles = JSON.parse(localStorage.getItem(OFFLINE_PROFILES_KEY()) || '{}') || {}; } catch (_) {}
     profiles[String(userId)] = cached;
-    localStorage.setItem(OFFLINE_PROFILES_KEY, JSON.stringify(profiles));
+    localStorage.setItem(OFFLINE_PROFILES_KEY(), JSON.stringify(profiles));
     localStorage.setItem(window._sgeProjectStorageKey('sge_offline_profile'), JSON.stringify(cached));
   }
 
   function clearOfflineProfile(userId) {
     try {
-      const profiles = JSON.parse(localStorage.getItem(OFFLINE_PROFILES_KEY) || '{}') || {};
+      const profiles = JSON.parse(localStorage.getItem(OFFLINE_PROFILES_KEY()) || '{}') || {};
       delete profiles[String(userId)];
-      localStorage.setItem(OFFLINE_PROFILES_KEY, JSON.stringify(profiles));
+      localStorage.setItem(OFFLINE_PROFILES_KEY(), JSON.stringify(profiles));
       const legacy = JSON.parse(localStorage.getItem(window._sgeProjectStorageKey('sge_offline_profile')) || 'null');
       if (!userId || (legacy && legacy.userId === userId)) localStorage.removeItem(window._sgeProjectStorageKey('sge_offline_profile'));
     } catch (_) {

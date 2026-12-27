@@ -7926,7 +7926,7 @@ async function _sgeLoadTeacherRoster(force, localOnly){
 async function _sgeGetOwnMiniPautaAssignments(force){
  const user=currentUser;
  if(!user||user.role!=='teacher')return [];
- const cacheKey='sge_teacher_assignments_'+String(user.id||'');
+ const cacheKey=window._sgeProjectStorageKey('sge_teacher_assignments')+'_'+String(user.id||'');
  const client=window._SB&&window._SB._client;
  const online=navigator.onLine!==false&&isOnline!==false&&!window.__SGE_OFFLINE_MODE;
  let assignments=[];
@@ -9319,7 +9319,7 @@ async function _concluirConselho(c, t, lista, isExame) {
     if (preview) preview.textContent = acObj.texto || texto;
     if (!window._cnEstado) window._cnEstado = {};
     window._cnEstado[vKey] = acObj;
-    try { localStorage.setItem('cn_acta_'+S.ano+'_'+c+'_'+t, JSON.stringify(acObj)); } catch(e){}
+    try { localStorage.setItem(window._sgeProjectStorageKey('cn_acta')+'_'+S.ano+'_'+c+'_'+t, JSON.stringify(acObj)); } catch(e){}
     if (btn) { btn.textContent = '🔒 Conselho concluído'; btn.disabled = true; }
     document.querySelectorAll('#cn-container .btn-cn-votado').forEach(b => { b.disabled = true; b.style.opacity = '.55'; });
     if(typeof toast==='function') toast('Conselho concluído. Acta e '+acObj.totalDisciplinasAprovadas+' decisão(ões) confirmadas no Supabase.','success',6000);
@@ -11428,9 +11428,10 @@ async function resetarSistemaEscolar() {
     // stores operacionais antes de qualquer sincronização, sem apagar a sessão.
     try { localStorage.removeItem(window._sgeProjectStorageKey('sge_reset_generation')); } catch (e) {}
     try {
+      const pendingPrefix = window._sgeProjectStorageKey('sge_sync_pending') + '_';
       for (let i = localStorage.length - 1; i >= 0; i--) {
         const key = localStorage.key(i);
-        if (key && key.startsWith('sge_sync_pending_')) localStorage.removeItem(key);
+        if (key && key.startsWith(pendingPrefix)) localStorage.removeItem(key);
       }
     } catch (e) {}
     if (btn) btn.textContent = data.success === true ? '✅ Reset concluído' : '⚠️ Reset parcial';
@@ -17913,7 +17914,7 @@ async function guardarEmojiPerfil(emoji) {
       if (!savedProfile || savedProfile.id !== uid || savedProfile.avatar_emoji !== emoji) {
         throw new Error('O Supabase não confirmou a actualização do emoji neste perfil.');
       }
-      try { localStorage.removeItem('sge_pending_profile_emoji_' + uid); } catch(e) {}
+      try { localStorage.removeItem(window._sgeProjectStorageKey('sge_pending_profile_emoji') + '_' + uid); } catch(e) {}
       (window.toast || function(){})('Emoji do perfil guardado na conta.', 'success');
     } else {
       (window.toast || function(){})('Emoji guardado neste dispositivo. Será sincronizado quando a ligação voltar.', 'success');
@@ -17923,7 +17924,7 @@ async function guardarEmojiPerfil(emoji) {
     const mensagem = String(error && (error.message || error) || '');
     const falhaRede = navigator.onLine === false || /fetch|network|timeout|offline|connection|load failed|failed to fetch/i.test(mensagem);
     if (falhaRede) {
-      try { localStorage.setItem('sge_pending_profile_emoji_' + uid, emoji); } catch(e) {}
+      try { localStorage.setItem(window._sgeProjectStorageKey('sge_pending_profile_emoji') + '_' + uid, emoji); } catch(e) {}
       (window.toast || function(){})('Ligação interrompida. O emoji ficou guardado localmente e será sincronizado quando a ligação voltar.', 'warning', 7000);
     } else {
       currentUser = { ...currentUser, emojiPerfil: emojiAnterior };
@@ -17937,7 +17938,7 @@ async function guardarEmojiPerfil(emoji) {
           cached.profile.avatar_emoji = emojiAnterior;
           localStorage.setItem(window._sgeProjectStorageKey('sge_offline_profile'), JSON.stringify(cached));
         }
-        localStorage.removeItem('sge_pending_profile_emoji_' + uid);
+        localStorage.removeItem(window._sgeProjectStorageKey('sge_pending_profile_emoji') + '_' + uid);
       } catch(e) {}
       (window.toast || function(){})('Não foi possível guardar o emoji: ' + mensagem, 'error', 7000);
     }
@@ -17945,7 +17946,7 @@ async function guardarEmojiPerfil(emoji) {
 }
 async function sincronizarEmojiPerfilPendente() {
   if (!currentUser || !currentUser.id || navigator.onLine === false || window.__SGE_OFFLINE_MODE) return false;
-  const key = 'sge_pending_profile_emoji_' + String(currentUser.id);
+  const key = window._sgeProjectStorageKey('sge_pending_profile_emoji') + '_' + String(currentUser.id);
   let emoji = null;
   try { emoji = localStorage.getItem(key); } catch(e) {}
   if (!emoji || !SGE_PROFILE_EMOJIS.includes(emoji)) return false;
@@ -18399,7 +18400,7 @@ async function _injectResetSenhaSection() {
 (function () {
   'use strict';
   const ID = 'bloqueio_notas';
-  const CACHE = 'sge_bloqueio_notas';
+  const cacheKey = () => window._sgeProjectStorageKey('sge_bloqueio_notas');
   const VALIDADE = 10000;
   let estado = normalizar(null);
   let lidoEm = 0;
@@ -18426,10 +18427,10 @@ async function _injectResetSenhaSection() {
     return raw && typeof raw.from === 'function' && !window.__SGE_OFFLINE_MODE && navigator.onLine !== false ? raw : null;
   }
   function lerCache() {
-    try { return normalizar(JSON.parse(localStorage.getItem(CACHE) || 'null')); } catch (_) { return normalizar(null); }
+    try { return normalizar(JSON.parse(localStorage.getItem(cacheKey()) || 'null')); } catch (_) { return normalizar(null); }
   }
   function guardarCache() {
-    try { localStorage.setItem(CACHE, JSON.stringify(estado)); } catch (_) { /* sem armazenamento */ }
+    try { localStorage.setItem(cacheKey(), JSON.stringify(estado)); } catch (_) { /* sem armazenamento */ }
   }
   async function ler(forcar) {
     if (!forcar && lidoEm && Date.now() - lidoEm < VALIDADE) return estado;

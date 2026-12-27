@@ -502,9 +502,9 @@ function _initMobileNav() {
       // 4. Fallback final: logout manual
       try { window.currentUser = null; } catch(e) {}
       try { window.isVip = false; } catch(e) {}
-      try { localStorage.removeItem('sge_adm_session_id'); } catch(e) {}
-      try { localStorage.removeItem('sge_current_user'); } catch(e) {}
-      try { sessionStorage.removeItem('sge_current_user'); } catch(e) {}
+      try { localStorage.removeItem(window._sgeProjectStorageKey('sge_adm_session_id')); } catch(e) {}
+      try { localStorage.removeItem(window._sgeProjectStorageKey('sge_current_user')); } catch(e) {}
+      try { sessionStorage.removeItem(window._sgeProjectStorageKey('sge_current_user')); } catch(e) {}
       var el;
       el = document.getElementById('login-email'); if(el) el.value = '';
       el = document.getElementById('login-password'); if(el) el.value = '';

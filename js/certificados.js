@@ -337,7 +337,7 @@ async function calcularMediasTodosCertificados() {
     _certMediasResultadosMemoria=resultados;
     _certMediasAnoCalculado=(typeof S==='object'&&S&&S.ano)?S.ano:(window.S&&window.S.ano)||'';
     try{
-      localStorage.setItem('sge_cert_medias_ciclo_local',JSON.stringify({
+      localStorage.setItem(window._sgeProjectStorageKey('sge_cert_medias_ciclo_local'),JSON.stringify({
         ano:_certMediasAnoCalculado,calculadoEm:new Date().toISOString(),
         resultados:_certMediasResultadosMemoria.filter(x=>x.calculo).map(x=>({aluno:{id:x.aluno.id,nome:x.aluno.nome,classe:x.aluno.classe,turma:x.aluno.turma,anoLectivo:x.aluno.anoLectivo},calculo:x.calculo}))
       }));
