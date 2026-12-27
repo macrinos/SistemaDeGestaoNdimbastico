@@ -1077,8 +1077,13 @@
 
     const toQuarantine = [];
     for (const [noteId, note] of notesById) {
-      if (_teacherNoteStillAllowed(note, studentMap, assignments, council)) continue;
       const queueItem = queueById.get(noteId) || null;
+      const queuedData = queueItem && queueItem.data && typeof queueItem.data === 'object'
+        ? queueItem.data : null;
+      const noteAllowed = _teacherNoteStillAllowed(note, studentMap, assignments, council);
+      const queuedVersionAllowed = !queuedData ||
+        _teacherNoteStillAllowed(queuedData, studentMap, assignments, council);
+      if (noteAllowed && queuedVersionAllowed) continue;
       const quarantineId = idUser + '/notas/' + noteId;
       const existing = await window.dbGet('access_quarantine', quarantineId);
       const record = {
@@ -1132,11 +1137,16 @@
     }
     for (const item of pendingDeletes) {
       await window.dbDelLocalOnly('sync_deletions', item.id);
+      const remainingDelete = await window.dbGet('sync_deletions', item.id);
+      if (remainingDelete) throw new Error('Uma eliminação pendente permaneceu activa após a quarentena.');
     }
     const remaining = await window.dbAllStrict('notas');
     for (const item of toQuarantine) {
       if ((remaining || []).some(note => note && String(note.id) === item.noteId)) {
         throw new Error('A nota ' + item.noteId + ' permaneceu na cache activa após a quarentena.');
+      }
+      if (await window.dbGet('sync_queue', 'notas/' + item.noteId)) {
+        throw new Error('A nota ' + item.noteId + ' permaneceu na fila de sincronização após a quarentena.');
       }
     }
     return {
