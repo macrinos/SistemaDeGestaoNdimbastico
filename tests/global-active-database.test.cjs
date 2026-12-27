@@ -26,8 +26,21 @@ test('só o Administrador VIP pode mudar a base global e o destino tem de estar 
   assert.match(source, /health\.provisioning_status !== "ready"/);
   assert.match(source, /health\.schema_status !== "installed"/);
   assert.match(source, /health\.functions_status !== "installed"/);
+  assert.match(source, /targetUrl\.hostname !== ref \+ "\.supabase\.co"/);
   assert.match(source, /action === "set_active_database"/);
   assert.match(source, /global_active_database_changed/);
+  const config = read('supabase/config.toml');
+  assert.match(config, /\[functions\.sge-active-database\]/);
+  assert.match(config, /verify_jwt = false/);
+});
+
+test('o Administrador VIP grava a selecção central e notifica os outros dispositivos', () => {
+  const manager = read('js/sge-database-manager.js');
+  const init = read('js/supabase-init.js');
+  assert.match(manager, /provisionerCall\('set_active_database'/);
+  assert.match(manager, /broadcastGlobalChange\(\)/);
+  assert.match(init, /channel\('sge-global-active-database'/);
+  assert.match(init, /_refreshGlobalActiveDatabase\(true\)/);
 });
 
 test('a leitura pública devolve apenas configuração pública da base activa', () => {
