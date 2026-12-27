@@ -29,6 +29,13 @@ test('Revogação bloqueia a sessão local, limpa credenciais offline e encerra 
   assert.match(auth, /else if \(window\.currentUser\) \{\s*await revokeCurrentAccess/);
 });
 
+test('A sessão é bloqueada se o canal Realtime cair depois de subscrito', () => {
+  const auth = read('js/sge-auth.js');
+  assert.match(auth, /status === 'CHANNEL_ERROR' \|\| status === 'TIMED_OUT' \|\| status === 'CLOSED'/);
+  assert.match(auth, /accessChannel === channel && accessWatchUserId === id/);
+  assert.match(auth, /revokeCurrentAccess\([\s\S]*?ligação de controlo de acesso em tempo real foi interrompida/);
+});
+
 test('A sincronização falha fechada depois de uma revogação', () => {
   const sync = read('js/sge-sync.js');
   assert.match(sync, /window\.__SGE_ACCESS_REVOKED !== true/);
