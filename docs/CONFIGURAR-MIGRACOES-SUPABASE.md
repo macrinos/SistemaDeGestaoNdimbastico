@@ -40,12 +40,13 @@ O valor é uma lista JSON. Exemplo ilustrativo (substituir pelos dados reais de 
 ## 3. Como funciona a execução
 
 1. Valida o formato e a unicidade de todos os destinos.
-2. Executa `supabase db push --dry-run` em todas as bases.
-3. Se qualquer pré-validação falhar, não aplica migrações em nenhuma base.
-4. Se todas passarem, executa `supabase db push --yes` em cada base.
-5. O Supabase regista as migrações aplicadas e ignora-as em execuções posteriores.
-6. Se uma base falhar durante a aplicação, tenta as restantes e termina com erro identificando apenas os nomes dos destinos afectados.
-7. A pré-validação reduz falhas previsíveis, mas não garante que a execução SQL vá terminar em todas as bases. Se uma falhar durante a aplicação, outras podem já ter concluído; consultar o registo do workflow e o histórico de migrações antes de repetir.
+2. Consulta `supabase migration list --remote=<URL>` e exige um histórico remoto coerente com as migrações locais: não aceita bases sem histórico, lacunas anteriores nem versões remotas sem ficheiro correspondente.
+3. Executa `supabase db push --remote=<URL> --dry-run` em todas as bases.
+4. Se qualquer consulta de histórico ou pré-validação falhar, não aplica migrações em nenhuma base.
+5. Se todas passarem, executa `supabase db push --remote=<URL> --yes` em cada base.
+6. O Supabase regista as migrações aplicadas e ignora-as em execuções posteriores.
+7. Se uma base falhar durante a aplicação, tenta as restantes e termina com erro identificando apenas os nomes dos destinos afectados.
+8. A pré-validação reduz falhas previsíveis, mas não garante que a execução SQL vá terminar em todas as bases. Se uma falhar durante a aplicação, outras podem já ter concluído; consultar o registo do workflow e o histórico de migrações antes de repetir.
 
 O CLI está fixado na versão 3.7.0. Antes da pré-validação, o workflow executa `supabase config validate`. O repositório inclui `supabase/config.toml` mínimo para o CLI localizar e validar o projecto e a pasta de migrações. O workflow não usa a chave `service_role` nem executa SQL a partir do browser.
 
@@ -53,7 +54,7 @@ O CLI está fixado na versão 3.7.0. Antes da pré-validação, o workflow execu
 
 - A automatização só começa depois de a alteração chegar a `main`; abrir uma PR não altera bases de dados.
 - Todas as bases listadas recebem as migrações pendentes existentes na pasta `supabase/migrations/`, não apenas a migração mais recente.
-- Bases com histórico de migrações divergente ou incompleto podem falhar na pré-validação; corrigir o histórico conscientemente, nunca apagar ou reparar entradas automaticamente.
+- Bases sem histórico remoto, com lacunas ou com migrações remotas sem ficheiro local são bloqueadas. A primeira instalação/regularização dessas bases tem de ser feita de forma controlada; o workflow nunca executa `migration repair` automaticamente.
 - Bases não incluídas no segredo não são contactadas.
 - A execução manual também usa exactamente a lista configurada no segredo; não permite introduzir uma URL arbitrária pelo formulário do workflow.
 - A instalação inicial de uma base deve ter o histórico de migrações alinhado com o estado real do schema antes de activar a aplicação automática.
