@@ -148,13 +148,15 @@
     button.className = 'btn btn-s';
     button.textContent = '↩ Voltar à base principal (SGE Escolar)';
     button.style.cssText = 'position:fixed;z-index:10080;left:50%;bottom:max(16px,env(safe-area-inset-bottom,16px));transform:translateX(-50%);max-width:calc(100vw - 24px);white-space:normal;box-shadow:0 2px 12px #0003';
-    button.addEventListener('click', function () {
-      if (!window.confirm('Regressar à base principal SGE Escolar (MCN)? A sessão e os dados da outra base serão preservados.')) return;
+    button.addEventListener('click', async function () {
+      if (!window.confirm('Regressar GLOBALMENTE à base principal SGE Escolar (MCN) para todos os computadores e telemóveis? As sessões e os dados da outra base serão preservados.')) return;
+      button.disabled = true;
       try {
-        registry.activate('rqmkhnzuovpcgrsbbcdm');
+        await registry.setGlobalActive('rqmkhnzuovpcgrsbbcdm');
         window.location.reload();
       } catch (error) {
-        showError('Não foi possível regressar à base principal: ' + (error.message || error));
+        button.disabled = false;
+        showError('Não foi possível regressar globalmente à base principal: ' + (error.message || error));
       }
     });
     login.appendChild(button);
