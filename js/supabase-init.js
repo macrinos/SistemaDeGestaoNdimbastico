@@ -378,8 +378,10 @@ window.SGEProjectRegistry = {
   },
   getActive: () => {
     const cfg = window._readStoredCfg();
-    return cfg ? { projectId: cfg.projectId, label: cfg.label, supabaseUrl: cfg.supabaseUrl, status: cfg.status, validationLevel: cfg.validationLevel, checkedAt: cfg.checkedAt } : null;
+    return cfg ? { projectId: cfg.projectId, label: cfg.label, supabaseUrl: cfg.supabaseUrl, status: cfg.status, validationLevel: cfg.validationLevel, checkedAt: cfg.checkedAt, globalRevision: Number(window._SGE_GLOBAL_DB_REVISION || cfg.globalRevision || 0) } : null;
   },
+  refreshGlobal: () => _refreshGlobalActiveDatabase(true),
+  broadcastGlobalChange: () => _broadcastGlobalDatabaseChange(),
   register: input => {
     const cfg = _normalizarProjectConfig(input);
     const projects = _readProjectRegistry();
