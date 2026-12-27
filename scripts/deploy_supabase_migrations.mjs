@@ -93,9 +93,18 @@ export function deployDatabaseTargets(targets, runner = spawnSync) {
   }
 
   // Pré-validar todos os destinos antes de permitir qualquer alteração.
+  const preflightFailures = [];
   for (const target of targets) {
-    console.log(`[Pré-validação] ${target.name}`);
-    runCli(target, true, runner);
+    try {
+      console.log(`[Pré-validação] ${target.name}`);
+      runCli(target, true, runner);
+    } catch (error) {
+      preflightFailures.push({ name: target.name, message: error.message });
+      console.error(`[Pré-validação falhou] ${target.name}: ${error.message}`);
+    }
+  }
+  if (preflightFailures.length) {
+    throw new Error(`Pré-validação falhou em: ${preflightFailures.map((item) => item.name).join(", ")}. Nenhuma migração foi aplicada.`);
   }
 
   console.log("Pré-validação concluída em todas as bases. A iniciar aplicação.");
