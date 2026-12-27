@@ -91,9 +91,9 @@ test('a sincronização dos professores confirma a base global e usa o registo i
   assert.match(sync, /async function _confirmGlobalDatabaseBeforeSync\(/);
   assert.match(sync, /client\.rpc\('sge_sync_change_watermark'\)/);
   assert.match(sync, /client\.from\('sge_sync_changes'\)/);
-  assert.match(sync, /sincronizarAgora: async \\(\.\.\.args\\) => \\{ await _confirmGlobalDatabaseBeforeSync\\(\\);/);
-  assert.match(sync, /sincronizarNotasIncremental: async \\(\.\.\.args\\) => \\{ await _confirmGlobalDatabaseBeforeSync\\(\\);/);
-  assert.match(sync, /flushPendentes: async function \\(silent\\) \\{\\s*await _confirmGlobalDatabaseBeforeSync\\(\\);/);
+  assert.match(sync, /sincronizarAgora: async \(\.\.\.args\) => \{ await _confirmGlobalDatabaseBeforeSync\(\);/);
+  assert.match(sync, /sincronizarNotasIncremental: async \(\.\.\.args\) => \{ await _confirmGlobalDatabaseBeforeSync\(\);/);
+  assert.match(sync, /flushPendentes: async function \(silent\) \{\s*await _confirmGlobalDatabaseBeforeSync\(\);/);
   assert.match(provisioner, /20261222235900_sge_incremental_sync_change_log\\.sql/);
 });
 
