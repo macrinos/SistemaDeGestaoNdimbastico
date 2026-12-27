@@ -19,6 +19,10 @@ test('a leitura RLS do professor é limitada à classe/turma, não à disciplina
 
   const writeFn = migration.match(/CREATE OR REPLACE FUNCTION private\.can_write_note[\s\S]*?\$function\$;/i);
   assert.equal(writeFn, null, 'a migração não substitui a validação de escrita por disciplina');
+  const originalWrite = read('supabase/migrations/20261227223000_restore_teacher_note_assignment_scope.sql');
+  assert.match(originalWrite, /private\.teacher_has_assignment\([\s\S]*?p_disciplina[\s\S]*?\)/i);
+  assert.match(originalWrite, /CREATE POLICY active_staff_insert[\s\S]*?private\.can_write_note/);
+  assert.match(originalWrite, /CREATE POLICY active_staff_update[\s\S]*?private\.can_write_note/);
 });
 
 test('a RPC de sincronização devolve todas as disciplinas apenas das turmas atribuídas', () => {
@@ -35,13 +39,13 @@ test('a RPC de sincronização devolve todas as disciplinas apenas das turmas at
   assert.match(syncFn[0], /p_ano_lectivo IS NULL OR n\.data->>'anoLectivo' = p_ano_lectivo/);
 });
 
-test('a quarentena local preserva todas as disciplinas das turmas atribuídas e bloqueia outras turmas', () => {
+test('a leitura é ao nível da turma e a escrita continua limitada à disciplina atribuída', () => {
   const sync = read('js/sge-sync.js');
-  const start = sync.indexOf('function _teacherNoteStillAllowed(');
+  const start = sync.indexOf('function _normalizeTeacherDiscipline(');
   const end = sync.indexOf('\n  async function _quarentenarNotasSemAcesso', start);
-  assert.ok(start >= 0 && end > start, 'helper de autorização de leitura encontrado');
+  assert.ok(start >= 0 && end > start, 'helpers de leitura e escrita encontrados');
   const context = { Map, Set, String };
-  vm.runInNewContext(sync.slice(start, end) + '\nthis.check = _teacherNoteStillAllowed;', context);
+  vm.runInNewContext(sync.slice(start, end) + '\nthis.checkRead = _teacherNoteStillAllowed; this.checkWrite = _teacherNoteWriteStillAllowed;', context);
   const students = new Map([
     ['a1', { id: 'a1', classe: '8', turma: 'A' }],
     ['a2', { id: 'a2', classe: '8', turma: 'A' }],
@@ -52,12 +56,14 @@ test('a quarentena local preserva todas as disciplinas das turmas atribuídas e 
   const assignments = [{ classe: '8', turma: 'A', disciplina: 'Matemática' }];
   const council = { classe: '7', turmas: new Set(['C']) };
 
-  assert.equal(context.check({ alunoId: 'a1', disciplina: 'Matemática' }, students, assignments, council), true);
-  assert.equal(context.check({ alunoId: 'a2', disciplina: 'História' }, students, assignments, council), true);
-  assert.equal(context.check({ alunoId: 'a3', disciplina: 'Matemática' }, students, assignments, council), false);
-  assert.equal(context.check({ alunoId: 'a4', disciplina: 'Matemática' }, students, assignments, council), false);
-  assert.equal(context.check({ alunoId: 'a5', disciplina: 'Biologia' }, students, assignments, council), true);
-  assert.equal(context.check({ alunoId: 'missing', disciplina: 'Matemática' }, students, assignments, council), false);
+  assert.equal(context.checkRead({ alunoId: 'a1', disciplina: 'Matemática' }, students, assignments, council), true);
+  assert.equal(context.checkRead({ alunoId: 'a2', disciplina: 'História' }, students, assignments, council), true);
+  assert.equal(context.checkWrite({ alunoId: 'a2', disciplina: 'História' }, students, assignments), false);
+  assert.equal(context.checkWrite({ alunoId: 'a2', disciplina: 'Matemática' }, students, assignments), true);
+  assert.equal(context.checkRead({ alunoId: 'a3', disciplina: 'Matemática' }, students, assignments, council), false);
+  assert.equal(context.checkRead({ alunoId: 'a4', disciplina: 'Matemática' }, students, assignments, council), false);
+  assert.equal(context.checkRead({ alunoId: 'a5', disciplina: 'Biologia' }, students, assignments, council), true);
+  assert.equal(context.checkRead({ alunoId: 'missing', disciplina: 'Matemática' }, students, assignments, council), false);
 });
 
 test('a Mini-Pauta continua a escolher apenas a disciplina seleccionada', () => {
