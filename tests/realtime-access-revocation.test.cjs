@@ -117,6 +117,7 @@ test('A quarentena comporta-se correctamente com notas atribuídas, Conselho de 
       { id: 'n-council', alunoId: 's-3', disciplina: 'História' },
       { id: 'n-unknown', alunoId: 'missing', disciplina: 'Biologia' },
       { id: 'n-queued-diverged', alunoId: 's-1', disciplina: 'Matemática' },
+      { id: 'n-pending-other-discipline', alunoId: 's-1', disciplina: 'História' },
       { id: 'n-memory-only', alunoId: 's-1', disciplina: 'Matemática' }
     ],
     alunos: [
@@ -129,7 +130,9 @@ test('A quarentena comporta-se correctamente com notas atribuídas, Conselho de 
       { id: 'notas/n-revoked', table: 'notas', store: 'notas', recordId: 'n-revoked',
         data: { id: 'n-revoked', alunoId: 's-2', disciplina: 'Inglês', _syncPending: true } },
       { id: 'notas/n-queued-diverged', table: 'notas', store: 'notas', recordId: 'n-queued-diverged',
-        data: { id: 'n-queued-diverged', alunoId: 's-2', disciplina: 'Inglês', _syncPending: true } }
+        data: { id: 'n-queued-diverged', alunoId: 's-2', disciplina: 'Inglês', _syncPending: true } },
+      { id: 'notas/n-pending-other-discipline', table: 'notas', store: 'notas', recordId: 'n-pending-other-discipline',
+        data: { id: 'n-pending-other-discipline', alunoId: 's-1', disciplina: 'História', _syncPending: true } }
     ],
     sync_deletions: [
       { id: 'notas/n-deleted', store: 'notas', table: 'notas', recordId: 'n-deleted', deletedBy: 'teacher-1' }
@@ -149,6 +152,7 @@ test('A quarentena comporta-se correctamente com notas atribuídas, Conselho de 
   const localWriteQueue = new Map([
     ['notas/n-revoked', { store: 'notas', table: 'notas', id: 'n-revoked', data: { id: 'n-revoked', alunoId: 's-2', disciplina: 'Inglês' } }],
     ['notas/n-queued-diverged', { store: 'notas', table: 'notas', id: 'n-queued-diverged', data: { id: 'n-queued-diverged', alunoId: 's-2', disciplina: 'Inglês' } }],
+    ['notas/n-pending-other-discipline', { store: 'notas', table: 'notas', id: 'n-pending-other-discipline', data: { id: 'n-pending-other-discipline', alunoId: 's-1', disciplina: 'História' } }],
     ['notas/n-memory-only', { store: 'notas', table: 'notas', id: 'n-memory-only', data: { id: 'n-memory-only', alunoId: 's-2', disciplina: 'Inglês' } }]
   ]);
   const context = {
@@ -162,7 +166,7 @@ test('A quarentena comporta-se correctamente com notas atribuídas, Conselho de 
     assignments: [{ classe: '7', turma: 'A', disciplina: 'Matemática' }]
   }, { includeCouncil: true, reason: 'teste' });
 
-  assert.equal(result.quarantinedNotes, 4);
+  assert.equal(result.quarantinedNotes, 5);
   assert.equal(result.quarantinedDeletions, 1);
   assert.ok(db.notas.some(note => note.id === 'n-allowed'));
   assert.ok(db.notas.some(note => note.id === 'n-council'));
@@ -175,6 +179,11 @@ test('A quarentena comporta-se correctamente com notas atribuídas, Conselho de 
   assert.ok(db.access_quarantine.some(item =>
     item.recordId === 'n-queued-diverged' && item.kind === 'note-pending-write' && item.pendingQueueItem
   ), 'a alteração pendente com identidade fora da turma é isolada');
+  assert.ok(db.notas.some(note => note.id === 'n-pending-other-discipline'),
+    'a nota de outra disciplina continua visível na turma atribuída');
+  assert.ok(db.access_quarantine.some(item =>
+    item.recordId === 'n-pending-other-discipline' && item.kind === 'note-pending-write'
+  ), 'a alteração pendente da disciplina não atribuída é isolada sem apagar a nota legível');
   assert.ok(db.access_quarantine.find(item => item.recordId === 'n-queued-diverged').pendingQueueItem);
   assert.ok(db.access_quarantine.find(item => item.recordId === 'n-memory-only').pendingQueueItem);
   assert.equal(db.sync_queue.length, 0);
