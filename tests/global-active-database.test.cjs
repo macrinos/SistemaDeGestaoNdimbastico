@@ -57,7 +57,7 @@ test('a leitura pública devolve apenas configuração pública da base activa',
   assert.match(source, /health\.provisioning_status !== "ready"/);
   assert.match(source, /supabaseAnonKey: publishableKey/);
   assert.match(source, /function isPublicSupabaseKey\(/);
-  assert.match(source, /payload\.role \\|\\| ""/);
+  assert.match(source, /toLowerCase\(\) === "anon"/);
   assert.doesNotMatch(source, /secret_key_secret_id|SUPABASE_SERVICE_ROLE_KEY\s*:/);
 });
 
