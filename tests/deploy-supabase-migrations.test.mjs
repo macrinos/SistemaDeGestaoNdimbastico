@@ -49,6 +49,18 @@ test("só aplica depois de todos os dry-runs passarem", () => {
   assert.ok(calls.slice(2).every((args) => args.includes("--yes") && !args.includes("--dry-run")));
 });
 
+test("selecciona cada base pelo argumento --remote com a URL exacta", () => {
+  const calls = [];
+  const runner = (_bin, args) => {
+    calls.push(args);
+    return { status: 0, stdout: "", stderr: "" };
+  };
+  deployDatabaseTargets(validTargets, runner);
+  for (const target of validTargets) {
+    assert.ok(calls.some((args) => args.includes(`--remote=${target.url}`)));
+  }
+});
+
 test("tenta as restantes bases se uma aplicação falhar", () => {
   const calls = [];
   const runner = (_bin, args) => {
