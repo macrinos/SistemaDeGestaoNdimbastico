@@ -162,6 +162,7 @@ test('final provisioning verifies Storage buckets and all access-control Realtim
   assert.match(functionSource, /_enable_sge_realtime_publication\\.sql/);
   assert.ok(functionSource.includes("20261227232000_enable_realtime_access_control_tables.sql"));
   assert.ok(functionSource.includes("ARRAY['notas', 'profiles', 'teacher_permissions']"));
+  assert.ok(functionSource.includes('endsWith("_enable_realtime_access_control_tables.sql")'));
   assert.match(functionSource, /storage_status = "verified"/);
   assert.match(functionSource, /health\\.realtime_status = Array\\.isArray[\\s\\S]*"configured_by_migration"/);
 });
