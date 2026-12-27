@@ -17,6 +17,9 @@ test('a configuração global da base activa é central e só o serviço a pode 
   assert.match(sql, /enable row level security/i);
   assert.match(sql, /revoke all on table public\.sge_active_database_config from public, anon, authenticated/i);
   assert.match(sql, /grant select, insert, update on table public\.sge_active_database_config to service_role/i);
+  assert.match(sql, /create or replace function public\.sge_set_active_database/i);
+  assert.match(sql, /revision = revision \+ 1/i);
+  assert.match(sql, /grant execute on function public\.sge_set_active_database\(text, uuid\) to service_role/i);
 });
 
 test('só o Administrador VIP pode mudar a base global e o destino tem de estar totalmente preparado', () => {
@@ -27,6 +30,7 @@ test('só o Administrador VIP pode mudar a base global e o destino tem de estar 
   assert.match(source, /health\.schema_status !== "installed"/);
   assert.match(source, /health\.functions_status !== "installed"/);
   assert.match(source, /targetUrl\.hostname !== ref \+ "\.supabase\.co"/);
+  assert.match(source, /admin\.rpc\("sge_set_active_database"/);
   assert.match(source, /action === "set_active_database"/);
   assert.match(source, /global_active_database_changed/);
   const config = read('supabase/config.toml');
