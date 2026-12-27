@@ -47,7 +47,7 @@ O valor é uma lista JSON. Exemplo ilustrativo (substituir pelos dados reais de 
 6. Se uma base falhar durante a aplicação, tenta as restantes e termina com erro identificando apenas os nomes dos destinos afectados.
 7. A pré-validação reduz falhas previsíveis, mas não garante que a execução SQL vá terminar em todas as bases. Se uma falhar durante a aplicação, outras podem já ter concluído; consultar o registo do workflow e o histórico de migrações antes de repetir.
 
-O CLI está fixado na versão 3.7.0. O workflow não usa a chave `service_role` nem executa SQL a partir do browser.
+O CLI está fixado na versão 3.7.0. Antes da pré-validação, o workflow executa `supabase config validate`. O repositório inclui `supabase/config.toml` mínimo para o CLI localizar e validar o projecto e a pasta de migrações. O workflow não usa a chave `service_role` nem executa SQL a partir do browser.
 
 ## 4. Limites e operação segura
 
@@ -65,6 +65,7 @@ Executar os testes específicos:
 ```powershell
 node --check scripts/deploy_supabase_migrations.mjs
 node --test tests/deploy-supabase-migrations.test.mjs
+supabase config validate
 ```
 
 Para validar apenas o segredo sem contactar bases de dados:
