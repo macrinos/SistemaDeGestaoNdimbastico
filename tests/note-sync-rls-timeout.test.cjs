@@ -26,10 +26,11 @@ test('auditoria mobile conta apenas as notas acessíveis ao utilizador autentica
 });
 
 test('RPC de leitura em lote valida identidade activa e replica atribuições e conselho de turma', () => {
-  const migration = read('supabase/migrations/20261227195421_allow_all_years_in_scoped_note_sync_rpc.sql');
+  const migration = read('supabase/migrations/20261227195847_move_scoped_note_sync_rpc_to_private.sql');
   const grants = read('supabase/migrations/20261227195242_add_scoped_note_sync_rpc.sql');
-  assert.match(migration, /FUNCTION public\.sge_sync_visible_notes\(p_ano_lectivo text\)/);
+  assert.match(migration, /FUNCTION private\.sge_sync_visible_notes\(p_ano_lectivo text\)/);
   assert.match(migration, /SECURITY DEFINER/);
+  assert.match(migration, /FUNCTION public\.sge_sync_visible_notes\(p_ano_lectivo text\)[\s\S]*?SECURITY INVOKER/);
   assert.match(migration, /SET search_path TO ''/);
   assert.match(migration, /p\.id = \(SELECT auth\.uid\(\)\)/);
   assert.match(migration, /p\.status = 'active'/);
