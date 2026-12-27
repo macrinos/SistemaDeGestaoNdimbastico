@@ -330,7 +330,7 @@
       if (typeof window._sgeGetCachedSupabaseDoc !== 'function') {
         throw new Error('O leitor autenticado e cacheado de cfg ainda não está disponível.');
       }
-      const remoteYear = await _syncRefreshOfficialSchoolYear(client);
+      const remoteYear = await _syncRefreshOfficialSchoolYear();
       const cursorKey = _syncChangeCursorKey();
       const cursorRaw = localStorage.getItem(cursorKey);
       const anoActivo = String(remoteYear || (window.S && window.S.ano) || '');
@@ -1714,7 +1714,7 @@
 
   // O ano lectivo é uma definição oficial da escola, não uma preferência local
   // do professor. Actualizá-lo antes de escolher o cursor ou filtrar dados.
-  async function _syncRefreshOfficialSchoolYear(client) {
+  async function _syncRefreshOfficialSchoolYear() {
     if (typeof window._sgeGetCachedSupabaseDoc !== 'function') {
       throw new Error('Não foi possível consultar a configuração oficial do ano lectivo.');
     }
