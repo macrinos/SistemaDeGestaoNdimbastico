@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 const source = fs.readFileSync(new URL('../js/mobile.js', import.meta.url), 'utf8');
 
-function load({ remote, local, localAno = '2026/2027' }) {
+function load({ remote, local, localAno = '2026/2027', rpcMissing = false, rpcAvailable = true }) {
   const noop = () => {};
   const element = () => ({ style: {}, classList: { add: noop, remove: noop, toggle: noop, contains: () => false },
     setAttribute: noop, addEventListener: noop, appendChild: noop, prepend: noop, remove: noop,
@@ -14,12 +14,13 @@ function load({ remote, local, localAno = '2026/2027' }) {
     querySelectorAll: () => [], createElement: element, head: element(), body: element(), documentElement: element(),
     readyState: 'loading' };
   // Servidor simulado: filtra por ano quando recebe .filter('data->>anoLectivo','eq',ano).
-  const makeRequest = (table, initialYear = null) => {
+  const makeRequest = (table, initialYear = null, initialError = null) => {
     let year = initialYear;
     const request = { select: () => request, eq: () => request, limit: () => request,
       order: () => request, range: () => request,
       filter(field, op, value) { year = value; return request; },
       then(resolve) {
+        if (initialError) return resolve({ count: null, data: null, error: initialError });
         if (table === 'cfg') return resolve({ data: [{ id: 'main', data: { v: { ano: remote.ano } } }], error: null });
         const rows = remote[table].filter(row => !year || row.anoLectivo === year);
         return resolve({ count: rows.length, data: null, error: null });
@@ -27,12 +28,15 @@ function load({ remote, local, localAno = '2026/2027' }) {
     return request;
   };
   const client = {
-    from(table) { return makeRequest(table); },
-    rpc(name, args) {
-      if (name !== 'sge_sync_visible_notes') throw new Error('RPC inesperada: ' + name);
-      return makeRequest('notas', args && args.p_ano_lectivo || null);
-    }
+    from(table) { return makeRequest(table); }
   };
+  if (rpcAvailable) {
+    client.rpc = (name, args) => {
+      if (name !== 'sge_sync_visible_notes') throw new Error('RPC inesperada: ' + name);
+      const error = rpcMissing ? { code: 'PGRST202', message: 'Could not find the function public.sge_sync_visible_notes in the schema cache' } : null;
+      return makeRequest('notas', args && args.p_ano_lectivo || null, error);
+    };
+  }
   const window = { S: { ano: localAno }, _SB: { db: { _supabaseClient: client } }, addEventListener: noop,
     dbAll: async store => local[store] || [], matchMedia: () => ({ matches: false, addEventListener: noop }), setTimeout: noop };
   window.window = window;
@@ -60,6 +64,15 @@ test('cache local com o ano errado não conta para o ano lectivo remoto', async 
   const audit = await win._sgeMobileSyncAudit();
   assert.equal(audit.ano, '2026/2027');
   assert.equal(audit.localAlunos, 0);
+  assert.equal(audit.complete, false);
+});
+
+test('base sem a RPC usa a leitura de notas protegida pela RLS', async () => {
+  const win = load({ remote: { ano: '2026/2027', alunos: rows(12, '2026/2027', 'a'), notas: rows(27, '2026/2027', 'n') },
+    local: { alunos: [], notas: [] }, rpcMissing: true });
+  const audit = await win._sgeMobileSyncAudit();
+  assert.equal(audit.remoteNotas, 27);
+  assert.equal(audit.remoteNotasTodas, 27);
   assert.equal(audit.complete, false);
 });
 
