@@ -17938,7 +17938,7 @@ async function guardarEmojiPerfil(emoji) {
           cached.profile.avatar_emoji = emojiAnterior;
           localStorage.setItem(window._sgeProjectStorageKey('sge_offline_profile'), JSON.stringify(cached));
         }
-        localStorage.removeItem('sge_pending_profile_emoji_' + uid);
+        localStorage.removeItem(window._sgeProjectStorageKey('sge_pending_profile_emoji') + '_' + uid);
       } catch(e) {}
       (window.toast || function(){})('Não foi possível guardar o emoji: ' + mensagem, 'error', 7000);
     }
