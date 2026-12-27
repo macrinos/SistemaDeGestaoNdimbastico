@@ -292,6 +292,7 @@ function _applyUpgrades(db, e) {
   });
   if (!db.objectStoreNames.contains('sync_deletions')) db.createObjectStore('sync_deletions', {keyPath:'id'});
   if (!db.objectStoreNames.contains('sync_queue')) db.createObjectStore('sync_queue', {keyPath:'id'});
+  if (!db.objectStoreNames.contains('access_quarantine')) db.createObjectStore('access_quarantine', {keyPath:'id'});
 }
 
 
@@ -306,7 +307,7 @@ function _openDB(version) {
 
 const _SGE_REQUIRED_STORES = [
   'alunos','notas','cfg','users','historico',
-  'sync_deletions','sync_queue'
+  'sync_deletions','sync_queue','access_quarantine'
 ];
 
 function _dbHasRequiredStores(db) {
@@ -356,7 +357,7 @@ async function initDB() {
 
     // Forçar upgrade se faltar algum store/índice ou se ainda existirem stores legados.
     const needsUpgrade = info.missing.length > 0 || !info.hasTimestampIndex || info.hasLegacyCommunicationStores;
-    const targetVersion = Math.max(11, info.version + (needsUpgrade ? 1 : 0));
+    const targetVersion = Math.max(12, info.version + (needsUpgrade ? 1 : 0));
     const db = await _openDB(targetVersion);
     const missing = _SGE_REQUIRED_STORES.filter(name => !db.objectStoreNames.contains(name));
     if (missing.length) {
