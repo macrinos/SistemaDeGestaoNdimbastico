@@ -29,7 +29,7 @@ test("faz pré-validação de todos os destinos antes de aplicar qualquer migra�
   const calls = [];
   const runner = (_bin, args) => {
     calls.push(args);
-    return { status: calls.length === 2 ? 1 : 0, stdout: "", stderr: "" };
+    return { status: calls.length === 1 ? 1 : 0, stdout: "", stderr: "" };
   };
   assert.throws(() => deployDatabaseTargets(validTargets, runner), /Pré-validação/);
   assert.equal(calls.length, 2);
