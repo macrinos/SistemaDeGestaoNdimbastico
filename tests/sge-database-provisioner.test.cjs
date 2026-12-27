@@ -159,7 +159,7 @@ test('Auth setup creates or verifies the VIP without persisting the supplied pas
 test('final provisioning verifies Storage buckets and all access-control Realtime tables', () => {
   assert.match(functionSource, /academic-year-archives/);
   assert.match(functionSource, /school-assets/);
-  assert.match(functionSource, /_enable_sge_realtime_publication\\.sql/);
+  assert.ok(functionSource.includes("_enable_sge_realtime_publication.sql"));
   assert.ok(functionSource.includes("20261227232000_enable_realtime_access_control_tables.sql"));
   assert.ok(functionSource.includes("ARRAY['notas', 'profiles', 'teacher_permissions']"));
   assert.ok(functionSource.includes('endsWith("_enable_realtime_access_control_tables.sql")'));
