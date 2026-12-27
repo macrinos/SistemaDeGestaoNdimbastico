@@ -12,9 +12,9 @@ test('sincronização inicial e verificação da cache usam RPC e fallback RLS a
   const sync = read('js/sge-sync.js');
   assert.match(sync, /client\.rpc\('sge_sync_visible_notes', \{ p_ano_lectivo: ano \|\| null \}\)/);
   assert.match(sync, /_fetchNotasVisiveis\(ano\)/);
-  assert.match(sync, /useScopedRpc = item\.table === 'notas' && typeof client\.rpc === 'function'/);\n  assert.match(sync, /useScopedRpc && _isMissingNotesSyncRpc\(error\)/);
-  assert.match(sync, /client\.from\('notas'\)\.select\('id'\)/);
+  assert.match(sync, /useScopedRpc = item\.table === 'notas' && typeof client\.rpc === 'function'/);
   assert.match(sync, /useScopedRpc && _isMissingNotesSyncRpc\(error\)/);
+  assert.match(sync, /client\.from\('notas'\)\.select\('id'\)/);
   assert.match(sync, /client\.from\('notas'\)\.select\('id,data'\)/);
   assert.match(sync, /error\.code === 'PGRST202'/);
 });
