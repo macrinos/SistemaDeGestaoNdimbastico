@@ -3264,7 +3264,7 @@
         // não esteja aberto neste dispositivo, invalidar a geração persistida
         // para impedir que a próxima abertura reutilize um turno antigo.
         const userId = String((_currentUser() && _currentUser().id) || 'anonymous').replace(/[^a-zA-Z0-9_-]/g, '_');
-        const cacheKey = 'sge:academic-history:sync-generation:' + userId;
+        const cacheKey = window._sgeProjectStorageKey('sge_academic_history_sync_generation') + ':' + userId;
         try {
           const current = Number(localStorage.getItem(cacheKey) || '0');
           localStorage.setItem(cacheKey, String(Number.isFinite(current) ? current + 1 : Date.now()));
