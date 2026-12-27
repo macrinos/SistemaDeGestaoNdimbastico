@@ -58,7 +58,7 @@ function invalidateAcademicHistoryCache(){
   return;
  }
  const userId=String(window.currentUser&&window.currentUser.id||'anonymous').replace(/[^a-zA-Z0-9_-]/g,'_');
- const key='sge:academic-history:sync-generation:'+userId;
+ const key=window._sgeProjectStorageKey('sge_academic_history_sync_generation')+':'+userId;
  try{
   const current=Number(localStorage.getItem(key)||'0');
   localStorage.setItem(key,String(Number.isFinite(current)?current+1:Date.now()));
