@@ -20,8 +20,10 @@ function loadYearRefresh(mock) {
 
 test('A sincronização aplica e persiste o ano oficial antes de usar o ano local antigo', async () => {
   const writes = [];
+  const invalidations = [];
   const window = {
     S: { ano: '2025/2026', escola: 'Escola antiga' },
+    _sgeInvalidateSupabaseReadCache(table, reason) { invalidations.push({ table, reason }); },
     _sgeGetCachedSupabaseDoc: async () => ({
       exists: () => true,
       data: () => ({
@@ -46,6 +48,7 @@ test('A sincronização aplica e persiste o ano oficial antes de usar o ano loca
   assert.equal(writes[0].store, 'cfg');
   assert.equal(writes[0].record.k, 'main');
   assert.equal(writes[0].record.v.ano, '2026/2027');
+  assert.deepEqual(invalidations, [{ table: 'cfg', reason: 'official-school-year-sync' }]);
 });
 
 test('O helper não reescreve a configuração quando o ano local já está actualizado', async () => {
