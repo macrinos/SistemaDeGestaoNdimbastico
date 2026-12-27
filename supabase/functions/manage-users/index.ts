@@ -174,7 +174,7 @@ function resolveGeneratedAccountRoster(roster:any){
  const front=force.filter((t:any)=>t.grupo==="Professores frente ao aluno");
  const direction=force.filter((t:any)=>t.grupo==="Direcção do Colégio");
  const administrative=force.filter((t:any)=>t.grupo==="Pessoal administrativo");
- if(front.length!==72||direction.length!==3||administrative.length!==9)return null;
+ if(front.length===0)return null;
  const teachers:any[]=[],linkedIds=new Set<string>();
  for(const item of front){
   const id=str(item.operacionalProfessorId,80);
@@ -698,7 +698,7 @@ Deno.serve(async(req:Request)=>{
    const {data:row,error:re}=await db.from("teachers").select("data").eq("id","main").maybeSingle();if(re)throw re;
    if(!row?.data||!Array.isArray(row.data.profs))return response(400,{error:"A lista da Força de Trabalho ainda não foi sincronizada. Abra primeiro «Gerir Professores»."});
    const roster=row.data,accountRoster=resolveGeneratedAccountRoster(roster);
-   if(!accountRoster)return response(400,{error:"Mapa incompleto ou inconsistente. Esperados: 72 professores frente ao aluno ligados a perfis operacionais únicos, 3 membros activos da Direcção e 9 funcionários administrativos activos. Não foram criadas contas."});
+   if(!accountRoster)return response(400,{error:"Mapa incompleto ou inconsistente. Verifique os registos activos da Força de Trabalho, as ligações dos professores frente ao aluno aos perfis operacionais e os nomes dos funcionários. Não foram criadas contas."});
    const {teachers,staff}=accountRoster;
    const allAuthUsers=await listAllAuthUsers(db.auth.admin,1000);
    const authByEmail=new Map(allAuthUsers.map((u:any)=>[String(u.email||"").toLowerCase(),u]));
