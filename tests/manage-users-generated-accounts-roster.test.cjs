@@ -16,7 +16,7 @@ const helper = source.slice(start, end)
 
 const sandbox = {
   str: (value, limit = 160) => String(value ?? '').trim().slice(0, limit),
-  normalizedPersonName: value => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, ''),
+  normalizedPersonName: value => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\\s+/g, ' ').trim(),
   Set, String, Array
 };
 vm.createContext(sandbox);
