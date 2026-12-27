@@ -7,7 +7,7 @@ const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts'), 'utf8');
 const start = source.indexOf('function resolveGeneratedAccountRoster(');
-const end = source.indexOf('\\nfunction normalizedNamePart(', start);
+const end = source.indexOf('\nfunction normalizedNamePart(', start);
 assert.ok(start >= 0 && end > start, 'resolveGeneratedAccountRoster não encontrada.');
 const helper = source.slice(start, end)
   .replace(/:any\[\]/g, '')
