@@ -169,4 +169,6 @@ test("migração adapta a função v_shift_update e mantém o bloqueio das class
   assert.ok(transformed.includes("if not v_shift_update then"), "a protecção das classificações deve permanecer activa");
   assert.ok(migration.includes("elsif position('v_shift_update boolean := false;' in v_definition) > 0 then"));
   assert.ok(migration.includes("if position('v_shift_only boolean := false;' in v_definition) > 0 then"));
+  assert.ok(migration.includes("position('private.clear_academic_history_enrollment_grades(v_enrollment_id)' in v_definition) = 0"));
+  assert.ok(migration.includes("position('v_grade_count := v_grade_count + 1;' in v_definition) = 0"));
 });
