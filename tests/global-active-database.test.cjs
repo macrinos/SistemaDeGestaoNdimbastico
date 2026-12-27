@@ -78,4 +78,8 @@ test('caches e filas específicas da escola não são partilhados entre projecto
   assert.match(history, /_sgeProjectStorageKey\('sge_academic_history_sync_generation'\)/);
   assert.match(yearLifecycle, /_sgeProjectStorageKey\('sge_academic_history_sync_generation'\)/);
   assert.match(certificates, /_sgeProjectStorageKey\('sge_cert_medias_ciclo_local'\)/);
+  const html = read('index.html');
+  const sw = read('sw.js');
+  assert.match(html, /global-active-db-20261227-v1/);
+  assert.match(sw, /global-db-switch-20261227-v1/);
 });
