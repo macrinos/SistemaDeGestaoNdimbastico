@@ -1718,6 +1718,11 @@
     if (typeof window._sgeGetCachedSupabaseDoc !== 'function') {
       throw new Error('Não foi possível consultar a configuração oficial do ano lectivo.');
     }
+    // A sincronização manual deve validar o ano actual no servidor, nunca
+    // aceitar uma entrada cfg/main ainda dentro do TTL da cache do navegador.
+    if (typeof window._sgeInvalidateSupabaseReadCache === 'function') {
+      window._sgeInvalidateSupabaseReadCache('cfg', 'official-school-year-sync');
+    }
     const remoteMainDoc = await window._sgeGetCachedSupabaseDoc({ col: 'cfg', id: 'main' });
     const remoteMainData = remoteMainDoc && remoteMainDoc.exists() ? remoteMainDoc.data() : null;
     const remoteSettings = remoteMainData && remoteMainData.v;
