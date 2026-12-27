@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - "supabase/migrations/**"
+      - "supabase/config.toml"
       - ".github/workflows/deploy-supabase-migrations.yml"
       - "scripts/deploy_supabase_migrations.mjs"
   workflow_dispatch:
@@ -38,6 +39,9 @@ jobs:
         uses: supabase/setup-cli@v1
         with:
           version: 3.7.0
+
+      - name: Validar configuração Supabase
+        run: supabase config validate
 
       - name: Validar e aplicar migrações
         run: node scripts/deploy_supabase_migrations.mjs
