@@ -1641,6 +1641,21 @@ async function getStatus(userId: string, config: Json | null) {
   };
 }
 
+function isPublicSupabaseKey(value: string): boolean {
+  const key = String(value || "").trim();
+  if (!key || /^sb_secret_/i.test(key)) return false;
+  if (/^sb_publishable_[A-Za-z0-9_-]+$/i.test(key)) return true;
+  const parts = key.split(".");
+  if (parts.length !== 3) return false;
+  try {
+    const encoded = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const payload = JSON.parse(atob(encoded + "=".repeat((4 - encoded.length % 4) % 4)));
+    return String(payload.role || "").toLowerCase() === "anon";
+  } catch {
+    return false;
+  }
+}
+
 async function setActiveDatabase(userId: string, projectRef: string) {
   const ref = clean(projectRef, 100);
   if (!/^[a-z0-9-]{8,}$/i.test(ref)) fail("Identificador da base de dados inválido.");
@@ -1652,7 +1667,7 @@ async function setActiveDatabase(userId: string, projectRef: string) {
     if (error) throw error;
     const health = project?.health && typeof project.health === "object" ? project.health : {};
     if (!project || project.status !== "active" || !project.publishable_key ||
-        /^sb_secret_/i.test(String(project.publishable_key || "")) ||
+        !isPublicSupabaseKey(String(project.publishable_key || "")) ||
         health.provisioning_status !== "ready" || health.schema_status !== "installed" ||
         health.functions_status !== "installed") {
       fail("A base de destino não tem o esquema, as funções e o Administrador VIP totalmente validados.", 409);
