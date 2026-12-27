@@ -33,6 +33,7 @@ test('A sessão é bloqueada se o canal Realtime cair depois de subscrito', () =
   const auth = read('js/sge-auth.js');
   assert.match(auth, /status === 'CHANNEL_ERROR' \|\| status === 'TIMED_OUT' \|\| status === 'CLOSED'/);
   assert.match(auth, /accessChannel === channel && accessWatchUserId === id/);
+  assert.match(auth, /reject\(new Error\('O canal de controlo de acesso em tempo real foi interrompido:/);
   assert.match(auth, /revokeCurrentAccess\([\s\S]*?ligação de controlo de acesso em tempo real foi interrompida/);
 });
 
