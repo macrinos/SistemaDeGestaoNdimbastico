@@ -45,6 +45,7 @@ function bindRequestConfig(owner: Json, config: Json) {
 
 const BASE_MIGRATION_SOURCE_COMMIT = "e68a307125fe4cb182e4f771e50687c61fad2a72";
 const MIGRATION_SOURCE_COMMIT = "958f9480f1311331859bf5429dfee102b94821a2";
+const REALTIME_ACCESS_MIGRATION_SOURCE_COMMIT = "429f817214157821aecb3b2fbf82999b29e19696";
 const EDGE_FUNCTION_SOURCE_COMMIT = "c68adb54ef8b7ff355dc98a08a13fa44abd22e20";
 const LEGACY_ONLY_MIGRATION_PATHS = new Set([
   "supabase/migrations/20261221094229_validate_current_student_identity.sql",
@@ -144,10 +145,14 @@ const MIGRATION_PATHS = [
   "supabase/migrations/20261225213154_sge_backup_restore_stage_idempotency.sql",
   "supabase/migrations/20261226010000_sge_restore_allow_missing_profiles.sql",
   "supabase/migrations/20261226100000_reduce_redundant_log_control_requests.sql",
-  "supabase/migrations/20261226110000_academic_history_director_name.sql"
+  "supabase/migrations/20261226110000_academic_history_director_name.sql",
+  "supabase/migrations/20261227232000_enable_realtime_access_control_tables.sql"
 ];
 
 function migrationSourceCommitForPath(path: string) {
+  if (path === "supabase/migrations/20261227232000_enable_realtime_access_control_tables.sql") {
+    return REALTIME_ACCESS_MIGRATION_SOURCE_COMMIT;
+  }
   const filename = path.split("/").pop() || path;
   const timestamp = Number(filename.slice(0, 14));
   return (Number.isFinite(timestamp) && timestamp < 20261220100000) ||
@@ -1193,14 +1198,16 @@ BEGIN
   IF to_regprocedure('public.sge_transfer_rows(text,jsonb,text)') IS NULL THEN
     RAISE EXCEPTION 'A RPC sge_transfer_rows(text,jsonb,text) não foi instalada.';
   END IF;
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_catalog.pg_publication_tables
-    WHERE pubname = 'supabase_realtime'
-      AND schemaname = 'public'
-      AND tablename = 'notas'
-  ) THEN
-    RAISE EXCEPTION 'A tabela notas não está na publicação supabase_realtime.';
-  END IF;
+  FOREACH v_table IN ARRAY ARRAY['notas', 'profiles', 'teacher_permissions'] LOOP
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_catalog.pg_publication_tables
+      WHERE pubname = 'supabase_realtime'
+        AND schemaname = 'public'
+        AND tablename = v_table
+    ) THEN
+      RAISE EXCEPTION 'A tabela public.% não está na publicação supabase_realtime.', v_table;
+    END IF;
+  END LOOP;
   IF NOT EXISTS (
     SELECT 1 FROM storage.buckets WHERE id = 'school-assets' AND public = true
   ) THEN
@@ -1537,11 +1544,12 @@ async function installAuthAndVip(connection: Json, userId: string, projectId: st
   health.storage_status = "verified";
   health.storage_buckets = bucketNames;
   health.realtime_status = Array.isArray(health.schema_install?.applied) &&
-    health.schema_install.applied.some((path: string) => path.endsWith("_enable_sge_realtime_publication.sql"))
+    health.schema_install.applied.some((path: string) => path.endsWith("_enable_sge_realtime_publication.sql")) &&
+    health.schema_install.applied.some((path: string) => path.endsWith("_enable_realtime_access_control_tables.sql"))
     ? "configured_by_migration"
     : "not_verified";
   if (health.realtime_status !== "configured_by_migration") {
-    fail("A migração da publicação Realtime não consta no manifesto aplicado.", 409);
+    fail("As migrações da publicação Realtime e do controlo de acesso não constam do manifesto aplicado.", 409);
   }
   health.provisioning_status = "ready";
   health.provisioned_at = new Date().toISOString();
