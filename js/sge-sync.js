@@ -271,9 +271,10 @@
         .filter(row => row && row.id && (!ano || String(row.anoLectivo || '') === String(ano)))
         .map(row => String(row.id)));
       let from = 0;
+      let useScopedRpc = item.table === 'notas' && typeof client.rpc === 'function';
       while (true) {
         let request;
-        if (item.table === 'notas' && typeof client.rpc === 'function') {
+        if (useScopedRpc) {
           request = client.rpc('sge_sync_visible_notes', { p_ano_lectivo: ano || null })
             .select('id')
             .order('id', { ascending: true });
@@ -284,7 +285,8 @@
           if (ano) request = request.filter('data->>anoLectivo', 'eq', String(ano));
         }
         let { data, error } = await request.range(from, from + 499);
-        if (item.table === 'notas' && _isMissingNotesSyncRpc(error)) {
+        if (useScopedRpc && _isMissingNotesSyncRpc(error)) {
+          useScopedRpc = false;
           request = client.from('notas').select('id').order('id', { ascending: true });
           if (ano) request = request.filter('data->>anoLectivo', 'eq', String(ano));
           ({ data, error } = await request.range(from, from + 499));
