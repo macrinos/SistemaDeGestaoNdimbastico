@@ -3354,7 +3354,10 @@
   // ── API Pública ───────────────────────────────────────────────────
   async function _confirmGlobalDatabaseBeforeSync() {
     if (typeof window._sgeEnsureGlobalDatabaseCurrent === 'function') {
-      await window._sgeEnsureGlobalDatabaseCurrent();
+      const current = await window._sgeEnsureGlobalDatabaseCurrent();
+      if (current === false) {
+        throw new Error('A base de dados activa mudou ou ainda não foi confirmada. A aplicação está a actualizar-se; repita a sincronização depois do recarregamento.');
+      }
     }
     if (window._SGE_GLOBAL_DB_UNVERIFIED) {
       throw new Error('A base de dados activa ainda não foi confirmada pelo servidor central. A sincronização permanece bloqueada.');
