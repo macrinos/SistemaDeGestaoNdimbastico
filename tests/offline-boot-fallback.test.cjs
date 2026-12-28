@@ -10,6 +10,8 @@ test('a confirmação da base global tem timeout e aborta o pedido pendurado', (
   assert.match(init, /new AbortController\(\)/);
   assert.match(init, /\}, 4500\)/);
   assert.match(init, /signal: controller\.signal/);
+  assert.match(init, /clearTimeout\(timeoutId\)/);
+  assert.doesNotMatch(init, /clearTimeout\(timeout\)/);
 });
 
 test('falha transitória usa configuração guardada mesmo quando navigator indica online', () => {
