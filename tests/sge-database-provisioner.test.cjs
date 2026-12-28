@@ -236,3 +236,11 @@ test('OAuth project grants distinguish all-project access from invalid grant dat
 test('OAuth refresh persists an explicit null project_refs grant instead of retaining stale restrictions', () => {
   assert.match(functionSource, /Object\.prototype\.hasOwnProperty\.call\(data, "project_refs"\)[\s\S]*\? data\.project_refs[\s\S]*: connection\.project_refs/);
 });
+
+test('status do Control Plane permanece disponível antes de configurar OAuth', () => {
+  const statusBranch = functionSource.indexOf('if (action === "status") {');
+  const oauthGuard = functionSource.indexOf('const config = await requireConfigured();', statusBranch);
+  assert.ok(statusBranch >= 0 && oauthGuard > statusBranch,
+    'A consulta de estado deve preceder a exigência de configuração OAuth.');
+  assert.match(functionSource, /const config = await getConfig\(\);\s*return json\(req, 200, await getStatus\(user\.id, config\)\);/);
+});
