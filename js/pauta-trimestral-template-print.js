@@ -221,7 +221,7 @@
   function groupOverrides(group, tri, notes, offset, includeSignatures, school) {
     const out=headerOverrides(group,tri,window.S?.ano||'',school);
     const disciplines=group.disciplinas.slice(0,12);
-    const divisor=['EJA1','EJA2'].includes(group.classe)?11:12;
+    const divisor=['EJA1','EJA2'].includes(group.classe)?Math.max(1,disciplines.length):12;
     for(let i=0;i<60;i++)for(let c=1;c<=17;c++)out[colLetters(c)+(18+i)]='';
     group.alunos.slice(offset,offset+60).forEach((student,i)=>{
       const row=18+i,isDrop=typeof window._sgeAlunoDesistidoPorNotas==='function'&&window._sgeAlunoDesistidoPorNotas(student,disciplines,notes,window.S.ano,false);
@@ -253,7 +253,7 @@
     const extraRows=Math.max(0,group.alunos.length-60),footerRow=80+extraRows;
     const out=headerOverrides(group,tri,window.S?.ano||'',school,footerRow);
     const disciplines=group.disciplinas.slice(0,12);
-    const divisor=['EJA1','EJA2'].includes(group.classe)?11:12;
+    const divisor=['EJA1','EJA2'].includes(group.classe)?Math.max(1,disciplines.length):12;
     for(let i=0;i<group.alunos.length;i++)for(let c=1;c<=17;c++)out[colLetters(c)+(18+i)]='';
     group.alunos.forEach((student,i)=>{
       const row=18+i,isDrop=typeof window._sgeAlunoDesistidoPorNotas==='function'&&window._sgeAlunoDesistidoPorNotas(student,disciplines,notes,window.S.ano,false);
