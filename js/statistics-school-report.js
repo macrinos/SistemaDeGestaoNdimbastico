@@ -264,9 +264,9 @@ function renderGroups(data){
  const allStudents=data.groups.flatMap(g=>g.students);
  const statistics=[1,2,3].map(tri=>{
   const parts=data.groups.map(g=>g.statistics.find(x=>x.tri===tri)).filter(Boolean);
-  const counts=blankCounts(),evaluated={M:0,F:0},enrolled={M:0,F:0};
+  const counts=blankCounts(),evaluated={M:0,F:0,U:0},enrolled={M:0,F:0,U:0};
   parts.forEach(p=>{
-   Object.keys(counts).forEach(k=>['M','F'].forEach(sex=>counts[k][sex]+=p.counts[k][sex]));
+   Object.keys(counts).forEach(k=>['M','F','U'].forEach(sex=>counts[k][sex]+=p.counts[k][sex]));
    ['M','F','U'].forEach(sex=>{evaluated[sex]+=p.evaluated[sex];enrolled[sex]+=p.enrolled[sex];});
   });
   const rates={approved:{},failed:{},yield:{},abandonment:{}};
@@ -359,7 +359,7 @@ async function render(){
   const data=await computeAll();
   const renderKey=data.year+'|geral|'+JSON.stringify(snapshotPayload(data));
   if(renderKey!==lastRenderedKey){renderGroups(data);lastRenderedKey=renderKey;}
-  setPersistStatus('📦 Estatísticas da turma disponíveis na cache local IndexedDB.',true);
+  setPersistStatus('📦 Estatísticas gerais disponíveis na cache local IndexedDB.',true);
  }catch(e){
   console.error('[SGE Estatística] Falha ao calcular:',e);
   setPersistStatus('⚠️ '+(e.message||e),false);
