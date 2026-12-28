@@ -263,9 +263,8 @@ async function _singleSchoolBoot() {
     window._SGE_GLOBAL_DB_UNVERIFIED = true;
     const message = String(error && (error.message || error) || '');
     const transient = navigator.onLine === false ||
-      (error && error.name === 'AbortError') ||
-      (error && error.name === 'TypeError') ||
-      /network|failed to fetch|fetch failed|timeout|timed out|temporar|connection|gateway|HTTP (408|425|429|500|502|503|504)/i.test(message);
+      (error && (error.name === 'AbortError' || error.name === 'TimeoutError' || error.name === 'TypeError')) ||
+      /network|failed to fetch|fetch failed|timeout|timed out|tempo limite|temporar|connection|gateway|HTTP (408|425|429|500|502|503|504)/i.test(message);
     if (!transient) {
       window._SGE_GLOBAL_DB_ERROR = message || 'A configuração global foi rejeitada pelo servidor central.';
       window._SGE_ACTIVE_CFG = null;
