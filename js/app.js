@@ -10750,13 +10750,23 @@ async function loadEst(options){
     let valsT1=[],valsT2=[],valsT3=[],valsFin=[];
     let best=null,worst=null,pos=0,neg=0;
     alunos.forEach(a=>{
-      if(situacoes[a.id]==='Desistido/a') return;
+      if(['Desistido/a','Falecido/a','Transferido/a'].includes(situacoes[a.id])) return;
       const n=getN_map(notasMap,a.id,d,S.ano);
-      if(n.mt1!==null) valsT1.push(n.mt1);
-      if(n.mt2!==null) valsT2.push(n.mt2);
-      if(n.mt3!==null) valsT3.push(n.mt3);
-      const mfdFinal=calcMFD(n.mt1,n.mt2,n.mt3);
-      let v = tri ? n['mt'+tri] : _sgeNotaFinalOficial(a,d,n,S.ano,mfdFinal,a.classe==='9'||a.classe==='EJA2');
+      const markFor=triNum=>{
+        let raw=n['mt'+triNum];
+        if(raw===null||raw===undefined||raw===''){
+          const mac=n['mac'+triNum],npt=n['npt'+triNum];
+          if((mac!==null&&mac!==undefined&&mac!=='')||(npt!==null&&npt!==undefined&&npt!==''))raw=calcMT(mac,npt);
+        }
+        if(raw===null||raw===undefined||raw==='')return null;
+        const number=Number(raw);return Number.isFinite(number)?number:null;
+      };
+      const mt1=markFor(1),mt2=markFor(2),mt3=markFor(3);
+      if(mt1!==null)valsT1.push(mt1);
+      if(mt2!==null)valsT2.push(mt2);
+      if(mt3!==null)valsT3.push(mt3);
+      const mfdFinal=calcMFD(mt1,mt2,mt3);
+      let v=tri?markFor(Number(tri)):_sgeNotaFinalOficial(a,d,n,S.ano,mfdFinal,a.classe==='9'||a.classe==='EJA2');
       if(v!==null){
         valsFin.push(v);
         if(v>=10) pos++; else neg++;
@@ -10824,7 +10834,7 @@ async function loadEst(options){
   const riscoCount=$('est-risco-count');
   const riscoAlunos=[];
   alunos.forEach(a=>{
-    if(situacoes[a.id]==='Desistido/a') return;
+    if(['Desistido/a','Falecido/a','Transferido/a'].includes(situacoes[a.id])) return;
     const dd2=discs(a); let neg=0;
     dd2.forEach(d=>{
       const n=getN_map(notasMap,a.id,d,S.ano);
