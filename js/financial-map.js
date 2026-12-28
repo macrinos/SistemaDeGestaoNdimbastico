@@ -24,8 +24,10 @@
     return String(value == null ? '' : value).toLowerCase().replace(/[^a-z0-9]/g, '');
   }
   function paidStatus(value) {
-    const status = normalizeName(value);
-    return ['paga', 'pago', 'sim', '1', 'true', '✓'].includes(status);
+    const raw = String(value == null ? '' : value).trim().toLowerCase();
+    if (['✓', '✔', '☑'].includes(raw)) return true;
+    const status = normalizeName(raw);
+    return ['paga', 'pago', 'sim', '1', 'true'].includes(status);
   }
   function validDateParts(year, month, day) {
     const date = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));

@@ -73,6 +73,8 @@ assert.equal(api.normalizeName('  Ána  Maria  de Carvalho '), 'ana maria de car
 assert.equal(api.normalizeProcess('5.247/6'), '52476');
 assert.equal(api.paidStatus('paga'), true);
 assert.equal(api.paidStatus('Paga'), true);
+assert.equal(api.paidStatus('✓'), true);
+assert.equal(api.paidStatus('✔'), true);
 assert.equal(api.paidStatus(''), false);
 assert.equal(api.parseDate('12.11.2026'), '2026-11-12');
 assert.equal(api.parseDate('31.02.2026'), null);
