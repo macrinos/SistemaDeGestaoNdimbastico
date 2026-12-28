@@ -146,7 +146,8 @@ const MIGRATION_PATHS = [
   "supabase/migrations/20261226010000_sge_restore_allow_missing_profiles.sql",
   "supabase/migrations/20261226100000_reduce_redundant_log_control_requests.sql",
   "supabase/migrations/20261226110000_academic_history_director_name.sql",
-  "supabase/migrations/20261227232000_enable_realtime_access_control_tables.sql"
+  "supabase/migrations/20261227232000_enable_realtime_access_control_tables.sql",
+  "supabase/migrations/20261228223000_restore_auth_vip_profile_trigger.sql"
 ];
 
 function migrationSourceCommitForPath(path: string) {
@@ -1740,10 +1741,14 @@ Deno.serve(async (req: Request) => {
       return json(req, 200, await setActiveDatabase(user.id, clean(body.project_ref, 100)));
     }
 
+    if (action === "status") {
+      const config = await getConfig();
+      return json(req, 200, await getStatus(user.id, config));
+    }
+
     const config = await requireConfigured();
     sameOrigin(req, String(config.return_url));
 
-    if (action === "status") return json(req, 200, await getStatus(user.id, config));
     if (action === "connect") return json(req, 200, await startOAuth(req, user.id, config));
     const connectionId = clean(body.connection_id, 80);
     const connection = await getOwnedConnection(connectionId, user.id);

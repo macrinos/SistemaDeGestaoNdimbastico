@@ -14,10 +14,15 @@
       String(user.email || '').trim().toLowerCase() === VIP_EMAIL;
   }
 
+  function controlPlaneProjectId() {
+    const config = window.SGEProjectRegistry && window.SGEProjectRegistry.getControlPlaneConfig
+      ? window.SGEProjectRegistry.getControlPlaneConfig()
+      : null;
+    return String(config && config.projectId || 'tdqjtzimvnusdopnmjrs');
+  }
+
   function isVipSetupComplete(project, managedProject) {
-    // A MCN é a base principal preexistente; o Control Plane não consegue
-    // inferir o seu provisionamento pelo marcador usado nas bases novas.
-    return project.projectId === 'rqmkhnzuovpcgrsbbcdm' ||
+    return project.projectId === controlPlaneProjectId() ||
       managedProject?.health?.provisioning_status === 'ready';
   }
 
@@ -114,7 +119,7 @@
       actions.appendChild(activate);
     }
 
-    if (project.projectId !== activeId && project.projectId !== 'rqmkhnzuovpcgrsbbcdm') {
+    if (project.projectId !== activeId && project.projectId !== controlPlaneProjectId() && project.projectId !== 'rqmkhnzuovpcgrsbbcdm') {
       const remove = el('button', 'btn btn-d btn-sm', 'Remover ligação');
       remove.type = 'button';
       remove.addEventListener('click', () => {
@@ -245,29 +250,110 @@
     email.focus();
   }
 
-  async function beginSwitch(project, root) {
-    try {
-      // A MCN é o próprio Control Plane e não precisa de existir na lista
-      // de projectos provisionados para poder ser destino da alternância.
-      if (project.projectId === 'rqmkhnzuovpcgrsbbcdm') {
-        await switchProject(project, root);
-        return;
-      }
-
-      const controlPlane = await provisionerCall('status');
-      const managedProject = (controlPlane.projects || []).find(item => item.project_ref === project.projectId);
-      if (!managedProject) {
-        throw new Error('Este projecto não está associado ao Control Plane do gestor. Regista-o e conclui o provisionamento antes de alternar.');
-      }
+  async function ensureManagedProject(project, controlPlane) {
+    let managedProject = (controlPlane.projects || []).find(item => item.project_ref === project.projectId);
+    if (managedProject) {
       const connection = (controlPlane.connections || []).find(item =>
         item.id === managedProject.connection_id && !item.revoked_at
       );
       if (!connection) throw new Error('A ligação OAuth que gere este projecto não está disponível. Volta a ligar a conta Supabase.');
-      if (managedProject.status !== 'active' || !isSgeSchemaInstalled(managedProject)) {
-        throw new Error('Antes de configurar o Administrador VIP, conclui e valida a instalação do esquema SGE neste projecto.');
+      return { controlPlane, managedProject, connection };
+    }
+
+    if (!controlPlane.configured) {
+      throw new Error('O Control Plane MILCA ainda não tem OAuth configurado. Configura a OAuth App no painel de provisionamento antes de alternar.');
+    }
+    const connections = (controlPlane.connections || []).filter(item => !item.revoked_at);
+    if (!connections.length) {
+      throw new Error('Ainda não existe uma ligação OAuth activa na MILCA. Liga primeiro a conta Supabase que tem acesso ao projecto de destino.');
+    }
+
+    let lastError = null;
+    for (const candidate of connections) {
+      try {
+        const available = await provisionerCall('list_existing_projects', { connection_id: candidate.id });
+        if (!(available.projects || []).some(item => item.ref === project.projectId)) continue;
+
+        await provisionerCall('register_existing_project', {
+          connection_id: candidate.id,
+          project_ref: project.projectId
+        });
+        const refreshed = await provisionerCall('status');
+        managedProject = (refreshed.projects || []).find(item => item.project_ref === project.projectId);
+        const connection = managedProject && (refreshed.connections || []).find(item =>
+          item.id === managedProject.connection_id && !item.revoked_at
+        );
+        if (!managedProject || !connection) {
+          throw new Error('O projecto foi registado, mas o Control Plane não devolveu a associação esperada. Actualiza o estado e tenta novamente.');
+        }
+        return { controlPlane: refreshed, managedProject, connection };
+      } catch (error) {
+        lastError = error;
+      }
+    }
+
+    if (lastError) {
+      throw new Error('Não foi possível registar automaticamente o projecto no Control Plane MILCA: ' + (lastError.message || lastError));
+    }
+    throw new Error('O projecto ' + project.projectId + ' não aparece em nenhuma ligação OAuth autorizada na MILCA. Confirma que a conta ligada tem acesso a este projecto.');
+  }
+
+  async function beginSwitch(project, root) {
+    try {
+      // A MILCA é o próprio Control Plane e não precisa de existir na lista
+      // de projectos provisionados para poder ser destino da alternância.
+      if (project.projectId === controlPlaneProjectId()) {
+        await switchProject(project, root);
+        return;
       }
 
-      const functionsReady = areSgeFunctionsInstalled(managedProject);
+      let controlPlane = await provisionerCall('status');
+      const resolved = await ensureManagedProject(project, controlPlane);
+      controlPlane = resolved.controlPlane;
+      let managedProject = resolved.managedProject;
+      let connection = resolved.connection;
+      if (managedProject.status !== 'active') {
+        throw new Error('O projecto Supabase não está ACTIVE_HEALTHY. Resolve o estado do projecto antes de alternar.');
+      }
+
+      if (!isSgeSchemaInstalled(managedProject)) {
+        const verification = await provisionerCall('verify_manual_schema', {
+          connection_id: connection.id,
+          project_id: managedProject.id
+        });
+        if (!verification.verified) {
+          throw new Error('O Control Plane não confirmou a instalação do esquema SGE neste projecto.');
+        }
+        controlPlane = await provisionerCall('status');
+        managedProject = (controlPlane.projects || []).find(item => item.project_ref === project.projectId);
+        connection = managedProject && (controlPlane.connections || []).find(item =>
+          item.id === managedProject.connection_id && !item.revoked_at
+        );
+        if (!managedProject || !connection || !isSgeSchemaInstalled(managedProject)) {
+          throw new Error('A verificação SQL terminou, mas o estado actualizado do projecto não confirmou o esquema SGE.');
+        }
+      }
+
+      let functionsReady = areSgeFunctionsInstalled(managedProject);
+      if (!functionsReady) {
+        const installation = await provisionerCall('install_functions', {
+          connection_id: connection.id,
+          project_id: managedProject.id
+        });
+        if (!installation.progress?.done) {
+          throw new Error(installation.progress?.last_error || 'A instalação das Edge Functions SGE não foi concluída.');
+        }
+        controlPlane = await provisionerCall('status');
+        managedProject = (controlPlane.projects || []).find(item => item.project_ref === project.projectId);
+        connection = managedProject && (controlPlane.connections || []).find(item =>
+          item.id === managedProject.connection_id && !item.revoked_at
+        );
+        functionsReady = !!managedProject && areSgeFunctionsInstalled(managedProject);
+        if (!managedProject || !connection || !functionsReady) {
+          throw new Error('A instalação terminou, mas o Control Plane não confirmou manage-users e reset-system como instaladas.');
+        }
+      }
+
       if (isVipSetupComplete(project, managedProject)) {
         if (!functionsReady) {
           throw new Error('O Administrador VIP já está configurado, mas faltam as Edge Functions manage-users/reset-system. Instala-as no painel «Provisionamento automático de projectos Supabase» antes de alternar.');
@@ -295,7 +381,7 @@
 
     let managedProject = null;
     let connection = null;
-    if (project.projectId !== 'rqmkhnzuovpcgrsbbcdm') {
+    if (project.projectId !== controlPlaneProjectId()) {
       const controlPlane = await provisionerCall('status');
       managedProject = (controlPlane.projects || []).find(item => item.project_ref === project.projectId);
       if (!managedProject) {
@@ -372,11 +458,11 @@
     try {
       const sessionResult = await client.auth.getSession();
       let session = sessionResult.data && sessionResult.data.session;
-      if (sessionResult.error || !session) throw new Error('Inicia sessão como Administrador VIP na base central MCN.');
+      if (sessionResult.error || !session) throw new Error('Inicia sessão como Administrador VIP na base central MILCA.');
       if (session.expires_at && Number(session.expires_at) * 1000 <= Date.now() + 60_000) {
         const refreshed = await client.auth.refreshSession();
         if (refreshed.error || !refreshed.data || !refreshed.data.session) {
-          throw new Error('A sessão VIP da MCN expirou. Inicia sessão novamente na base central.');
+          throw new Error('A sessão VIP da MILCA expirou. Inicia sessão novamente na base central.');
         }
         session = refreshed.data.session;
       }

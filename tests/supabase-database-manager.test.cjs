@@ -146,7 +146,7 @@ test('regressa à MCN sem apagar os dados locais do projecto secundário', async
   assert.equal(localStorage.getItem(cacheKey), '42');
 });
 
-test('mantém o Control Plane central na MCN mesmo quando a base activa muda', async () => {
+test('mantém o Control Plane central na MILCA mesmo quando a base activa muda', async () => {
   const { window } = createHarness();
   const project = window.SGEProjectRegistry.register({
     label: 'Base secundária',
@@ -157,8 +157,9 @@ test('mantém o Control Plane central na MCN mesmo quando a base activa muda', a
   window.SGEProjectRegistry.activate(project.projectId);
 
   const controlPlane = window.SGEProjectRegistry.getControlPlaneConfig();
-  assert.equal(controlPlane.projectId, 'rqmkhnzuovpcgrsbbcdm');
-  assert.equal(controlPlane.supabaseUrl, 'https://rqmkhnzuovpcgrsbbcdm.supabase.co');
+  assert.equal(controlPlane.projectId, 'tdqjtzimvnusdopnmjrs');
+  assert.equal(controlPlane.supabaseUrl, 'https://tdqjtzimvnusdopnmjrs.supabase.co');
+  assert.ok(window.SGEProjectRegistry.list().some(item => item.projectId === controlPlane.projectId));
   assert.equal(window._SGE_ACTIVE_CFG.projectId, project.projectId);
 });
 
@@ -166,9 +167,9 @@ test('preserva a ligação OAuth recém-autorizada e limpa a região ao mudar de
   const managerSource = fs.readFileSync(path.join(__dirname, '..', 'js', 'sge-database-manager.js'), 'utf8');
   const indexSource = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   const swSource = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
-  assert.match(indexSource, /js\/sge-database-manager\.js\?v=supabase-db-manager-v20/,
+  assert.match(indexSource, /js\/sge-database-manager\.js\?v=control-plane-milca-20261228-v1/,
     'A alteração do gestor deve invalidar a versão anterior em cache.');
-  assert.match(swSource, /const SW_VERSION = '[^']+-v8';/,
+  assert.match(swSource, /const SW_VERSION = '[^']+-control-plane-milca-20261228-v1';/,
     'A shell HTML em cache-first exige uma nova versão do Service Worker.');
   const callbackCapture = managerSource.indexOf("const callbackConnection = callbackParams.get('sge_supabase_connection')");
   const callbackCleanup = managerSource.indexOf("cleanUrl.searchParams.delete('sge_supabase_connection')");
@@ -226,4 +227,14 @@ test('publica Edge Functions como ficheiros multipart individuais, não como um 
   assert.ok(deploySource.includes('entrypoint_path: "index.ts"'));
   assert.ok(deploySource.includes('import_map_path: "deno.json"'));
   assert.ok(deploySource.includes('verify_jwt: true'));
+});
+
+test('a alternância regista automaticamente projectos existentes através de uma ligação OAuth autorizada', () => {
+  const managerSource = fs.readFileSync(path.join(__dirname, '..', 'js', 'sge-database-manager.js'), 'utf8');
+  assert.match(managerSource, /async function ensureManagedProject/);
+  assert.match(managerSource, /provisionerCall\('list_existing_projects'/);
+  assert.match(managerSource, /provisionerCall\('register_existing_project'/);
+  assert.match(managerSource, /provisionerCall\('verify_manual_schema'/);
+  assert.match(managerSource, /provisionerCall\('install_functions'/);
+  assert.match(managerSource, /O Control Plane MILCA ainda não tem OAuth configurado/);
 });
