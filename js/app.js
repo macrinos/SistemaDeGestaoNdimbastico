@@ -13622,6 +13622,33 @@ async function retomarRestauroPendente(){
   }
 }
 
+
+async function cancelarPreparacaoRemota(){
+  const api=window.SGEIntegralBackup;
+  if(!api||typeof api.abortRemoteRestore!=='function'){
+    toast('O cancelamento remoto ainda não está disponível. Actualize a página e confirme se a migração de segurança foi aplicada.','error',10000);
+    return false;
+  }
+  const requested=window.prompt('Introduza o ID exacto da preparação remota que pretende cancelar:');
+  if(requested===null)return false;
+  const restoreId=String(requested).trim();
+  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(restoreId)){
+    toast('ID de restauro inválido. Nenhum processo foi alterado.','warning',8000);
+    return false;
+  }
+  if(!window.confirm('Cancelar exclusivamente a preparação remota '+restoreId+'?\\n\\nO servidor recusará o cancelamento se algum bloco já tiver sido aplicado.')){
+    return false;
+  }
+  try{
+    const result=await api.abortRemoteRestore(restoreId);
+    toast('Preparação remota cancelada. Os blocos temporários foram eliminados; os dados operacionais não foram alterados.','success',9000);
+    return result;
+  }catch(error){
+    toast('Não foi possível cancelar a preparação remota: '+(error&&error.message||error),'error',10000);
+    return false;
+  }
+}
+
 // ========== CABEÇALHO E ASSINATURAS ==========
 // gerarCab(compact, docIdOverride, infoObj)
 // infoObj = { classe, turma, periodo, sala, dirTurma } — gera linha de info justificada
@@ -15499,6 +15526,9 @@ if (btnAddDt) btnAddDt.addEventListener('click', async ()=>{
 
   const btnResumeRestore = document.getElementById('btn-resume-restore');
   if (btnResumeRestore) btnResumeRestore.addEventListener('click',retomarRestauroPendente);
+
+  const btnAbortRestore = document.getElementById('btn-abort-restore');
+  if (btnAbortRestore) btnAbortRestore.addEventListener('click',cancelarPreparacaoRemota);
   
   const restoreInput = document.getElementById('restore-input');
   if (restoreInput) restoreInput.addEventListener('change',e=>{ if(e.target.files[0]) restaurar(e.target.files[0]); e.target.value=''; });
