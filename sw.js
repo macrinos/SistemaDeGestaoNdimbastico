@@ -88,20 +88,49 @@ self.addEventListener('message', function(event) {
   if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
 });
 
+// Copiar os recursos Offline antes de remover caches de versões anteriores.
+// Uma actualização do SW não pode apagar módulos que o dispositivo já descarregou.
+async function _migrateOfflineCache(sourceName, targetName) {
+  const source = await caches.open(sourceName);
+  const target = await caches.open(targetName);
+  const requests = await source.keys();
+  await Promise.all(requests.map(async function(request) {
+    if (await target.match(request)) return;
+    const response = await source.match(request);
+    if (response) {
+      await target.put(request, typeof response.clone === 'function' ? response.clone() : response);
+    }
+  }));
+}
+
 // ── ACTIVATE ─────────────────────────────────────────────────────────────
 self.addEventListener('activate', function(event) {
   console.log('[SGE-SW] Activate — versão:', SW_VERSION);
   event.waitUntil(
     caches.keys().then(function(keys) {
-      return Promise.all(
-        keys.filter(function(key) {
-          // Apagar caches de versões antigas
-          return key.startsWith('sge-') && key !== CACHE_STATIC && key !== CACHE_PAGES && key !== CACHE_API;
-        }).map(function(key) {
-          console.log('[SGE-SW] A apagar cache antiga:', key);
-          return caches.delete(key);
-        })
-      );
+      const previousStatic = keys.filter(function(key) {
+        return key.startsWith('sge-') && key.endsWith('-static') && key !== CACHE_STATIC;
+      });
+      const previousPages = keys.filter(function(key) {
+        return key.startsWith('sge-') && key.endsWith('-pages') && key !== CACHE_PAGES;
+      });
+
+      // Só apagar caches antigas depois de copiar com sucesso os recursos estáticos
+      // e as páginas. Se a migração falhar, as caches anteriores ficam intactas.
+      return Promise.all([
+        ...previousStatic.map(function(key) { return _migrateOfflineCache(key, CACHE_STATIC); }),
+        ...previousPages.map(function(key) { return _migrateOfflineCache(key, CACHE_PAGES); })
+      ]).then(function() {
+        return Promise.all(
+          keys.filter(function(key) {
+            return key.startsWith('sge-') &&
+              key !== CACHE_STATIC && key !== CACHE_PAGES && key !== CACHE_API;
+          }).map(function(key) {
+            console.log('[SGE-SW] A apagar cache antiga após migração:', key);
+            return caches.delete(key);
+          })
+        );
+      });
     }).then(function() {
       // Reivindicar clientes imediatamente
       return self.clients.claim();
