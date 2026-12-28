@@ -1002,7 +1002,7 @@
     for(const [path,entry] of Object.entries(zip.files)) {
       if(entry.dir||declaredZipPaths.has(path)) continue;
       const content=await entry.async('base64');
-      unmanifestedZipFiles.push({originalPath:path,encoding:'base64',content,bytes:Math.floor(content.length*3/4),sha256:await sha(content)});
+      unmanifestedZipFiles.push({originalPath:path,encoding:'base64',content,sha256:await sha(content)});
     }
     let validatedFiles=0;
     for(const [path,meta] of manifestEntries) {
@@ -1069,7 +1069,7 @@
           localImport:'complete_recovery_archive',operationalRestore:'in_progress',
           remoteRestore:'not_performed',
           remoteRestoreReason:'O restauro remoto requer diagnóstico de esquema, permissões RLS, dependências e confirmação transaccional; não foi executada qualquer escrita remota.',
-          chunks:chunks.length,files:Object.keys(parsed).length
+          chunks:chunks.length,files:Object.keys(parsed).length+unmanifestedZipFiles.length,unmanifestedZipFiles:unmanifestedZipFiles.map(item=>({path:item.originalPath,sha256:item.sha256}))
         };
         await recoveryPut(recovery,'imports',{id:archiveId,...report});
       } catch(error) {
