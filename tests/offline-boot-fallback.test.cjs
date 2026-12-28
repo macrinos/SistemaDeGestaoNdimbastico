@@ -66,4 +66,9 @@ test('login usa credenciais offline quando a configuração global não foi conf
   assert.match(signIn, /window\._SGE_GLOBAL_DB_UNVERIFIED \|\| !navigator\.onLine/);
   assert.ok(signIn.indexOf('enterWithOfflineCredentials(email, password)') < signIn.indexOf('client.auth.signInWithPassword'));
   assert.match(signIn, /base de dados activa ainda não foi confirmada/);
+  assert.match(signIn, /window\._SGE_GLOBAL_DB_UNVERIFIED \|\| !navigator\.onLine/);
+  assert.match(auth, /async function verifyOfflineCredential\(email, password\)/);
+  assert.match(auth, /async function readOfflineProfile\(userId\)/);
+  assert.match(auth, /cached\.profile\.status !== 'active'/);
+  assert.match(auth, /window\.__SGE_ACCESS_REVOKED === true/);
 });
