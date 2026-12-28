@@ -10,8 +10,11 @@ test('a confirmação da base global tem timeout e aborta o pedido pendurado', (
   assert.match(init, /new AbortController\(\)/);
   assert.match(init, /\}, 4500\)/);
   assert.match(init, /signal: controller\.signal/);
-  assert.match(init, /clearTimeout\(timeoutId\)/);
-  assert.doesNotMatch(init, /clearTimeout\(timeout\)/);
+  const fetchStart = init.indexOf('async function _fetchGlobalActiveConfig()');
+  const fetchEnd = init.indexOf('\nasync function _singleSchoolBoot()', fetchStart);
+  const fetchConfig = init.slice(fetchStart, fetchEnd);
+  assert.match(fetchConfig, /clearTimeout\(timeoutId\)/);
+  assert.doesNotMatch(fetchConfig, /clearTimeout\(timeout\)/);
 });
 
 test('falha transitória usa configuração guardada mesmo quando navigator indica online', () => {
