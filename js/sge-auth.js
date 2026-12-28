@@ -331,7 +331,7 @@
 
       cancelButton.addEventListener('click', closeModal);
       modal.addEventListener('click', event => {
-        if (event.target === modal) closeModal();
+        if (event.target === modal && !confirmButton.disabled) closeModal();
       });
       emailInput.focus();
 
@@ -387,7 +387,8 @@
           }
 
           if (!window.confirm('Regressar GLOBALMENTE à base principal SGE Escolar (MCN) para todos os computadores e telemóveis? As sessões e os dados da outra base serão preservados.')) {
-            await client.auth.signOut({ scope: 'local' });
+            const signOutResult = await client.auth.signOut({ scope: 'local' });
+            if (signOutResult.error) throw signOutResult.error;
             closeModal();
             button.disabled = false;
             return;
