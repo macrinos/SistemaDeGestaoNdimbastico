@@ -63,11 +63,11 @@
     if (typeof window.dbPut !== 'function') return Promise.resolve();
     throw new Error('A escrita remota segura na IndexedDB não está disponível nesta versão do app.js.');
   }
-  function _dbDel(s, id) {
+  function _dbDel(s, id, options) {
     if (typeof window.dbDel !== 'function') return Promise.resolve();
     const anterior = window.__SGE_SUPPRESS_REMOTE_APPLY;
     window.__SGE_SUPPRESS_REMOTE_APPLY = true;
-    return Promise.resolve(window.dbDel(s, id)).finally(() => { window.__SGE_SUPPRESS_REMOTE_APPLY = anterior || false; });
+    return Promise.resolve(window.dbDel(s, id, options)).finally(() => { window.__SGE_SUPPRESS_REMOTE_APPLY = anterior || false; });
   }
   function _dbAll(s)       { return typeof window.dbAll === 'function'  ? window.dbAll(s)       : Promise.resolve([]); }
   function _toast(m, t, d) { if (typeof window.toast === 'function') window.toast(m, t, d); }
@@ -2034,14 +2034,14 @@
               const notaId = String(nota.id);
               _localWriteQueue.delete('notas/' + notaId);
               await _dbDel('sync_queue', 'notas/' + notaId).catch(() => {});
-              await _dbDel('notas', notaId).catch(() => {});
+              await _dbDel('notas', notaId, { skipStatisticsCacheInvalidation: true }).catch(() => {});
             }
             alteradas.add('notas');
           }
           if (['alunos','notas','users','historico','cfg','config'].includes(table)) {
             _localWriteQueue.delete(table + '/' + id);
             await _dbDel('sync_queue', table + '/' + id).catch(() => {});
-            await _dbDel(store, localId).catch(() => {});
+            await _dbDel(store, localId, { skipStatisticsCacheInvalidation: true }).catch(() => {});
             alteradas.add(store);
             aplicados++;
           }
@@ -2078,7 +2078,7 @@
           if (id === 'permissoes_professores') _aplicarPermissoesLocalmente(remote);
           alteradas.add('cfg');
         } else {
-          await _dbPut(store, { ...remote, id, _syncPending: false });
+          await _dbPut(store, { ...remote, id, _syncPending: false }, { skipStatisticsCacheInvalidation: true });
           alteradas.add(store);
         }
         aplicados++;
@@ -2087,6 +2087,10 @@
 
     if (cursorMax > Number(cursor || 0)) {
       try { localStorage.setItem(_syncChangeCursorKey(), String(cursorMax)); } catch(_) {}
+    }
+    if ((alteradas.has('alunos') || alteradas.has('notas')) &&
+        typeof window._sgeInvalidateStatisticsCache === 'function') {
+      await window._sgeInvalidateStatisticsCache();
     }
     if (alteradas.has('historico') && typeof window._sgeInvalidateAdminHistoryWindow === 'function') {
       window._sgeInvalidateAdminHistoryWindow();
