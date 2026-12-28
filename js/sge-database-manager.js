@@ -310,13 +310,50 @@
       let controlPlane = await provisionerCall('status');
       const resolved = await ensureManagedProject(project, controlPlane);
       controlPlane = resolved.controlPlane;
-      const managedProject = resolved.managedProject;
-      const connection = resolved.connection;
-      if (managedProject.status !== 'active' || !isSgeSchemaInstalled(managedProject)) {
-        throw new Error('O projecto foi associado ao Control Plane, mas o esquema SGE ainda não está validado. Usa «Verificar SQL manual» ou conclui a instalação antes de alternar.');
+      let managedProject = resolved.managedProject;
+      let connection = resolved.connection;
+      if (managedProject.status !== 'active') {
+        throw new Error('O projecto Supabase não está ACTIVE_HEALTHY. Resolve o estado do projecto antes de alternar.');
       }
 
-      const functionsReady = areSgeFunctionsInstalled(managedProject);
+      if (!isSgeSchemaInstalled(managedProject)) {
+        const verification = await provisionerCall('verify_manual_schema', {
+          connection_id: connection.id,
+          project_id: managedProject.id
+        });
+        if (!verification.verified) {
+          throw new Error('O Control Plane não confirmou a instalação do esquema SGE neste projecto.');
+        }
+        controlPlane = await provisionerCall('status');
+        managedProject = (controlPlane.projects || []).find(item => item.project_ref === project.projectId);
+        connection = managedProject && (controlPlane.connections || []).find(item =>
+          item.id === managedProject.connection_id && !item.revoked_at
+        );
+        if (!managedProject || !connection || !isSgeSchemaInstalled(managedProject)) {
+          throw new Error('A verificação SQL terminou, mas o estado actualizado do projecto não confirmou o esquema SGE.');
+        }
+      }
+
+      let functionsReady = areSgeFunctionsInstalled(managedProject);
+      if (!functionsReady) {
+        const installation = await provisionerCall('install_functions', {
+          connection_id: connection.id,
+          project_id: managedProject.id
+        });
+        if (!installation.progress?.done) {
+          throw new Error(installation.progress?.last_error || 'A instalação das Edge Functions SGE não foi concluída.');
+        }
+        controlPlane = await provisionerCall('status');
+        managedProject = (controlPlane.projects || []).find(item => item.project_ref === project.projectId);
+        connection = managedProject && (controlPlane.connections || []).find(item =>
+          item.id === managedProject.connection_id && !item.revoked_at
+        );
+        functionsReady = !!managedProject && areSgeFunctionsInstalled(managedProject);
+        if (!managedProject || !connection || !functionsReady) {
+          throw new Error('A instalação terminou, mas o Control Plane não confirmou manage-users e reset-system como instaladas.');
+        }
+      }
+
       if (isVipSetupComplete(project, managedProject)) {
         if (!functionsReady) {
           throw new Error('O Administrador VIP já está configurado, mas faltam as Edge Functions manage-users/reset-system. Instala-as no painel «Provisionamento automático de projectos Supabase» antes de alternar.');
