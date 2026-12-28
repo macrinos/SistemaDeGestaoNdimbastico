@@ -159,6 +159,7 @@ test('mantém o Control Plane central na MILCA mesmo quando a base activa muda',
   const controlPlane = window.SGEProjectRegistry.getControlPlaneConfig();
   assert.equal(controlPlane.projectId, 'tdqjtzimvnusdopnmjrs');
   assert.equal(controlPlane.supabaseUrl, 'https://tdqjtzimvnusdopnmjrs.supabase.co');
+  assert.ok(window.SGEProjectRegistry.list().some(item => item.projectId === controlPlane.projectId));
   assert.equal(window._SGE_ACTIVE_CFG.projectId, project.projectId);
 });
 
