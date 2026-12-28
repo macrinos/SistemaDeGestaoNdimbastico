@@ -307,13 +307,11 @@
       const names = Array.from(db.objectStoreNames);
       const result = {};
       for (const name of names) {
-        {
-          result[name] = await new Promise((resolve,reject) => {
-            const req = db.transaction(name,'readonly').objectStore(name).getAll();
-            req.onsuccess = () => resolve(req.result || []);
-            req.onerror = () => reject(req.error);
-          });
-        }
+        result[name] = await new Promise((resolve,reject) => {
+          const req = db.transaction(name,'readonly').objectStore(name).getAll();
+          req.onsuccess = () => resolve(req.result || []);
+          req.onerror = () => reject(req.error);
+        });
       }
       try {
         const pendingKey=typeof window._sgeProjectStorageKey==='function'
@@ -321,6 +319,16 @@
           : 'sge_sync_pending_rqmkhnzuovpcgrsbbcdm_config_permissoes_professores';
         const pendingRaw=localStorage.getItem(pendingKey);
         if(pendingRaw) result.custom_config_pending=[{table:'config',id:'permissoes_professores',data:JSON.parse(pendingRaw)}];
+        const localStorageData={};
+        for(let index=0;index<localStorage.length;index++) {
+          const key=localStorage.key(index);
+          if(!key||!/^sge_/i.test(key)||SECRET_KEY.test(key)) continue;
+          const raw=localStorage.getItem(key);
+          if(raw===null) continue;
+          try { localStorageData[key]=scrub(JSON.parse(raw)); }
+          catch(_) { localStorageData[key]=raw; }
+        }
+        result.local_storage=localStorageData;
       } catch (error) { throw new Error('Não foi possível recolher a configuração local pendente: '+(error&&error.message||String(error))); }
       return result;
     } finally { db.close(); }
@@ -463,7 +471,7 @@
     }
     if (errors.length) throw new Error('Backup interrompido: não foi possível garantir a recolha integral. '+errors.join(' | '));
     files['dados/indexeddb-local.json'] = JSON.stringify(scrub(local));
-    counts.indexeddb_local = Object.entries(local).filter(([name])=>name!=='custom_config_pending').reduce((n,[,rows])=>n+rows.length,0);
+    counts.indexeddb_local = Object.entries(local).filter(([name])=>name!=='custom_config_pending').reduce((n,[name,rows])=>n+(Array.isArray(rows)?rows.length:(name==='local_storage'&&rows&&typeof rows==='object'?Object.keys(rows).length:0)),0);
     const manifest = {
       format:'SGE_BACKUP_INTEGRAL', schema_version:'3.0.0', created_at:now(),
       project_ref: window._SB && window._SB._schoolId || null,
@@ -489,7 +497,7 @@
       local_pending_deletions:(local.sync_deletions||[]).length,
       local_pending_conflicts:localPendingConflicts,
       local_remote_merge_policy:'Remote snapshot remains authoritative in remote restore; pending local writes are separately preserved in IndexedDB and sync_queue for normal manual sync after restore; note changes use field markers; history remains append-only; delete tombstones are retained locally and never applied by restore.',
-      local_stores:Object.fromEntries(Object.entries(local).filter(([name])=>name!=='custom_config_pending').map(([name,rows])=>[name,rows.length])),
+      local_stores:Object.fromEntries(Object.entries(local).filter(([name,rows])=>name!=='custom_config_pending'&&Array.isArray(rows)).map(([name,rows])=>[name,rows.length])),
       local_custom_pending_config_count:(local.custom_config_pending||[]).length,
       files:{}
     };
@@ -748,8 +756,7 @@
     }
     const assets = parsed['dados/storage-assets.json'] || [];
     if (!Array.isArray(assets) || assets.some(asset => !asset || !['school-assets','academic-year-archives'].includes(asset.bucket) ||
-        typeof asset.path !== 'string' || !asset.path || asset.path.startsWith('/') || !/^[a-zA-Z0-9._/-]+$/.test(asset.path) ||
-        asset.path.includes('..') || asset.path.includes('\\') || typeof asset.base64 !== 'string' || !asset.base64 ||
+        typeof asset.path !== 'string' || !asset.path || asset.path.startsWith('/') || asset.path.split('/').some(part=>part==='.'||part==='..') || asset.path.includes('\\') || asset.path.split('').some(ch=>ch.charCodeAt(0)<32) || typeof asset.base64 !== 'string' || !asset.base64 ||
         asset.base64.length > 14*1024*1024 || !Number.isSafeInteger(Number(asset.size)) ||
         Number(asset.size) < 0 || Number(asset.size) > 10*1024*1024) ||
         assets.reduce((total,asset)=>total+Number(asset&&asset.size||0),0)>50*1024*1024) {
@@ -1194,6 +1201,14 @@
         } catch(error) {
           report.localPendingCustomConfigError=error&&error.message||String(error);
         }
+      }
+      report.localStorageRestored=0;
+      for(const [key,value] of Object.entries(local.local_storage||{})) {
+        if(!/^sge_[a-z0-9_:-]+$/i.test(key)||SECRET_KEY.test(key)) continue;
+        const serialized=typeof value==='string'?value:JSON.stringify(value);
+        if(typeof serialized!=='string') continue;
+        localStorage.setItem(key,serialized);
+        report.localStorageRestored++;
       }
       report.operationalStoresRestored={};
       for(const store of coreStores.concat(['cfg','sync_queue','sync_deletions'])) {
