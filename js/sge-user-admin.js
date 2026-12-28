@@ -176,7 +176,9 @@
     const tags=(user.disciplinas||[]).map(function(d){return '<span style="font-size:10px;background:var(--bg0);padding:2px 6px;border-radius:8px">'+esc(d)+'</span>';}).join(' ');
     const statusLabel={active:'Activo',blocked:'Bloqueado',pending:'Pendente'}[status]||status;
     let buttons='';
-    if(pending) {
+    if(!isVip()) {
+      buttons='<span style="font-size:11px;color:var(--tx3)">Consulta apenas</span>';
+    } else if(pending) {
       buttons+='<button class="btn btn-g btn-xs" data-user-approve="'+esc(user.id)+'">✓ Aprovar</button>';
       buttons+='<button class="btn btn-s btn-xs" data-user-edit="'+esc(user.id)+'">✏️ Editar</button>';
       buttons+='<button class="btn btn-d btn-xs" data-user-reject="'+esc(user.id)+'">Rejeitar</button>';
@@ -197,7 +199,7 @@
 
   async function loadUsers() {
     ensureInviteButton();
-    if(!isVip())return;
+    if(!isAdmin())return;
     if(!document.getElementById('tab-users')?.classList.contains('active'))return;
     const pendingDiv=document.getElementById('users-pending'), approvedDiv=document.getElementById('users-approved');
     if(!pendingDiv||!approvedDiv||loading)return;
@@ -260,7 +262,18 @@
   }
   async function exportCredentialsDocx(){
     if(!credentialMap.length)throw new Error('Não existem credenciais recém-geradas para exportar. Gere as contas primeiro.');
-    if(!window.JSZip)throw new Error('A biblioteca DOCX não está disponível. Actualize a página e tente novamente.');
+    if(!window.JSZip){
+      await new Promise((resolve,reject)=>{
+        const existing=document.querySelector('script[data-sge-jszip-fallback="1"]');
+        if(existing){existing.addEventListener('load',resolve,{once:true});existing.addEventListener('error',()=>reject(new Error('Não foi possível carregar a biblioteca DOCX.')),{once:true});return;}
+        const script=document.createElement('script');
+        script.src='https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
+        script.async=true;script.dataset.sgeJszipFallback='1';
+        script.onload=resolve;script.onerror=()=>{script.remove();reject(new Error('Não foi possível carregar a biblioteca DOCX. Verifique a ligação e tente novamente.'));};
+        document.head.appendChild(script);
+      });
+    }
+    if(!window.JSZip)throw new Error('A biblioteca DOCX não ficou disponível. Actualize a página e tente novamente.');
     const xml=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
     const para=(value,bold)=>'<w:p><w:r>'+(bold?'<w:rPr><w:b/></w:rPr>':'')+'<w:t xml:space="preserve">'+xml(value)+'</w:t></w:r></w:p>';
     const cell=value=>'<w:tc><w:tcPr><w:tcW w:w="2400" w:type="dxa"/></w:tcPr>'+para(value,false)+'</w:tc>';

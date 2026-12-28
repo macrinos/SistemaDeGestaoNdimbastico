@@ -447,9 +447,35 @@ const dbPutInternal = async (store, obj, remote = false) => {
   if (typeof window._sgeInvalidarPautasPorRegisto === 'function') {
     window._sgeInvalidarPautasPorRegisto(store, preparado);
   }
+  if(store==='alunos'||store==='notas')_sgeInvalidateStatisticsCache();
   return result;
 };
 const dbPutRemote = (store, obj) => dbPutInternal(store, obj, true);
+// As estatísticas por turma são uma cache derivada: qualquer alteração local ou
+// remota em alunos/notas invalida os snapshots para que a próxima consulta recalcule.
+async function _sgeInvalidateStatisticsCache(){
+  try{
+    await ensureDB();
+    if(!DB||!DB.objectStoreNames.contains('cfg'))return;
+    await new Promise((resolve,reject)=>{
+      const transaction=DB.transaction('cfg','readwrite');
+      const store=transaction.objectStore('cfg');
+      const request=store.openCursor();
+      request.onsuccess=()=>{
+        const cursor=request.result;
+        if(!cursor)return;
+        if(String(cursor.key||'').startsWith('sge_stats_turma_v2|'))cursor.delete();
+        cursor.continue();
+      };
+      request.onerror=()=>reject(request.error||new Error('Falha ao percorrer a cache estatística.'));
+      transaction.oncomplete=resolve;
+      transaction.onerror=()=>reject(transaction.error||new Error('Falha ao invalidar a cache estatística.'));
+      transaction.onabort=()=>reject(transaction.error||new Error('Invalidação da cache estatística cancelada.'));
+    });
+    window.dispatchEvent(new CustomEvent('sge-statistics-cache-invalidated'));
+  }catch(error){console.warn('[SGE Estatística] Não foi possível invalidar a cache IndexedDB:',error);}
+}
+window._sgeInvalidateStatisticsCache=_sgeInvalidateStatisticsCache;
 // Compare-and-set atómica para confirmações de sincronização: só substitui
 // a nota se nenhuma gravação local tiver mudado o identificador de mutação.
 const dbPutIfMutationMatches = async (store, key, expectedMutationId, expectedUpdatedAt, obj) => {
@@ -496,6 +522,7 @@ const dbDel = async (store, key) => {
   if (typeof window._sgeInvalidarPautasPorRegisto === 'function') {
     window._sgeInvalidarPautasPorRegisto(store, anterior || { id: key });
   }
+  if(store==='alunos'||store==='notas')_sgeInvalidateStatisticsCache();
   const syncApi = window.SGESync;
   if (!window.__SGE_SUPPRESS_REMOTE_APPLY && syncApi && typeof syncApi.registarEliminacao === 'function') {
     syncApi.registarEliminacao(store, key);
@@ -3869,17 +3896,17 @@ function applyPermissions() {
   const defSubSisBtn = document.querySelector('[data-defsub="sistema"]');
   if (defSubSisBtn) defSubSisBtn.style.display = '';
 
-  // Acções administrativas distribuídas pelas áreas de trabalho ficam disponíveis a todos os admins.
-  // O acesso à secção e às separadores de Administração é reservado ao Admin VIP.
+  // A secção Administração fica disponível a todos os administradores;
+  // apenas Definições da Escola continua reservada ao Admin VIP.
   document.querySelectorAll('.admin-only').forEach(el => el.style.display = isAdmin ? '' : 'none');
   const secaoAdministracao = document.querySelector('.nav-section[data-section="administracao"]');
-  if (secaoAdministracao) secaoAdministracao.style.display = isAdminVip ? '' : 'none';
+  if (secaoAdministracao) secaoAdministracao.style.display = isAdmin ? '' : 'none';
   
   document.querySelectorAll('.nav-btn').forEach(btn => {
     const tab = btn.dataset.tab;
 
-    // Admins não VIP mantêm as áreas de trabalho e todas as edições, mas não entram nas separadores administrativas.
-    if (isAdmin && !isVip && ['definicoes','users','controlo','historico','log-consumption'].includes(tab)) {
+    // Só Definições da Escola permanece reservada ao Admin VIP.
+    if (isAdmin && !isVip && tab === 'definicoes') {
       btn.style.display = 'none';
       btn.classList.add('disabled');
       return;
@@ -4869,6 +4896,7 @@ function _exposeGlobals() {
   window.loadMP         = loadMP;
   window.loadPT         = loadPT;
   window.loadPG         = loadPG;
+  window.loadEst        = loadEst;
   window.gv             = gv;
   window.toast          = toast;
   window.fbWrite        = fbWrite;
@@ -5471,12 +5499,12 @@ function showTab(name){
   const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
   const isTeacher = currentUser.role === 'teacher';
 
-  // Admins não VIP não podem abrir directamente as separadores administrativas.
-  if (name === 'log-consumption' && (!isAdmin || !isVip)) {
+  // O Controlo de Consumo de Logs e as Definições da Escola continuam VIP-only.
+  if (name === 'log-consumption' && !isAdmin) {
     toast('Acesso reservado ao Administrador VIP.','warning');
     return;
   }
-  if (isAdmin && !isVip && ['definicoes','users','controlo','historico','log-consumption'].includes(name)) {
+  if (isAdmin && !isVip && name === 'definicoes') {
     toast('Acesso reservado ao Administrador VIP.','warning');
     return;
   }
@@ -5523,8 +5551,8 @@ function onLoad(n) {
     window.SGELogControls.load();
   }
   const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
-  if (n === 'log-consumption' && (!isAdmin || !isVip)) return;
-  if (isAdmin && !isVip && ['definicoes','users','controlo','historico','log-consumption'].includes(n)) return;
+  if (n === 'log-consumption' && !isAdmin) return;
+  if (isAdmin && !isVip && n === 'definicoes') return;
   if (n === 'certificados' && !isAdmin) return;
   if (n === 'professores' && !isAdmin) return;
 
@@ -5638,8 +5666,8 @@ window.addEventListener('storage',event=>{
 });
 function _carregarTab(n) {
   const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
-  if (n === 'log-consumption' && (!isAdmin || !isVip)) return;
-  if (isAdmin && !isVip && ['definicoes','users','controlo','historico','log-consumption'].includes(n)) return;
+  if (n === 'log-consumption' && !isAdmin) return;
+  if (isAdmin && !isVip && n === 'definicoes') return;
   const isTeacher = currentUser.role === 'teacher';
   
   // Teachers: check dynamic permissions, only restrict controlo/historico and users always
@@ -9845,7 +9873,9 @@ async function loadBol(){
   alunos = alunos.filter(a=>a.classe===c && a.turma===t);
   alunos = window.sgeOrdenarAlunosPorLista(alunos);
   if(!alunos.length){ cont.innerHTML='<div class="empty"><div class="empty-ico">📄</div><h3>Nenhum aluno</h3></div>'; return; }
-  const notas = await getAllNotasAno(); // OPT-5
+  const notas = opts.useCachedSource&&window._estDataAtual&&Array.isArray(window._estDataAtual.notas)
+    ?window._estDataAtual.notas
+    :(await Promise.all(alunos.map(a=>dbByIdx('notas','aid',a.id)))).flat();
   const notasMap = _buildNotasMap(notas);
   const dt=(S.directores||[]).find(x=>x.classe===c && x.turma===t);
   const dtN=dt?dt.nome:'';
@@ -10450,24 +10480,48 @@ function anoAnt_str(ano) {
 }
 
 // ========== ESTATÍSTICA ==========
-async function loadEst(){
+async function loadEst(options){
+  const opts=options||{};
+  const c=gv('est-cls'), t=gv('est-trm'), tri=gv('est-tri');
+  const clearStats=message=>{
+    window._estDataAtual=null;
+    ['est-tbody','est-dis-tbody','est-risco-lista','est-progress-bars','honra-container'].forEach(id=>{
+      const el=$(id);if(el)el.innerHTML='<div class="empty"><div class="empty-ico">📊</div><h3>'+message+'</h3></div>';
+    });
+    ['kpi-total','kpi-taxa-ap','kpi-media','kpi-disc-crit'].forEach(id=>{const el=$(id);if(el)el.textContent='—';});
+    const host=$('est-matricula-aproveitamento-list');if(host)host.innerHTML='<div class="empty"><div class="empty-ico">📊</div><h3>'+message+'</h3></div>';
+  };
+  if(!c||!t){clearStats('Seleccione a classe e a turma para carregar as estatísticas.');return;}
+  if(!opts.skipStatsCache){
+    const statsCacheKey='sge_stats_turma_v2|'+String(S.ano||'')+'|'+String(c)+'|'+String(t);
+    const statsCache=await dbGet('cfg',statsCacheKey);
+    if(statsCache&&statsCache.v&&statsCache.v.year===String(S.ano||'')&&statsCache.v.source&&
+       Array.isArray(statsCache.v.source.students)&&Array.isArray(statsCache.v.source.notes)){
+      window._estDataAtual={ano:S.ano,classe:c,turma:t,alunos:statsCache.v.source.students,notas:statsCache.v.source.notes};
+      await loadEst({skipStatsCache:true,useCachedSource:true});
+      if(window.SGEStatistics&&typeof window.SGEStatistics.render==='function')await window.SGEStatistics.render();
+      return;
+    }
+  }
   const loadCharts = window.SGELazy && window.SGELazy.loadCharts;
   if (typeof Chart !== 'function' && typeof loadCharts === 'function') {
     try { await loadCharts(); }
     catch (error) { console.warn('[SGE] Gráficos da Estatística indisponíveis:', error && error.message || error); }
   }
-  let alunos = await getAllAlunosAno();
-  const c=gv('est-cls'), t=gv('est-trm'), tri=gv('est-tri');
-  // Os indicadores gerais desta aba representam toda a escola.
-  // O filtro classe/turma é aplicado exclusivamente ao modelo estatístico complementar.
+  let alunos = opts.useCachedSource&&window._estDataAtual&&Array.isArray(window._estDataAtual.alunos)
+    ?window._estDataAtual.alunos
+    :(await getAllAlunosAno()).filter(a=>String(a.classe||'')===String(c)&&String(a.turma||'')===String(t));
   if(!alunos.length){
+    window._estDataAtual=null;
     ['est-tbody','est-dis-tbody','est-risco-lista','est-progress-bars','honra-container'].forEach(id=>{
       const el=$(id); if(el) el.innerHTML='<div class="empty"><div class="empty-ico">📊</div><h3>Nenhum aluno encontrado</h3></div>';
     });
     ['kpi-total','kpi-taxa-ap','kpi-media','kpi-disc-crit'].forEach(id=>{ const el=$(id); if(el) el.textContent='—'; });
     return;
   }
-  const notas = await getAllNotasAno(); // OPT-5
+  const notas = opts.useCachedSource&&window._estDataAtual&&Array.isArray(window._estDataAtual.notas)
+    ?window._estDataAtual.notas
+    :(await Promise.all(alunos.map(a=>dbByIdx('notas','aid',a.id)))).flat();
   const notasMap = _buildNotasMap(notas);
 
   // ── Helper: detectar desistido com heurística IDÊNTICA à Pauta Geral (>=5 disc sem nota num tri) ──
@@ -10783,7 +10837,7 @@ async function loadEst(){
   }
 
   // Guardar dados para export/print
-  window._estDataAtual={ano:S.ano,alunos,notas,discStats,taxaAp,apTot,repTot,desTot,mediaEscola,riscoAlunos};
+  window._estDataAtual={ano:S.ano,classe:c,turma:t,alunos,notas,discStats,taxaAp,apTot,repTot,desTot,mediaEscola,riscoAlunos};
 
   loadHonra(alunos,notas);
 }
@@ -12418,11 +12472,18 @@ function _sgeImportTurmasDaClasse(alunos,classe){
 }
 
 async function _sgeRenderImportNotasDisciplinas(){
-  window._sgeImportAlunosClasse=await dbByIdx('alunos','ano',S.ano);
   const classeEl=$('imp-notas-cls'),box=$('imp-notas-disc-config'),info=$('imp-notas-info');
   if(!classeEl||!box)return;
   const classe=classeEl.value;
-  const alunos=await dbByIdx('alunos','ano',S.ano);
+  let alunos=[];
+  try{alunos=await dbByIdx('alunos','ano',S.ano);}catch(error){console.warn('[Importar Notas] Índice de ano indisponível; a usar leitura local de recuperação:',error);}
+  if(!Array.isArray(alunos)||!alunos.length){
+    try{
+      const all=await dbAll('alunos');
+      alunos=(all||[]).filter(a=>String(a.anoLectivo||a.ano||'')===String(S.ano||''));
+    }catch(error){console.warn('[Importar Notas] Não foi possível recuperar a lista local de alunos:',error);}
+  }
+  window._sgeImportAlunosClasse=alunos;
   const turmaDisc={};
   let turmas=[];
   let disciplinas=[];
@@ -12440,11 +12501,18 @@ async function _sgeRenderImportNotasDisciplinas(){
     disciplinas=[...new Set(turmas.flatMap(t=>turmaDisc[t]))].sort((a,b)=>a.localeCompare(b,'pt'));
   }else{
     turmas=_sgeImportTurmasDaClasse(alunos,classe);
-    disciplinas=(S.discsPorClasse&&S.discsPorClasse[classe]&&S.discsPorClasse[classe].length)
-      ?S.discsPorClasse[classe].map(_sgeCanonicalDisc)
-      :['Língua Portuguesa','Língua Inglesa','Língua Francesa',...DISC_BASE.slice(1)];
+    const configured=(S.discsPorClasse&&S.discsPorClasse[classe]&&S.discsPorClasse[classe].length)
+      ?S.discsPorClasse[classe].map(_sgeCanonicalDisc).filter(Boolean):[];
+    disciplinas=configured.length?[...new Set(configured)]:['Língua Portuguesa','Língua Inglesa','Língua Francesa',...DISC_BASE.slice(1)];
   }
   if(!turmas.length){
+    if(!isTeacher){
+      box.innerHTML='<div class="fg"><label class="fl">Disciplina a importar</label><select class="fc" id="imp-notas-disc-single">'+
+        disciplinas.map(d=>'<option value="'+escHTML(d)+'">'+escHTML(d)+'</option>').join('')+
+        '</select></div><div class="alert a-in">Não foram encontradas turmas com alunos nesta classe na cache local. A disciplina foi disponibilizada; confirme a sincronização/lista de alunos antes de importar.</div>';
+      if(info)info.textContent='Seleccione a disciplina. A importação só poderá associar notas a alunos existentes.';
+      return;
+    }
     box.innerHTML='<div class="alert a-in">Não existem turmas/atribuições disponíveis para esta classe.</div>';
     if(info)info.textContent='Seleccione outra classe ou confirme as atribuições do professor.';
     return;
@@ -15244,11 +15312,8 @@ ${riscoHTML}
   const btnPrintCart = document.getElementById('btn-print-cart');
   if (btnPrintCart) btnPrintCart.addEventListener('click', printCart);
 
-  // Estatística: classe/turma filtram apenas o modelo complementar.
-  // Os restantes indicadores são gerais e não devem recalcular toda a escola
-  // sempre que o utilizador muda a turma seleccionada.
-  const estCls = document.getElementById('est-cls');
-  if (estCls) estCls.addEventListener('change',()=>{ popTurmas('est-trm',true); });
+  // Estatística: os filtros classe/turma e o carregamento selectivo são
+  // geridos pelo módulo statistics-school-report.js sob pedido.
   
   const estTri = document.getElementById('est-tri');
   if (estTri) estTri.addEventListener('change', loadEst);
@@ -15403,9 +15468,13 @@ if (btnAddDt) btnAddDt.addEventListener('click', async ()=>{
   const btnPrintCert = document.getElementById('btn-print-cert');
   if (btnPrintCert) btnPrintCert.addEventListener('click', () => printArea('cert-print-area'));
   const btnExpExcelCert = document.getElementById('btn-exp-excel-cert');
-  if (btnExpExcelCert) btnExpExcelCert.addEventListener('click', () => {
+  if (btnExpExcelCert) btnExpExcelCert.addEventListener('click', async () => {
     const fn = window.exportarCertExcel;
-    if (fn) fn(); else console.error('exportarCertExcel not loaded');
+    if (!fn) { console.error('exportarCertExcel not loaded'); toast('O módulo de certificados ainda não está disponível. Abra novamente a aba Certificados.','error'); return; }
+    btnExpExcelCert.disabled = true;
+    try { await fn(); }
+    catch (error) { console.error('[Certificados] Exportação Excel falhou:',error); toast('Não foi possível exportar o modelo de certificados: '+(error.message||error),'error'); }
+    finally { btnExpExcelCert.disabled = false; }
   });
 }
 
@@ -16792,7 +16861,7 @@ function atualizarVisibilidadeSecoesNav() {
     const body = section.querySelector('.nav-section-body');
     const botoes = body ? Array.from(body.querySelectorAll(':scope > .nav-btn[data-tab]')) : [];
     const temAbaVisivel = botoes.some(btn => btn.style.display !== 'none' && getComputedStyle(btn).display !== 'none');
-    const eAdministracaoSemPermissao = section.classList.contains('admin-only') && !(currentUser && currentUser.role === 'admin');
+    const eAdministracaoSemPermissao = section.classList.contains('admin-only') && !(currentUser && [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin'));
     section.style.display = temAbaVisivel && !eAdministracaoSemPermissao ? '' : 'none';
   });
 

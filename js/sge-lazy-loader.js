@@ -62,7 +62,7 @@
   const PRINT = ['js/print-templates-78.js?v=ordem-lista-20261221'];
   const CERTIFICATE_MODULES = [
     'js/certificados-docx.js?v=20261214-language-reviewfix2',
-    'js/certificados.js?v=lazy-init-v2-20261222'
+    'js/certificados.js?v=cert-export-model-fix-v1-20261228'
   ];
   const CERTIFICATES = [...XLSX_LIB, ...JSZIP_LIB, ...CERTIFICATE_MODULES];
 
@@ -79,9 +79,9 @@
     historico: [...XLSX_LIB],
     historicoescolar: [...HISTORY],
     certificados: [...DOCS, ...CERTIFICATES, ...HISTORY],
-    estatistica: [...XLSX_LIB, 'js/statistics-school-report.js', 'js/statistics-model-78.js'],
+    estatistica: [...XLSX_LIB, 'js/statistics-school-report.js?v=turma-indexeddb-cache-v1-20261228', 'js/statistics-model-78.js'],
     definicoes: [...DOCS, ...CERTIFICATE_MODULES],
-    users: [...JSZIP_LIB, 'js/utils.js', 'js/sge-user-admin.js']
+    users: [...JSZIP_LIB, 'js/utils.js', 'js/sge-user-admin.js?v=credentials-docx-readonly-users-v1-20261228']
   };
 
   function loadTab(name) {

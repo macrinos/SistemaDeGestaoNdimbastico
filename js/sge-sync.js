@@ -1752,8 +1752,26 @@
     // A sincronização deve validar o ano actual no servidor, nunca aceitar
     // uma entrada cfg/main ainda dentro do TTL da cache do navegador.
     window._sgeInvalidateSupabaseReadCache('cfg', 'official-school-year-sync');
-    const remoteMainDoc = await window._sgeGetCachedSupabaseDoc({ col: 'cfg', id: 'main' });
-    const remoteMainData = remoteMainDoc && remoteMainDoc.exists() ? remoteMainDoc.data() : null;
+    let remoteMainData=null;
+    try{
+      const remoteMainDoc = await window._sgeGetCachedSupabaseDoc({ col: 'cfg', id: 'main' });
+      remoteMainData = remoteMainDoc && remoteMainDoc.exists() ? remoteMainDoc.data() : null;
+    }catch(cacheError){
+      console.warn('[SGE-SYNC] Leitura cacheada de cfg/main falhou; a confirmar directamente no Supabase:',cacheError);
+    }
+    // Em dispositivos móveis, após alternar a conta, o wrapper de leitura pode
+    // ainda devolver um snapshot vazio da sessão anterior. Confirmar cfg/main
+    // directamente com o cliente autenticado antes de interromper a sincronização.
+    if(!remoteMainData||!remoteMainData.v||typeof remoteMainData.v!=='object'){
+      const supabase=_SB();
+      const client=supabase&&supabase.db&&supabase.db._supabaseClient;
+      if(client&&typeof client.from==='function'){
+        const result=await client.from('cfg').select('id,data').eq('id','main').limit(1);
+        if(result.error)throw new Error('Não foi possível validar cfg/main no Supabase: '+result.error.message);
+        const row=Array.isArray(result.data)?result.data[0]:null;
+        remoteMainData=row&&row.data?{k:'main',id:'main',...row.data}:null;
+      }
+    }
     const remoteSettings = remoteMainData && remoteMainData.v;
     if (!remoteSettings || typeof remoteSettings !== 'object') {
       throw new Error('A configuração oficial da escola não foi encontrada no servidor; a sincronização foi interrompida para evitar usar um ano lectivo desactualizado.');
