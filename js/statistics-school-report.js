@@ -308,7 +308,7 @@ function snapshotPayload(data){
  const mf=o=>({MF:both(o),F:Number(o&&o.F||0)});
  return data.groups.map(g=>({
   classe:g.classCode,turma:g.turma,periodo:g.periodo,
-  matriculados:mf({M:g.students.filter(a=>gender(a)==='M').length,F:g.students.filter(a=>gender(a)==='F').length,U:g.students.filter(a=>gender(a)==='U').length}),
+  matriculados:mf(g.statistics[2].enrolled),
   trimestres:g.statistics.map(r=>({
    trimestre:r.tri,aprovados:mf(r.counts.approved),reprovados:mf(r.counts.failed),
    desistidos:mf(r.counts.dropout),falecidos:mf(r.counts.deceased),transferidos:mf(r.counts.transferred),
