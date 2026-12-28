@@ -166,7 +166,7 @@ test('as bibliotecas do módulo de professores são elegíveis para cache após 
   ]) {
     assert.ok(teachers.includes(url), 'o módulo declara ' + url);
   }
-  assert.match(sw, /const isStatic = \/\\.\(js\|css\|woff2\?/);
+  assert.ok(sw.includes('const isStatic = /\\.(js|css|woff2?'));
   assert.match(sw, /caches\.open\(CACHE_STATIC\)\.then\(function\(c\) \{ c\.put\(req, clone\); \}\)/);
 });
 
