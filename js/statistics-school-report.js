@@ -77,7 +77,7 @@ function dropoutStatus(a,notesMap,year,dd,tri){
 }
 function officialNotesMap(a,notesMap,year){
  const enriched=new Map(notesMap);
- const suffix=String(year||'').replace(/\\//g,'_');
+ const suffix=String(year||'').replace(/\//g,'_');
  disciplines(a).forEach(d=>{
   const note={...getNote(notesMap,a,d,year)};
   for(let tri=1;tri<=3;tri++){
