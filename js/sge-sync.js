@@ -57,9 +57,9 @@
   // ── Helpers de acesso ao ambiente SGE ───────────────────────────
   function _SB()           { return window._SB; }
   function _dbGet(s, id)   { return typeof window.dbGet === 'function'  ? window.dbGet(s, id)  : Promise.resolve(null); }
-  function _dbPut(s, obj) {
+  function _dbPut(s, obj, options) {
     const putRemote = window.dbPutRemote;
-    if (typeof putRemote === 'function') return Promise.resolve(putRemote(s, obj));
+    if (typeof putRemote === 'function') return Promise.resolve(putRemote(s, obj, options));
     if (typeof window.dbPut !== 'function') return Promise.resolve();
     throw new Error('A escrita remota segura na IndexedDB não está disponível nesta versão do app.js.');
   }
@@ -515,7 +515,13 @@
       };
       const _salvarBatch = async (store, snap, localById) => {
         let alterados = 0;
-        const ops = [];
+        let ops = [];
+        const _flush = async () => {
+          if (!ops.length) return;
+          const batch = ops;
+          ops = [];
+          await Promise.all(batch);
+        };
         for (const d of (snap.docs || [])) {
           const data = d.data ? d.data() : d;
           const id = String((data && data.id) || d.id || '');
@@ -528,23 +534,24 @@
               console.warn('[SGE-SYNC] Perfil remoto não aplicado:', id, error);
               return false;
             }));
-            continue;
-          }
-          if (!local) {
+          } else if (!local) {
             alterados++;
-            ops.push(_dbPut(store, { ...data, id }));
-            continue;
+            ops.push(_dbPut(store, { ...data, id }, { skipStatisticsCacheInvalidation: true }));
+          } else {
+            // Nunca substituir uma alteração offline/local ainda não enviada.
+            if (local._syncPending) continue;
+            const remoteTs = _timestamp(data._updatedAt || data.updatedAt || data.updated_at);
+            const localTs = _timestamp(local._updatedAt || local.updatedAt || local.updated_at);
+            if (remoteTs > localTs) {
+              alterados++;
+              ops.push(_dbPut(store, { ...data, id }, { skipStatisticsCacheInvalidation: true }));
+            }
           }
-          // Nunca substituir uma alteração offline/local ainda não enviada.
-          if (local._syncPending) continue;
-          const remoteTs = _timestamp(data._updatedAt || data.updatedAt || data.updated_at);
-          const localTs = _timestamp(local._updatedAt || local.updatedAt || local.updated_at);
-          if (remoteTs > localTs) {
-            alterados++;
-            ops.push(_dbPut(store, { ...data, id }));
-          }
+          // Limitar a concorrência de transacções IndexedDB; milhares de
+          // puts simultâneos podem saturar o browser e deixar a importação parcial.
+          if (ops.length >= 50) await _flush();
         }
-        await Promise.all(ops);
+        await _flush();
         return alterados;
       };
 
@@ -553,6 +560,11 @@
         _salvarBatch('notas', notasSnap, mapNotas),
         _salvarBatch('users', usersSnap, mapUsers),
       ]);
+      // A invalidação da cache derivada é feita uma única vez após o lote,
+      // e não uma vez por cada aluno/nota recebido.
+      if ((nAlunos || nNotas) && typeof window._sgeInvalidateStatisticsCache === 'function') {
+        await window._sgeInvalidateStatisticsCache();
+      }
       const cursorNotas = (notasSnap.docs || []).reduce((max, docSnap) => {
         const data = docSnap.data ? docSnap.data() : docSnap;
         const value = data && (data._updatedAt || data.updatedAt || data.updated_at);
@@ -568,7 +580,7 @@
         const data = d.data ? d.data() : d;
         const id   = (data && data.k) ? data.k : d.id;
         if (!id) continue;
-        await _dbPut('cfg', { ...data, k: id, id }).catch(() => {});
+        await _dbPut('cfg', { ...data, k: id, id });
 
         // Definições principais
         if (id === 'main' && data.v) {
@@ -599,7 +611,7 @@
         if (!id) continue;
         if (id === 'permissoes_professores') _aplicarPermissoesLocalmente(data);
         const cfgKey = 'config_' + id;
-        await _dbPut('cfg', { ...data, k: cfgKey, id: cfgKey }).catch(() => {});
+        await _dbPut('cfg', { ...data, k: cfgKey, id: cfgKey });
       }
 
       const deltaInicial = await _applySyncChangeLog(client, bootstrapWatermark, ano || '');
