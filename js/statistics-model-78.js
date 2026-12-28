@@ -17,11 +17,14 @@ function disability(a){const keys=['deficiencia','deficiência','nee','necessida
 function getMfd(n){return window.calcMFD?window.calcMFD(n.mt1,n.mt2,n.mt3):null;}
 function normalizeStatus(v){const x=String(v||'').toUpperCase();if(x.includes('FALEC'))return 'FALECIDO';if(x.includes('TRANSFER'))return 'TRANSFERIDO';if(x.includes('DESIST'))return 'DESISTIDO';if(x.includes('NÃO TRANSITA')||x.includes('NAO TRANSITA'))return 'NÃO TRANSITA';if(x.includes('TRANSITA'))return 'TRANSITA';return 'NÃO TRANSITA';}
 function status(a,vals,tri,dd,notas){
+ if(window.SGEStatistics&&typeof window.SGEStatistics.classifyStudent==='function'){
+  const classified=window.SGEStatistics.classifyStudent(a,tri,notas,S().ano);
+  return ({approved:'TRANSITA',failed:'NÃO TRANSITA',dropout:'DESISTIDO',deceased:'FALECIDO',transferred:'TRANSFERIDO'})[classified]||'NÃO TRANSITA';
+ }
  const o=obs(a);if(o.includes('falec'))return 'FALECIDO';if(o.includes('transfer'))return 'TRANSFERIDO';if(o.includes('desist'))return 'DESISTIDO';
- if(a._desistidoTri&&Number(a._desistidoTri)<=tri)return 'DESISTIDO';
- for(let t=1;t<=tri;t++){let missing=0;dd.forEach(d=>{const n=note(notas,a,d,t);if(n['mt'+t]==null&&n['mac'+t]==null)missing++;});if(missing>=dd.length)return 'DESISTIDO';}
- if(vals.filter(v=>v==null).length>=5)return 'DESISTIDO';
- return vals.some(v=>v==null||v<10)?'NÃO TRANSITA':'TRANSITA';
+ if(a._desistidoTri&&(a._desistidoTri===true||Number(a._desistidoTri)<=tri))return 'DESISTIDO';
+ if(vals.filter(v=>v==null).length>=5&&String(a.classe)!=='9'&&String(a.classe)!=='EJA2')return 'DESISTIDO';
+ return vals.filter(v=>v==null||v<10).length>=3?'NÃO TRANSITA':'TRANSITA';
 }
 function makeData(){
  const d=window._estDataAtual;if(!d||!Array.isArray(d.alunos)||!Array.isArray(d.notas))return null;
@@ -37,7 +40,7 @@ function makeData(){
  alunos.forEach(a=>{const n=age(a);if(n==null)return;const k=n>=24?'24+':n>=5?String(n):null;if(k){ageStats[k].M++;if(sex(a)==='F')ageStats[k].F++;}});
  const triStats=[1,2,3].map(tri=>{
   const totals={TRANSITA:{M:0,F:0},'NÃO TRANSITA':{M:0,F:0},DESISTIDO:{M:0,F:0},FALECIDO:{M:0,F:0},TRANSFERIDO:{M:0,F:0}};
-  alunos.forEach(a=>{const vals=dd.map(d=>{const n=note(notas,a,d,tri);return n['mt'+tri]==null?null:Number(n['mt'+tri]);});const ob=obs(a),st=tri===3?(ob.includes('falec')?'FALECIDO':ob.includes('transfer')?'TRANSFERIDO':ob.includes('desist')?'DESISTIDO':normalizeStatus(window.calcSit?window.calcSit(a,notas,S().ano):status(a,vals,tri,dd,notas))):status(a,vals,tri,dd,notas);if(totals[st]){totals[st].M++;if(sex(a)==='F')totals[st].F++;}});
+  alunos.forEach(a=>{const vals=dd.map(d=>{const n=note(notas,a,d,tri);return n['mt'+tri]==null?null:Number(n['mt'+tri]);});const st=status(a,vals,tri,dd,notas);if(totals[st]){totals[st].M++;if(sex(a)==='F')totals[st].F++;}});
   const evM=totals.TRANSITA.M+totals['NÃO TRANSITA'].M,evF=totals.TRANSITA.F+totals['NÃO TRANSITA'].F;
   const enrolledM=evM+totals.DESISTIDO.M+totals.FALECIDO.M,enrolledF=evF+totals.DESISTIDO.F+totals.FALECIDO.F;
   return {tri,totals,evaluated:{M:evM,F:evF},enrolled:{M:enrolledM,F:enrolledF},
