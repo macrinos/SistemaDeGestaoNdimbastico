@@ -36,6 +36,27 @@ test('o botão da Mini-Pauta envia o contexto exacto da pauta aberta', () => {
   assert.doesNotMatch(handler, /flushPendentes|flushEliminacoes/);
 });
 
+test('notas recebidas invalidam e actualizam a pauta trimestral/geral activa sem interromper a Mini-Pauta', () => {
+  const cache = section(
+    app,
+    'CACHE DE PAUTAS POR UTILIZADOR',
+    '/* Aba Professores'
+  );
+  assert.match(cache, /const pendingNoteRefresh = new Set\(\)/);
+  assert.match(cache, /const refreshingNotePautas = new Set\(\)/);
+  assert.match(cache, /refreshingNotePautas\.has\(type\)/);
+  assert.match(cache, /if\(pendingNoteRefresh\.has\(target\)\)scheduleNoteRefresh\(target\)/);
+  assert.match(cache, /function scheduleNoteRefresh\(type\)/);
+  assert.match(cache, /if\(type!=='pt'&&type!=='pg'\)return/);
+  assert.match(cache, /tab-pautastrim/);
+  assert.match(cache, /tab-pautageral/);
+  assert.match(cache, /if\(noteRefreshTimer!==null\)clearTimeout\(noteRefreshTimer\)/);
+  assert.match(cache, /store==='notas'&&\(pendingNoteRefresh\.has\(type\)\|\|refreshingNotePautas\.has\(type\)\)/);
+  assert.match(cache, /if\(store==='notas'\)\{[\s\S]*?scheduleNoteRefresh\(type\)/);
+  assert.match(cache, /target==='pt'\?window\.loadPT:window\.loadPG/);
+  assert.match(cache, /\},350\)/);
+});
+
 test('a operação específica só recolhe notas pendentes dos alunos, disciplina e ano seleccionados', () => {
   const fn = section(
     sync,
