@@ -39,7 +39,7 @@ test('o botão da Mini-Pauta envia o contexto exacto da pauta aberta', () => {
 test('notas recebidas invalidam e actualizam a pauta trimestral/geral activa sem interromper a Mini-Pauta', () => {
   const cache = section(
     app,
-    '/* CACHE DE PAUTAS POR UTILIZADOR',
+    'CACHE DE PAUTAS POR UTILIZADOR',
     '/* Aba Professores'
   );
   assert.match(cache, /const pendingNoteRefresh = new Set\(\)/);
