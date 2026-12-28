@@ -137,7 +137,10 @@ async function computeSelected(classCode,turma){
  const key='sge_stats_turma_v2|'+year+'|'+cls+'|'+trm;
  if(typeof window.dbGet==='function'){
   const cached=await window.dbGet('cfg',key);
-  if(cached&&cached.v&&cached.v.year===year&&Array.isArray(cached.v.groups))return cached.v;
+  if(cached&&cached.v&&cached.v.year===year&&Array.isArray(cached.v.groups)){
+   if(cached.v.source&&Array.isArray(cached.v.source.students)&&Array.isArray(cached.v.source.notes))window._estDataAtual={ano:year,classe:cls,turma:trm,alunos:cached.v.source.students,notas:cached.v.source.notes};
+   return cached.v;
+  }
  }
  if(typeof window.dbByIdx!=='function')throw new Error('A base de dados local ainda não está pronta.');
  const current=window._estDataAtual;
