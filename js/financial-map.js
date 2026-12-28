@@ -47,9 +47,9 @@
     }
     const raw = String(value == null ? '' : value).trim();
     if (!raw) return null;
-    let match = /^(\\d{1,2})[./-](\\d{1,2})[./-](\\d{4})$/.exec(raw);
+    let match = /^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/.exec(raw);
     if (match) return formatDateParts(match[3], match[2], match[1]);
-    match = /^(\\d{4})-(\\d{1,2})-(\\d{1,2})/.exec(raw);
+    match = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(raw);
     if (match) return formatDateParts(match[1], match[2], match[3]);
     return null;
   }
@@ -60,11 +60,11 @@
   }
   function detectClassCode(value) {
     const raw = String(value == null ? '' : value);
-    if (/(?:eja\\s*1|1\\s*[ºo]?\\s*ano\\s*eja)/i.test(raw)) return 'EJA1';
-    if (/(?:eja\\s*2|2\\s*[ºo]?\\s*ano\\s*eja)/i.test(raw)) return 'EJA2';
+    if (/(?:eja\s*1|1\s*[ºo]?\s*ano\s*eja)/i.test(raw)) return 'EJA1';
+    if (/(?:eja\s*2|2\s*[ºo]?\s*ano\s*eja)/i.test(raw)) return 'EJA2';
     // O ordinal do trimestre não pode ser confundido com o ordinal da classe.
-    const withoutQuarter = raw.replace(/\\b\\d{1,2}\\s*[ºo]\\s*(?:trimestre|tri|t)\\b/gi, ' ');
-    const match = /(?:^|[^\\d])(\\d{1,2})\\s*[ªº]/i.exec(withoutQuarter);
+    const withoutQuarter = raw.replace(/\b\d{1,2}\s*[ºo]\s*(?:trimestre|tri|t)\b/gi, ' ');
+    const match = /(?:^|[^\d])(\d{1,2})\s*[ªº]/i.exec(withoutQuarter);
     return match ? String(Number(match[1])) : null;
   }
   function isHeader(row, previous) {
