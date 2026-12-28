@@ -42,9 +42,9 @@
       '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
     }[ch]));
   }
-  function isHeader(row) {
-    return normalizeName(row && row[1]) === 'matricula' &&
-      normalizeName(row && row[2]) === 'nome' &&
+  function isHeader(row, previous) {
+    return normalizeName(previous && previous[2]) === 'nome' &&
+      normalizeName(row && row[1]) === 'matricula' &&
       normalizeName(row && row[3]) === 'situacao' &&
       normalizeName(row && row[4]) === 'data' &&
       normalizeName(row && row[5]) === 'situacao' &&
@@ -62,7 +62,7 @@
       let inRoster = false;
       for (let index = 0; index < matrix.length; index++) {
         const row = matrix[index] || [];
-        if (isHeader(row)) { inRoster = true; continue; }
+        if (isHeader(row, matrix[index - 1])) { inRoster = true; continue; }
         if (!inRoster) continue;
         const name = String(row[2] == null ? '' : row[2]).trim();
         if (!name) {
@@ -171,7 +171,7 @@
     const tri = Number($('mf-tri')?.value || 0);
     if (!cls) throw new Error('Seleccione a classe do ficheiro.');
     if (![1, 2, 3].includes(tri)) throw new Error('Seleccione um trimestre válido.');
-    if (!window.currentUser || window.currentUser.role !== 'admin' || !document.getElementById('tab-mapafinanceiro')?.classList.contains('active')) {
+    if (!window.currentUser || window.currentUser.role !== 'admin' || window.currentUser.isVip !== true || !document.getElementById('tab-mapafinanceiro')?.classList.contains('active')) {
       throw new Error('A importação do Mapa Financeiro está reservada ao Administrador VIP.');
     }
     if (!window.XLSX) throw new Error('A biblioteca Excel ainda não está carregada.');
@@ -223,6 +223,13 @@
       await render();
       const detail = unmatched.length ? ' · ' + unmatched.length + ' linha(s) por resolver; consulte a consola.' : '';
       if (typeof window.toast === 'function') window.toast(updated + ' aluno(s) actualizados: ' + paidCount + ' pago(s), ' + unpaidCount + ' por pagar.' + detail + ' Use ☁️ Sync para transmitir os dados.', unmatched.length ? 'warning' : 'success', 8000);
+      const report = $('mf-import-report');
+      if (report) report.innerHTML = unmatched.length
+        ? '<details open><summary>' + unmatched.length + ' linha(s) não associada(s)</summary><ul>' +
+          unmatched.map(item => '<li><strong>' + escapeHtml(item.name) + '</strong> · Proc. ' + escapeHtml(item.process || '—') +
+            ' · ' + escapeHtml(item.reason) + ' <small>(' + escapeHtml(item.sheet) + ', linha ' + item.row + ')</small></li>').join('') +
+          '</ul></details>'
+        : '<span style="color:#15803d">Todas as linhas foram associadas à lista oficial.</span>';
       if (unmatched.length) console.warn('[SGE Mapa Financeiro] Linhas não associadas:', unmatched);
       if (notes.length) console.info('[SGE Mapa Financeiro] Correspondências sem matrícula no ficheiro:', notes);
       if (typeof window.logAction === 'function') window.logAction('importacao', 'mapafinanceiro', 'Importou mapa financeiro · ' + tri + 'º trimestre · ' + cls, { file: file.name, updated, paid: paidCount, unpaid: unpaidCount, unmatched: unmatched.length });

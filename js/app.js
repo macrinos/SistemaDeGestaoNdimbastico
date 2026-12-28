@@ -15942,7 +15942,7 @@ function aplicarPermissoesParaProfessor() {
     if (el && !pautasVetadasAtivas) { el.style.display = 'none'; el.disabled = true; el.title = 'Pautas vetadas desactivadas pelo Administrador VIP'; }
   });
   const triVetada = document.getElementById('pg-vetado-tri');
-  if (triVetada && !pautasVetadasAtivas) triVetada.style.display = 'none';
+  if (triVetada) triVetada.style.display = pautasVetadasAtivas ? '' : 'none';
 
   // 3. Bloquear botões específicos no dashboard
   const btnConcluirAno = document.getElementById('btn-concluir-ano');

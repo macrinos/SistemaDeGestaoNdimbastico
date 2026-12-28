@@ -33,6 +33,7 @@ const workbook = {
         [1, '42', 'Adelina Cassinda Corrente Tchiteculo', 'Paga', '12.11.2026', null, null, null, null],
         [2, '95', 'Agostinho Fausto Segunda Palanga', null, null, null, null, null, null],
         [null, null, null, null, null, null, null, null, null],
+        ['Número', null, 'Nome', '1º Trimestre', null, '2º Trimestre', null, '3º Trimestre', null],
         ['Ord.', 'Matrícula', null, 'Situação', 'Data', 'Situação', 'Data', 'Situação', 'Data'],
         [1, '99', 'Maria Nené Pinto', 'paga', '08.12.2026', null, null, null, null]
       ]
@@ -40,9 +41,10 @@ const workbook = {
   }
 };
 const rows = api.extractPaymentRows(workbook, 1);
-assert.equal(rows.length, 2);
+assert.equal(rows.length, 3);
 assert.equal(rows[0].name, 'Adelina Cassinda Corrente Tchiteculo');
-assert.equal(rows[1].process, '99');
+assert.equal(rows[1].process, '95');
+assert.equal(rows[2].name, 'Maria Nené Pinto');
 
 const students = [
   { id: 'a', nome: 'Adelina Cassinda Corrente Tchiteculo', processo: '42' },
@@ -51,4 +53,4 @@ const students = [
 assert.equal(api.matchStudent(rows[0], students).student.id, 'a');
 assert.equal(api.matchStudent({ name: students[0].nome, process: '999' }, students).student, null);
 assert.match(api.matchStudent({ name: students[0].nome, process: '999' }, students).reason, /diferente/);
-console.log('Mapa Financeiro: testes de normalização, leitura e correspondência aprovados.');
+console.log('Mapa Financeiro: testes de normalização, leitura de cabeçalhos em duas linhas e correspondência preparados.');
