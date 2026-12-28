@@ -1978,6 +1978,11 @@
       }
     }
 
+    if (!_isAdmin() && scopeEvents.some(event => !event.scope_user_id && event.record_id && event.record_id !== '*') &&
+        typeof window._sgeInvalidateStatisticsCache === 'function') {
+      await window._sgeInvalidateStatisticsCache();
+    }
+
     const grouped = new Map();
     for (const event of latest.values()) {
       if (!['alunos','notas','users','historico','cfg','config'].includes(event.table_name)) continue;
