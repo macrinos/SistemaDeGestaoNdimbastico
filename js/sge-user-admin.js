@@ -197,7 +197,7 @@
 
   async function loadUsers() {
     ensureInviteButton();
-    if(!isVip())return;
+    if(!isAdmin())return;
     if(!document.getElementById('tab-users')?.classList.contains('active'))return;
     const pendingDiv=document.getElementById('users-pending'), approvedDiv=document.getElementById('users-approved');
     if(!pendingDiv||!approvedDiv||loading)return;
