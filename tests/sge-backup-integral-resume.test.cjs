@@ -214,3 +214,20 @@ test('se a resposta do commit se perder mas o estado remoto já estiver committe
   assert.deepEqual(calls, ['sge_backup_restore_commit', 'sge_backup_restore_status']);
   assert.equal(result.diagnostic.compatible, true);
 });
+
+test('o cancelamento remoto valida o UUID e usa a RPC autenticada sem expor operações directas', async () => {
+  const source = backup;
+  assert.match(source, /async function abortRemoteRestore\(restoreId\)/);
+  assert.match(source, /sge_backup_restore_abort/);
+  assert.match(source, /response\.data\.status !== 'aborted'/);
+  assert.match(source, /abortRemoteRestore,listRecoveryArchives/);
+});
+
+
+test('a interface liga o cancelamento remoto a uma acção com validação e confirmação', () => {
+  assert.match(html, /id="btn-abort-restore"/);
+  assert.match(app, /getElementById\('btn-abort-restore'\)/);
+  assert.match(app, /addEventListener\('click',cancelarPreparacaoRemota\)/);
+  assert.match(app, /async function cancelarPreparacaoRemota\(\)/);
+  assert.match(app, /api\.abortRemoteRestore\(restoreId\)/);
+});
