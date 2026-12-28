@@ -7867,6 +7867,7 @@ function _sgeCanonicalDisc(value){
 }
 function _sgeAssignmentsForTeacher(t){
  const out=[],grid=Array.isArray(t&&t.hor)?t.hor:[];
+ let hasScheduleCell=false;
  const add=(classeRaw,turmaRaw,discRaw)=>{
   const classe=_sgeNormalizeClass(classeRaw),turma=String(turmaRaw||'').trim().toUpperCase(),disciplina=_sgeCanonicalDisc(discRaw);
   if(!classe||!turma||!/^[A-R]$/.test(turma)||!disciplina)return;
@@ -7884,18 +7885,20 @@ function _sgeAssignmentsForTeacher(t){
     m=String(parts.join(' ')||'').match(/(1º?\s*Ano\s*EJA|2º?\s*Ano\s*EJA|[789]ª?\s*(?:Classe)?)\s*-\s*([A-R])\b/i);
    }
    if(!m)return;
+   hasScheduleCell=true;
    const classeRaw=m[1],turma=m[2];
    let disciplinaRaw=parts.slice(1).join(' ').trim();
    if(!disciplinaRaw){
     const all=Array.isArray(t&&t.ds)?t.ds.filter(Boolean):String(t&&t.disc||'').split(/[;,]/).map(x=>x.trim()).filter(Boolean);
-    disciplinaRaw=all[0]||'';
+    // Sem disciplina explícita, só é seguro inferir quando o professor tem uma única disciplina.
+    if(all.length===1)disciplinaRaw=all[0];
    }
    add(classeRaw,turma,disciplinaRaw);
   });
  });
  // O mapa de planificação docente complementa o horário quando este não contém
  // a disciplina no texto da célula; só se aplica às classes/turmas declaradas no mapa.
- if(!out.length){
+ if(!out.length&&!hasScheduleCell){
   const man=t&&t.man||{},classe=_sgeNormalizeClass(man.classe);
   String(man.turma||'').split(/[,;\s]+/).map(x=>x.trim().toUpperCase()).filter(x=>/^[A-R]$/.test(x)).forEach(turma=>{
    (Array.isArray(t.ds)?t.ds:[]).forEach(raw=>add(classe,turma,raw));
