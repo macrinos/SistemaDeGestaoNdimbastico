@@ -674,7 +674,7 @@
           button.style.background = data.vetacaoFinanceiraAtiva ? '#b45309' : '#64748b';
         });
         const status = document.getElementById('vetacao-financeira-status');
-        if (status) status.textContent = data.vetacaoFinanceiraAtiva ? 'Vetação activa' : 'Vetação desactivada';
+        if (status) { status.textContent = data.vetacaoFinanceiraAtiva ? 'Vetação activa' : 'Vetação desactivada'; status.style.background = data.vetacaoFinanceiraAtiva ? '#dcfce7' : '#f1f5f9'; status.style.color = data.vetacaoFinanceiraAtiva ? '#166534' : '#475569'; }
       }
     } catch(e) {}
   }
