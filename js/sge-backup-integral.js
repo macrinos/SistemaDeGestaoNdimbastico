@@ -325,7 +325,7 @@
           if(!key||!/^sge_/i.test(key)||SECRET_KEY.test(key)) continue;
           const raw=localStorage.getItem(key);
           if(raw===null) continue;
-          try { localStorageData[key]=scrub(JSON.parse(raw)); }
+          try { localStorageData[key]=JSON.stringify(scrub(JSON.parse(raw))); }
           catch(_) { localStorageData[key]=raw; }
         }
         result.local_storage=localStorageData;
