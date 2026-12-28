@@ -234,5 +234,7 @@ test('a alternância regista automaticamente projectos existentes através de um
   assert.match(managerSource, /async function ensureManagedProject/);
   assert.match(managerSource, /provisionerCall\('list_existing_projects'/);
   assert.match(managerSource, /provisionerCall\('register_existing_project'/);
+  assert.match(managerSource, /provisionerCall\('verify_manual_schema'/);
+  assert.match(managerSource, /provisionerCall\('install_functions'/);
   assert.match(managerSource, /O Control Plane MILCA ainda não tem OAuth configurado/);
 });
