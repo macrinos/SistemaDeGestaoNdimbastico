@@ -10635,14 +10635,14 @@ async function loadEst(options){
   // ── 2. KPI Cards ──────────────────────────────────────────────────────────
   const _sv=(id,v)=>{ const el=$(id); if(el) el.textContent=v; };
   _sv('kpi-total', total);
-  _sv('kpi-genero', 'M: '+matM+' · F: '+matF);
+  _sv('kpi-genero', 'M: '+matM+' · F: '+matF+' · S/sexo: '+matU);
   _sv('kpi-taxa-ap', taxaAp+'%');
   _sv('kpi-ap-n', apTot+' aprovados de '+avalTot+' avaliados'+(tri?' ('+tri+'º Trim.)':''));
 
   // Média geral da escola
   let somaMedias=0, nComMedia=0;
   alunos.forEach(a=>{
-    if(situacoes[a.id]==='Desistido/a') return;
+    if(['Desistido/a','Falecido/a','Transferido/a'].includes(situacoes[a.id])) return;
     const mg=calcMediaGeral(a,notasMap,S.ano);
     if(mg>0){ somaMedias+=mg; nComMedia++; }
   });
@@ -10684,7 +10684,7 @@ async function loadEst(options){
         </div>
       </div>`;
     };
-    pbEl.innerHTML=barHtml('Masculino',apM,matM,'#3b82f6')+barHtml('Feminino',apF,matF,'#ec4899')+barHtml('Geral',apTot,total,'#22c55e');
+    pbEl.innerHTML=barHtml('Masculino',apM,avalM,'#3b82f6')+barHtml('Feminino',apF,avalF,'#ec4899')+barHtml('Geral',apTot,avalTot,'#22c55e');
   }
 
   // ── 4. Gráfico aprovação ──────────────────────────────────────────────────
