@@ -303,15 +303,113 @@
     button.textContent = '↩ Voltar à base principal (SGE Escolar)';
     button.style.cssText = 'position:fixed;z-index:10080;left:50%;bottom:max(16px,env(safe-area-inset-bottom,16px));transform:translateX(-50%);max-width:calc(100vw - 24px);white-space:normal;box-shadow:0 2px 12px #0003';
     button.addEventListener('click', async function () {
-      if (!window.confirm('Regressar GLOBALMENTE à base principal SGE Escolar (MCN) para todos os computadores e telemóveis? As sessões e os dados da outra base serão preservados.')) return;
-      button.disabled = true;
-      try {
-        await registry.setGlobalActive('rqmkhnzuovpcgrsbbcdm');
-        window.location.reload();
-      } catch (error) {
-        button.disabled = false;
-        showError('Não foi possível regressar globalmente à base principal: ' + (error.message || error));
+      if (!client || !navigator.onLine || window._SGE_GLOBAL_DB_UNVERIFIED) {
+        showError('É necessária uma ligação segura ao servidor para validar a conta do Administrador VIP.');
+        return;
       }
+      if (document.getElementById('sge-return-vip-auth')) return;
+
+      const modal = document.createElement('div');
+      modal.id = 'sge-return-vip-auth';
+      modal.className = 'mo open';
+      modal.style.zIndex = '10090';
+      modal.innerHTML = '<div class="mo-box sm">' +
+        '<div class="mo-hd"><div class="mo-title">🔐 Confirmar Administrador VIP</div></div>' +
+        '<p style="font-size:13px;color:var(--tx2);margin:8px 0 14px">Para regressar à base principal, confirme a identidade do Administrador VIP com as credenciais do Supabase.</p>' +
+        '<div class="fg"><label class="fl" for="sge-return-vip-email">E-mail do Administrador VIP</label><input class="fc" id="sge-return-vip-email" type="email" autocomplete="username" required></div>' +
+        '<div class="fg"><label class="fl" for="sge-return-vip-password">Palavra-passe</label><input class="fc" id="sge-return-vip-password" type="password" autocomplete="current-password" required></div>' +
+        '<div id="sge-return-vip-error" style="font-size:12px;color:#ef4444;min-height:18px" role="alert"></div>' +
+        '<div class="mo-ft"><button class="btn btn-s" id="sge-return-vip-cancel" type="button">Cancelar</button><button class="btn btn-p" id="sge-return-vip-confirm" type="button">Validar e regressar</button></div></div>';
+      document.body.appendChild(modal);
+
+      const emailInput = modal.querySelector('#sge-return-vip-email');
+      const passwordInput = modal.querySelector('#sge-return-vip-password');
+      const errorEl = modal.querySelector('#sge-return-vip-error');
+      const cancelButton = modal.querySelector('#sge-return-vip-cancel');
+      const confirmButton = modal.querySelector('#sge-return-vip-confirm');
+      const closeModal = () => modal.remove();
+
+      cancelButton.addEventListener('click', closeModal);
+      modal.addEventListener('click', event => {
+        if (event.target === modal && !confirmButton.disabled) closeModal();
+      });
+      emailInput.focus();
+
+      confirmButton.addEventListener('click', async function () {
+        const email = String(emailInput.value || '').trim().toLowerCase();
+        const password = passwordInput.value || '';
+        if (!email || !password) {
+          errorEl.textContent = 'Introduza o e-mail e a palavra-passe do Administrador VIP.';
+          return;
+        }
+        if (email !== 'macrinondimba@gmail.com') {
+          errorEl.textContent = 'Apenas a conta do Administrador VIP pode autorizar esta operação.';
+          return;
+        }
+
+        confirmButton.disabled = true;
+        cancelButton.disabled = true;
+        confirmButton.textContent = 'A validar…';
+        errorEl.textContent = '';
+        button.disabled = true;
+
+        let authenticated = false;
+        try {
+          const authResult = await withTimeout(
+            client.auth.signInWithPassword({ email, password }),
+            10000,
+            'Tempo limite ao validar as credenciais do Administrador VIP.'
+          );
+          if (authResult.error || !authResult.data || !authResult.data.user) {
+            throw new Error('E-mail ou palavra-passe incorrectos.');
+          }
+          authenticated = true;
+
+          const authUser = authResult.data.user;
+          if (String(authUser.email || '').trim().toLowerCase() !== 'macrinondimba@gmail.com') {
+            throw new Error('A identidade autenticada não corresponde ao Administrador VIP.');
+          }
+
+          const profileResult = await withTimeout(
+            client.from('profiles')
+              .select('id,email,role,status')
+              .eq('id', authUser.id)
+              .single(),
+            8000,
+            'Tempo limite ao confirmar o perfil do Administrador VIP.'
+          );
+          const profile = profileResult.data;
+          if (profileResult.error || !profile ||
+              profile.id !== authUser.id ||
+              profile.role !== 'admin' ||
+              profile.status !== 'active') {
+            throw new Error('A conta autenticada não tem um perfil de Administrador activo.');
+          }
+
+          if (!window.confirm('Regressar GLOBALMENTE à base principal SGE Escolar (MCN) para todos os computadores e telemóveis? As sessões e os dados da outra base serão preservados.')) {
+            const signOutResult = await client.auth.signOut({ scope: 'local' });
+            if (signOutResult.error) throw signOutResult.error;
+            closeModal();
+            button.disabled = false;
+            return;
+          }
+
+          await registry.setGlobalActive('rqmkhnzuovpcgrsbbcdm');
+          closeModal();
+          window.location.reload();
+        } catch (error) {
+          if (authenticated) {
+            try { await client.auth.signOut({ scope: 'local' }); } catch (_) {}
+          }
+          errorEl.textContent = error && error.message
+            ? error.message
+            : 'Não foi possível validar a conta do Administrador VIP.';
+          confirmButton.disabled = false;
+          cancelButton.disabled = false;
+          confirmButton.textContent = 'Validar e regressar';
+          button.disabled = false;
+        }
+      });
     });
     login.appendChild(button);
   }
