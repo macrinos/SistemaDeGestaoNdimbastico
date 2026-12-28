@@ -123,6 +123,17 @@ test('usa MAC/NPT quando MT está vazio',()=>{
  assert.equal(h.api.classifyStudent(a,1,notes,year),'failed');
 });
 
+test('considera desistente quem não tem notas em todas as disciplinas quando o currículo tem menos de cinco',()=>{
+ const h=createHarness();
+ const eja1={id:'eja1-empty',classe:'EJA1',turma:'A',sexo:'F'};
+ const eja1OneMissing=[
+  {id:'eja1-one__Português__2025_2026',alunoId:'eja1-one',disciplina:'Português',anoLectivo:year,mt1:12}
+ ];
+ assert.equal(h.api.classifyStudent(eja1,1,[],year),'dropout');
+ assert.equal(h.api.classifyStudent({id:'eja1-one',classe:'EJA1',turma:'A',sexo:'F'},1,eja1OneMissing,year),'approved');
+ assert.equal(h.api.classifyStudent({id:'eja2-empty',classe:'EJA2',turma:'A',sexo:'F'},1,[],year),'failed');
+});
+
 test('aplica desistência a partir do trimestre marcado e não retroactivamente',()=>{
  const h=createHarness(),a={id:'marked',classe:'7',turma:'A',sexo:'F',_desistidoTri:2};
  const notes=disciplines.map(d=>({id:'marked__'+d+'__2025_2026',alunoId:'marked',disciplina:d,anoLectivo:year,mt1:12,mt2:12,mt3:12}));
