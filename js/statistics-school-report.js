@@ -152,8 +152,9 @@ async function computeSelected(classCode,turma){
  if(!students.length)return {year,groups:[],studentCount:0};
  const notesMap=getNotesMap(notes),periods=new Set();
  students.forEach(a=>{if(a.periodo)periods.add(String(a.periodo));});
- const group={classCode:cls,classLabel:classLabel(cls),turma:trm,periodo:[...periods].sort().join(' / '),students,
-  statistics:buildGroupStats(students,notesMap,year)};
+ const statistics=buildGroupStats(students,notesMap,year);
+ const group={classCode:cls,classLabel:classLabel(cls),turma:trm,periodo:[...periods].sort().join(' / '),
+  students:students.map(a=>({id:a.id,sexo:a.sexo||a.genero||''})),statistics};
  const data={year,groups:[group],studentCount:students.length};
  if(typeof window.dbPutRemote==='function'){
   await window.dbPutRemote('cfg',{k:key,v:data}).catch(error=>console.warn('[SGE Estatística] Cache IndexedDB não guardada:',error));
