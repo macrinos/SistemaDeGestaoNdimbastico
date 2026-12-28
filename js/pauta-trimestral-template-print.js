@@ -737,7 +737,7 @@
     if(busy) return;
     const user=typeof currentUser!=='undefined'?currentUser:window.currentUser;
     const kind=paidOnly?'vetada':'normal';
-    if (paidOnly && localStorage.getItem(window._sgeProjectStorageKey('sge_adm_vetacao_financeira')) === 'false') { if(typeof window.toast==='function') window.toast('A vetação financeira está desactivada. Active-a nas Definições antes de exportar uma pauta vetada.','warning'); return; }
+    const aplicarVetacao = !!paidOnly && localStorage.getItem(window._sgeProjectStorageKey('sge_adm_vetacao_financeira')) !== 'false';
     if(!user || (user.role!=='admin' && !(user.role==='teacher' && window.SGEFinancialMap && window.SGEFinancialMap.canExport(kind)))) {
       if(typeof window.toast==='function') window.toast('A exportação desta pauta não está autorizada pelo Administrador VIP.','error');
       return;
@@ -746,7 +746,8 @@
     if(![1,2,3].includes(tri)) throw new Error('O trimestre seleccionado não é válido.');
     if (!all) {
       busy = true;
-      try { await exportSelected(tri, !!paidOnly); }
+      try { await exportSelected(tri, aplicarVetacao);
+        if (paidOnly && !aplicarVetacao && typeof window.toast === 'function') window.toast('Vetação desactivada: pauta exportada sem restrições financeiras.','info'); }
       catch (err) { console.error('[Pauta Trimestral Modelo] Falha na exportação:', err); if (typeof window.toast === 'function') window.toast(err.message || 'Falha ao exportar o modelo Excel.', 'error'); }
       finally { busy = false; }
       return;
