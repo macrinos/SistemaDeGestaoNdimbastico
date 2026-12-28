@@ -111,6 +111,12 @@ test('classifica dois negativos não nucleares, três negativos e Português+Mat
  }
 });
 
+test('aplica MAC/NPT também ao resultado final da classe de exame',()=>{
+ const h=createHarness(),a={id:'exam-mac',classe:'9',turma:'A',sexo:'M'};
+ const notes=disciplines.map(d=>({id:'exam-mac__'+d+'__2025_2026',alunoId:'exam-mac',disciplina:d,anoLectivo:year,mt1:null,mt2:null,mt3:null,mac1:12,npt1:12,mac2:12,npt2:12,mac3:12,npt3:12}));
+ assert.equal(h.api.classifyStudent(a,3,notes,year),'approved');
+});
+
 test('usa MAC/NPT quando MT está vazio',()=>{
  const h=createHarness(),a={id:'mac',classe:'7',turma:'A',sexo:'M'};
  const notes=disciplines.map((d,i)=>({id:'mac__'+d+'__2025_2026',alunoId:'mac',disciplina:d,anoLectivo:year,mt1:null,mac1:i<2?8:12,npt1:i<2?8:12}));
@@ -194,6 +200,7 @@ test('exporta o modelo XLSM original, preenche Dados e preserva fórmulas e VBA'
  assert.equal(h.template.Sheets.Dados.D4.v,'Diurno','Manhã deve ser convertida para o turno Diurno do modelo.');
  assert.equal(h.template.Sheets.Dados.H4.v,3,'MF inclui Masculino, Feminino e sexo não identificado.');
  assert.equal(h.template.Sheets.Dados.I4.v,2,'F conta apenas Feminino.');
+ assert.equal(h.template.Sheets.Dados.B8.v,'','As linhas sem turma devem ficar limpas.');
  assert.equal(h.template.Sheets.Dados.R4.f,'H4+J4','A fórmula original deve ser preservada.');
  assert.equal(h.template.Sheets.Fonte.I1.v,year);
  assert.equal(h.template.Workbook.CalcPr.fullCalcOnLoad,true);
