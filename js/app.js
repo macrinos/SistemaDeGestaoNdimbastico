@@ -10480,6 +10480,7 @@ function anoAnt_str(ano) {
 async function loadEst(){
   const c=gv('est-cls'), t=gv('est-trm'), tri=gv('est-tri');
   const clearStats=message=>{
+    window._estDataAtual=null;
     ['est-tbody','est-dis-tbody','est-risco-lista','est-progress-bars','honra-container'].forEach(id=>{
       const el=$(id);if(el)el.innerHTML='<div class="empty"><div class="empty-ico">📊</div><h3>'+message+'</h3></div>';
     });
@@ -10487,8 +10488,14 @@ async function loadEst(){
     const host=$('est-matricula-aproveitamento-list');if(host)host.innerHTML='<div class="empty"><div class="empty-ico">📊</div><h3>'+message+'</h3></div>';
   };
   if(!c||!t){clearStats('Seleccione a classe e a turma para carregar as estatísticas.');return;}
+  const loadCharts = window.SGELazy && window.SGELazy.loadCharts;
+  if (typeof Chart !== 'function' && typeof loadCharts === 'function') {
+    try { await loadCharts(); }
+    catch (error) { console.warn('[SGE] Gráficos da Estatística indisponíveis:', error && error.message || error); }
+  }
   let alunos = (await getAllAlunosAno()).filter(a=>String(a.classe||'')===String(c)&&String(a.turma||'')===String(t));
   if(!alunos.length){
+    window._estDataAtual=null;
     ['est-tbody','est-dis-tbody','est-risco-lista','est-progress-bars','honra-container'].forEach(id=>{
       const el=$(id); if(el) el.innerHTML='<div class="empty"><div class="empty-ico">📊</div><h3>Nenhum aluno encontrado</h3></div>';
     });
