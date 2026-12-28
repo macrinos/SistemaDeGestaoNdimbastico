@@ -406,7 +406,7 @@ function prepareTemplateWorkbook(workbook,data){
  const groups=data.groups.slice().sort((a,b)=>classSort(a.classCode,b.classCode)||String(a.turma).localeCompare(String(b.turma),'pt',{numeric:true}));
  const firstRow=4,lastRow=229,capacity=lastRow-firstRow+1;
  if(groups.length>capacity)throw new Error('O modelo suporta '+capacity+' turmas, mas foram encontradas '+groups.length+'. A exportação foi cancelada para não perder dados.');
- const inputColumns=[2,3,4,5,6,...Array.from({length:10},(_,i)=>8+i),...Array.from({length:10},(_,i)=>24+i),...Array.from({length:10},(_,i)=>40+i)];
+ const inputColumns=[2,3,4,5,6,7,...Array.from({length:10},(_,i)=>8+i),...Array.from({length:10},(_,i)=>24+i),...Array.from({length:10},(_,i)=>40+i)];
  for(let row=firstRow;row<=lastRow;row++)inputColumns.forEach(col=>excelCell(ws,excelColumn(col-1)+row,''));
  groups.forEach((group,index)=>{
   const row=firstRow+index,students=group.students||[];
