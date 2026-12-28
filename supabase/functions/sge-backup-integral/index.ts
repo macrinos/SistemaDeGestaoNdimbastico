@@ -120,6 +120,7 @@ Deno.serve(async(req:Request)=>{
     while(true){
      let query=admin.from(table).select("*",{count:total===null&&offset===0?"exact":undefined});
      for(const key of entry[1])query=query.order(key,{ascending:true});
+     if(table==="academic_year_restore_runs")query=query.neq("restore_status","staging");
      const remainingMs=Math.max(250,deadline-performance.now());
      const signal=AbortSignal.timeout(Math.max(250,Math.min(5000,remainingMs)));
      const result=await query.range(offset,offset+pageLimit-1).abortSignal(signal);
