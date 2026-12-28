@@ -1285,7 +1285,7 @@
     if (!Number.isFinite(n) || n < 0 || n > 20) throw new Error('Nota inválida (' + label + '): ' + value + '. As notas têm de estar entre 0 e 20.');
     return n;
   }
-  function writeList(pkg, map, students, classLanguage) {
+  function writeList(pkg, map, students, classLanguage, blockedStudentIds) {
     const doc = pkg.docs[map.sheets.students];
     const first = map.students.firstRow;
     const capacity = map.students.lastPreparedRow - first + 1;
@@ -1304,7 +1304,7 @@
         E: {v: a.sexo || '', k: 'text'},
         F: {v: classLanguage, k: 'text'},
         G: {v: a.vez || ([true,1,'1','true','sim','yes'].includes(typeof a.repetente==='string'?a.repetente.trim().toLowerCase():a.repetente) ? '2ª' : '1ª'), k: 'text'},
-        H: {v: a.obs || '', k: 'text'},
+        H: {v: blockedStudentIds && blockedStudentIds.has(String(a.id)) ? 'Contactar a Secretaria' : (a.obs || ''), k: 'text'},
         I: {v: a.deficiencia || '', k: 'text'},
         L: {v: a.enc || '', k: 'text'},
         M: {v: a.tel || '', k: 'text'}
@@ -2443,9 +2443,12 @@
       const turmaStudents = allStudents.filter(a => a.classe === classCode && a.turma === group);
       let students = typeof window.sgeOrdenarAlunosPorLista === 'function'
         ? window.sgeOrdenarAlunosPorLista(turmaStudents) : turmaStudents.slice();
+      let blockedStudentIds = new Set();
       if (paidOnly) {
         if (!window.SGEFinancialMap) throw new Error('O Mapa Financeiro não está disponível neste dispositivo.');
-        students = await window.SGEFinancialMap.filterPaidStudents(students, trimestre);
+        const paidStudents = await window.SGEFinancialMap.filterPaidStudents(students, trimestre);
+        const paidIds = new Set(paidStudents.map(student => String(student.id)));
+        blockedStudentIds = new Set(students.filter(student => !paidIds.has(String(student.id))).map(student => String(student.id)));
       }
       if (!students.length) throw new Error('Não existem alunos activos nesta classe/turma no ano lectivo ' + window.S.ano + '.');
       const languageChoice = chooseClassLanguage(students);
@@ -2495,7 +2498,7 @@
       reportProgress('estrutura expandida', JSON.stringify(growth));
       const termReferenceStats = repairBrokenTermReferences(pkg);
       reportProgress('referências inválidas dos Termos reparadas', JSON.stringify(termReferenceStats));
-      writeList(pkg, map, students, classLanguage);
+      writeList(pkg, map, students, classLanguage, blockedStudentIds);
       reportProgress('lista de alunos escrita');
       const studentDataStats = writeStudentData(pkg, map, students);
       if (studentDataStats.written !== students.length || studentDataStats.omitted !== 0) {
