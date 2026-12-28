@@ -218,18 +218,18 @@
   function quarterlyStatusFromNegatives(count, negativePortuguese, negativeMathematics) {
     return count >= 3 || (negativePortuguese && negativeMathematics) ? 'Não Apto/a' : 'Apto/a';
   }
-  function groupOverrides(group, tri, notes, offset, includeSignatures, school) {
+  function groupOverrides(group, tri, notes, offset, includeSignatures, school, blockedStudentIds) {
     const out=headerOverrides(group,tri,window.S?.ano||'',school);
     const disciplines=group.disciplinas.slice(0,12);
     for(let i=0;i<60;i++)for(let c=1;c<=17;c++)out[colLetters(c)+(18+i)]='';
     group.alunos.slice(offset,offset+60).forEach((student,i)=>{
       const row=18+i,isDrop=typeof window._sgeAlunoDesistidoPorNotas==='function'&&window._sgeAlunoDesistidoPorNotas(student,disciplines,notes,window.S.ano,false);
       const showDrop=window._sgeMostrarNotasDesistidos===true;
-      out['A'+row]=offset+i+1;out['B'+row]=student.nome||'';
+      const blocked=blockedStudentIds&&blockedStudentIds.has(String(student.id));out['A'+row]=offset+i+1;out['B'+row]=(student.nome||'')+(blocked?' — Contactar a Secretaria':'');
       let sum=0,hasMark=false,negativeCount=0,negativePortuguese=false,negativeMathematics=false;
       for(let d=0;d<12;d++){
         const col=colLetters(3+d),disc=disciplines[d];let value='';
-        if(disc&&(!isDrop||showDrop)){
+        if(!blocked&&disc&&(!isDrop||showDrop)){
           const note=window.getN(notes,student.id,disc,window.S.ano)||{},raw=note['mt'+tri];
           const hasRaw=raw!==null&&raw!==undefined&&raw!=='';
           const n=hasRaw?Number(raw):NaN;
@@ -240,15 +240,15 @@
         }else if(disc){negativeCount++;if(disc==='Língua Portuguesa')negativePortuguese=true;if(disc==='Matemática')negativeMathematics=true;}
         out[col+row]=value;
       }
-      const status=isDrop?'Desistido/a':quarterlyStatusFromNegatives(negativeCount,negativePortuguese,negativeMathematics);
+      const status=blocked?'Contactar a Secretaria':(isDrop?'Desistido/a':quarterlyStatusFromNegatives(negativeCount,negativePortuguese,negativeMathematics));
       out['O'+row]=status;
       out['P'+row]=student.genero||student.sexo||student.sex||'';
-      out['Q'+row]=hasMark?new Intl.NumberFormat('pt-PT',{minimumFractionDigits:2,maximumFractionDigits:2}).format(sum/12):'';
+      out['Q'+row]=!blocked&&hasMark?new Intl.NumberFormat('pt-PT',{minimumFractionDigits:2,maximumFractionDigits:2}).format(sum/12):'';
     });
     if(!includeSignatures){out.A80='';out.K80='';}
     return out;
   }
-  function groupOverridesExport(group, tri, notes, includeSignatures, school, negativeRefs, positiveRefs, statusBlueRefs, statusRedRefs, mftBlueRefs, mftRedRefs) {
+  function groupOverridesExport(group, tri, notes, includeSignatures, school, negativeRefs, positiveRefs, statusBlueRefs, statusRedRefs, mftBlueRefs, mftRedRefs, blockedStudentIds) {
     const extraRows=Math.max(0,group.alunos.length-60),footerRow=80+extraRows;
     const out=headerOverrides(group,tri,window.S?.ano||'',school,footerRow);
     const disciplines=group.disciplinas.slice(0,12);
@@ -256,11 +256,11 @@
     group.alunos.forEach((student,i)=>{
       const row=18+i,isDrop=typeof window._sgeAlunoDesistidoPorNotas==='function'&&window._sgeAlunoDesistidoPorNotas(student,disciplines,notes,window.S.ano,false);
       const showDrop=window._sgeMostrarNotasDesistidos===true;
-      out['A'+row]=i+1;out['B'+row]=student.nome||'';
+      const blocked=blockedStudentIds&&blockedStudentIds.has(String(student.id));out['A'+row]=i+1;out['B'+row]=(student.nome||'')+(blocked?' — Contactar a Secretaria':'');
       let sum=0,hasMark=false,negativeCount=0,negativePortuguese=false,negativeMathematics=false;
       for(let d=0;d<12;d++){
         const col=colLetters(3+d),disc=disciplines[d];let value='';
-        if(disc&&(!isDrop||showDrop)){
+        if(!blocked&&disc&&(!isDrop||showDrop)){
           const note=window.getN(notes,student.id,disc,window.S.ano)||{},raw=note['mt'+tri];
           const hasRaw=raw!==null&&raw!==undefined&&raw!=='';
           const n=hasRaw?Number(raw):NaN;
@@ -273,10 +273,10 @@
         }else if(disc){negativeCount++;if(disc==='Língua Portuguesa')negativePortuguese=true;if(disc==='Matemática')negativeMathematics=true;}
         out[col+row]=value;
       }
-      const status=isDrop?'Desistido/a':quarterlyStatusFromNegatives(negativeCount,negativePortuguese,negativeMathematics);
+      const status=blocked?'Contactar a Secretaria':(isDrop?'Desistido/a':quarterlyStatusFromNegatives(negativeCount,negativePortuguese,negativeMathematics));
       out['O'+row]=status;if(!isDrop)(status==='Não Apto/a'?statusRedRefs:statusBlueRefs)?.push('O'+row);
       out['P'+row]=student.genero||student.sexo||student.sex||'';
-      const roundedMft=hasMark?Math.round(sum/12):null;out['Q'+row]=hasMark?String(roundedMft):'';if(hasMark)(roundedMft<10?mftRedRefs:mftBlueRefs)?.push('Q'+row);
+      const roundedMft=hasMark?Math.round(sum/12):null;out['Q'+row]=!blocked&&hasMark?String(roundedMft):'';if(!blocked&&hasMark)(roundedMft<10?mftRedRefs:mftBlueRefs)?.push('Q'+row);
     });
     if(!includeSignatures){out['A'+footerRow]='';out['K'+footerRow]='';}
     return out;
@@ -287,8 +287,8 @@
     if(images['image2.png']) html+='<img class="model-img img-two" src="'+images['image2.png']+'" alt="">';
     return html;
   }
-  function renderPage(template, group, tri, notes, school, offset, last) {
-    const overrides=groupOverrides(group,tri,notes,offset,last,school);
+  function renderPage(template, group, tri, notes, school, offset, last, blockedStudentIds) {
+    const overrides=groupOverrides(group,tri,notes,offset,last,school,blockedStudentIds);
     const rows=buildRows(template,1,17,overrides,['A7'])+buildRows(template,18,77,overrides)+(last?buildRows(template,78,80,overrides,['B80']):'');
     const totalWidth=Array.from({length:17},(_,i)=>colWidth(template,i+1)).reduce((a,b)=>a+b,0);
     const cols=Array.from({length:17},(_,i)=>{
@@ -337,7 +337,7 @@
       return g;
     }).sort((a,b)=>collator.compare(a.classe,b.classe)||collator.compare(a.turma,b.turma));
   }
-  async function printGroups(win, groups, tri, notes) {
+  async function printGroups(win, groups, tri, notes, blockedStudentIds) {
     if(!groups.length) throw new Error('Não existem turmas com alunos para imprimir.');
     const template=await loadTemplate(), school=schoolInfo();
     const pages=[];
@@ -345,7 +345,7 @@
       if(!group.disciplinas.length) throw new Error('A turma '+group.classe+' / '+group.turma+' não tem disciplinas configuradas.');
       if(group.disciplinas.length>12) throw new Error('A turma '+group.classe+' / '+group.turma+' tem mais de 12 disciplinas; o modelo oficial só comporta 12.');
       const pageCount=Math.ceil(group.alunos.length/60);
-      for(let page=0;page<pageCount;page++) pages.push(renderPage(template,group,tri,notes,school,page*60,page===pageCount-1));
+      for(let page=0;page<pageCount;page++) pages.push(renderPage(template,group,tri,notes,school,page*60,page===pageCount-1,blockedStudentIds));
     }
     const html='<!doctype html><html lang="pt"><head><meta charset="utf-8"><title>Pautas Trimestrais</title><style>'+css()+'</style></head><body>'+pages.join('')+
       '<script>window.addEventListener("load",function(){setTimeout(function(){window.focus();window.print();},350);});window.onafterprint=function(){window.close();};<\/script></body></html>';
@@ -554,7 +554,7 @@
     const savedMerges=Array.from(mergeCells.children).map(node=>node.getAttribute('ref'));
     if(savedMerges.filter(ref=>ref==='A7:O7').length!==1)throw new Error('Não foi possível gravar correctamente a mesclagem A7:O7.');
   }
-  async function exportSelected(tri) {
+  async function exportSelected(tri, paidOnly) {
     const [students, notes] = await Promise.all([window.getAllAlunosAno(), window.getAllNotasAno()]);
     const groups = makeGroupMap(students);
     const classe = $('pt-cls')?.value || '';
@@ -562,6 +562,13 @@
     if (!classe || !turma) throw new Error('Seleccione a classe e a turma antes de exportar.');
     const group = groups.find(g => g.classe === classe && g.turma === turma);
     if (!group) throw new Error('Não existem alunos nesta classe e turma.');
+    let blockedStudentIds = new Set();
+    if (paidOnly) {
+      if (!window.SGEFinancialMap) throw new Error('O Mapa Financeiro não está disponível neste dispositivo.');
+      const paidStudents = await window.SGEFinancialMap.filterPaidStudents(group.alunos, tri);
+      const paidIds = new Set(paidStudents.map(student => String(student.id)));
+      blockedStudentIds = new Set(group.alunos.filter(student => !paidIds.has(String(student.id))).map(student => String(student.id)));
+    }
     if (!group.disciplinas.length) throw new Error('A turma seleccionada não tem disciplinas configuradas.');
     if (group.disciplinas.length > 12) throw new Error('A turma seleccionada tem mais de 12 disciplinas; o modelo oficial só comporta 12.');
     const template = await loadTemplate();
@@ -577,7 +584,7 @@
     template.zip.file('xl/_rels/workbook.xml.rels',new XMLSerializer().serializeToString(relsDoc));
     template.zip.file('[Content_Types].xml',new XMLSerializer().serializeToString(typesDoc));
     const negativeRefs=[],positiveRefs=[],statusBlueRefs=[],statusRedRefs=[],mftBlueRefs=[],mftRedRefs=[];
-    const overrides=groupOverridesExport(group,tri,notes,true,schoolInfo(),negativeRefs,positiveRefs,statusBlueRefs,statusRedRefs,mftBlueRefs,mftRedRefs);
+    const overrides=groupOverridesExport(group,tri,notes,true,schoolInfo(),negativeRefs,positiveRefs,statusBlueRefs,statusRedRefs,mftBlueRefs,mftRedRefs,blockedStudentIds);
     const styleCache={fonts:new Map(),styles:new Map()};
     Object.entries(overrides).forEach(([ref,value])=>setXlsxCell(template.sheetDoc,ref,value,template));
     stripConditionalFormatting(template.sheetDoc);
@@ -598,8 +605,8 @@
     anchor.click();
     anchor.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1500);
-    if (typeof window.logAction === 'function') window.logAction('exportacao', 'pautastrim', 'Exportou modelo Excel da pauta trimestral · ' + tri + 'º trimestre', { trimestre: tri, turma: classe + ' / ' + turma, alunos: group.alunos.length });
-    if (typeof window.toast === 'function') window.toast('Modelo Excel oficial exportado com as notas da turma.', 'success');
+    if (typeof window.logAction === 'function') window.logAction('exportacao', 'pautastrim', 'Exportou modelo Excel da pauta trimestral' + (paidOnly ? ' vetada' : '') + ' · ' + tri + 'º trimestre', { trimestre: tri, turma: classe + ' / ' + turma, alunos: group.alunos.length, vetada: !!paidOnly });
+    if (typeof window.toast === 'function') window.toast('Modelo Excel oficial ' + (paidOnly ? 'vetado' : 'normal') + ' exportado com ' + group.alunos.length + ' aluno(s).', 'success');
   }
 
 
@@ -726,19 +733,21 @@
     if(typeof window.toast==='function') window.toast(sheetIndex + ' pauta(s) exportada(s) para um único ficheiro Excel.','success');
   }
 
-  async function run(all) {
+  async function run(all, paidOnly) {
     if(busy) return;
-    if(window.currentUser && window.currentUser.role!=='admin'){
-      if(typeof window.toast==='function') window.toast('Apenas administradores podem exportar pautas.','error');
+    const user=typeof currentUser!=='undefined'?currentUser:window.currentUser;
+    const kind=paidOnly?'vetada':'normal';
+    const aplicarVetacao = !!paidOnly && localStorage.getItem(window._sgeProjectStorageKey('sge_adm_vetacao_financeira')) !== 'false';
+    if(!user || (user.role!=='admin' && !(user.role==='teacher' && window.SGEFinancialMap && window.SGEFinancialMap.canExport(kind)))) {
+      if(typeof window.toast==='function') window.toast('A exportação desta pauta não está autorizada pelo Administrador VIP.','error');
       return;
     }
     const tri=Number($('pt-tri')?.value||1);
     if(![1,2,3].includes(tri)) throw new Error('O trimestre seleccionado não é válido.');
-    const user=typeof currentUser!=='undefined'?currentUser:window.currentUser;
-    if(user&&user.role!=='admin'){if(typeof window.toast==='function')window.toast('Apenas administradores podem imprimir pautas.','error');return;}
     if (!all) {
       busy = true;
-      try { await exportSelected(tri); }
+      try { await exportSelected(tri, aplicarVetacao);
+        if (paidOnly && !aplicarVetacao && typeof window.toast === 'function') window.toast('Vetação desactivada: pauta exportada sem restrições financeiras.','info'); }
       catch (err) { console.error('[Pauta Trimestral Modelo] Falha na exportação:', err); if (typeof window.toast === 'function') window.toast(err.message || 'Falha ao exportar o modelo Excel.', 'error'); }
       finally { busy = false; }
       return;
@@ -762,7 +771,7 @@
         if(!c||!t) throw new Error('Seleccione a classe e a turma antes de imprimir.');
         const group=groups.find(g=>g.classe===c&&g.turma===t);
         if(!group) throw new Error('Não existem alunos nesta classe e turma.');
-        await printGroups(win,[group],tri,notes);
+        await printGroups(win,[group],tri,notes,blockedStudentIds);
       }else{
         await printGroups(win,groups,tri,notes);
       }
@@ -777,10 +786,10 @@
     const printButton=$('btn-print-pt'),allButton=$('btn-print-all-pt');
     if(!printButton||!allButton)return;
     document.addEventListener('click',function(event){
-      const target=event.target?.closest?.('#btn-print-pt,#btn-print-all-pt');
+      const target=event.target?.closest?.('#btn-print-pt,#btn-print-all-pt,#btn-print-pt-vetado');
       if(!target)return;
       event.preventDefault();event.stopPropagation();event.stopImmediatePropagation();
-      run(target.id==='btn-print-all-pt').catch(err=>{
+      run(target.id==='btn-print-all-pt', target.id==='btn-print-pt-vetado').catch(err=>{
         console.error('[Pauta Trimestral Modelo]',err);
         if(typeof window.toast==='function')window.toast(err.message||'Falha ao imprimir.','error');
       });
@@ -788,5 +797,5 @@
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',bind,{once:true});
   else bind();
-  window.SGEPautaTrimestralPrint={exportar:()=>run(false),exportarTodas:()=>run(true)};
+  window.SGEPautaTrimestralPrint={exportar:()=>run(false,false),exportarVetada:()=>run(false,true),exportarTodas:()=>run(true,false)};
 })();

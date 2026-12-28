@@ -71,8 +71,9 @@
     alunos: [...XLSX_LIB],
     dados: [...XLSX_LIB],
     minipautas: [...XLSX_LIB, ...DOCS, ...PRINT],
-    pautastrim: [...XLSX_LIB, ...JSZIP_LIB, ...DOCS, ...PRINT, 'js/pauta-trimestral-template-print.js?v=modelo-oficial-20261222'],
-    pautageral: [...XLSX_LIB, ...DOCS, ...PRINT],
+    pautastrim: [...XLSX_LIB, ...JSZIP_LIB, ...DOCS, ...PRINT, 'js/pauta-trimestral-template-print.js?v=financial-vetada-v1-20261228', 'js/financial-map.js?v=finance-map-v4-20261228'],
+    pautageral: [...XLSX_LIB, ...JSZIP_LIB, ...DOCS, ...PRINT, 'js/pauta-xlsm-engine.js?v=finance-map-filter-v2-20261228', 'js/financial-map.js?v=finance-map-v4-20261228'],
+    mapafinanceiro: [...XLSX_LIB, 'js/financial-map.js?v=finance-map-v4-20261228'],
     boletim: [...DOCS, ...PRINT],
     termos: [...XLSX_LIB, ...DOCS, ...PRINT, ...HISTORY],
     cartao: [...DOCS, ...PRINT],
@@ -203,7 +204,7 @@
     if (!button || loadedFeatures.has('pauta-xlsm')) return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    loadFeature('pauta-xlsm', [...HISTORY, ...JSZIP_LIB, 'js/pauta-xlsm-engine.js?v=ordem-lista-20261221'])
+    loadFeature('pauta-xlsm', [...HISTORY, ...JSZIP_LIB, 'js/pauta-xlsm-engine.js?v=finance-map-filter-v2-20261228'])
       .then(() => { if (button.isConnected) button.click(); })
       .catch(showLoadError);
   }, true);

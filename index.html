@@ -62,8 +62,8 @@
 <script defer src="js/supabase-init.js?v=indexeddb-name-api-v1-20261228"></script>
 
 <!-- Módulo de sincronização em tempo real (ANTES do app.js) -->
-<script defer src="js/sge-sync.js?v=mobile-account-switch-recovery-v1-20261228"></script>
-<script defer src="js/sge-lazy-loader.js?v=multibug-lazy-module-versions-v1-20261228"></script>
+<script defer src="js/sge-sync.js?v=mobile-account-switch-recovery-v1-20261228-financial-map-permissions-v1-20261228"></script>
+<script defer src="js/sge-lazy-loader.js?v=multibug-lazy-module-versions-v1-20261228-financial-map-modules-v4-20261228"></script>
 
 <!-- Módulos documentais, estatísticos, de importação e gestão: carregados sob-demanda pelo SGELazy. -->
 <!-- html2pdf é carregado sob-demanda em melhorias.js. -->
@@ -71,7 +71,7 @@
 <script defer src="js/angola-locations.js"></script>
 
 <!-- Lógica principal -->
-<script defer src="js/app.js?v=multibug-admin-stats-milca-v1-20261228"></script>
+<script defer src="js/app.js?v=multibug-admin-stats-milca-v1-20261228-financial-map-v2-20261228"></script>
 <script defer src="js/sge-backup-integral.js?v=20261226-resumable-commit-v15"></script>
 <script defer src="js/sge-log-controls.js?v=admin-readonly-log-controls-v1-20261228"></script>
 <!-- Gestão do Ano Lectivo carregada apenas ao solicitar encerramento ou consulta de arquivos. -->
@@ -80,7 +80,7 @@
 
 <!-- Módulos -->
 <script defer src="js/melhorias.js"></script>
-<script defer src="js/pauta-geral-pdf.js?v=pauta-pdf-modelos-20261226"></script>
+<script defer src="js/pauta-geral-pdf.js?v=pauta-pdf-financial-permissions-v1-20261228"></script>
 <script defer src="js/sge-topbar.js?v=offline-ux-20261220"></script>
 
 <!-- Mobile: botão Sair corrigido + PWA + notificações -->
@@ -208,6 +208,7 @@
         <button class="nav-btn" data-tab="matricula"><span class="nav-icon">📝</span>Nova Matrícula</button>
         <button class="nav-btn" data-tab="alunos"><span class="nav-icon">👥</span>Lista dos Alunos</button>
         <button class="nav-btn" data-tab="dados"><span class="nav-icon">📋</span>Dados dos Alunos</button>
+        <button class="nav-btn admin-only" data-tab="mapafinanceiro" style="display:none"><span class="nav-icon">💰</span>Mapa Financeiro</button>
         <button class="nav-btn" data-tab="historicoescolar" data-history-access="1"><span class="nav-icon">📚</span>Histórico Escolar</button>
       </div>
     </div>
@@ -615,6 +616,25 @@
       <div id="mp-container"></div>
     </div>
 
+    <!-- MAPA FINANCEIRO -->
+    <div class="tab-pane" id="tab-mapafinanceiro">
+      <div class="sh">
+        <div class="sh-title">💰 Mapa Financeiro</div>
+        <div class="sh-actions"><span class="badge" style="background:#0f766e;color:#fff">Admin VIP</span></div>
+      </div>
+      <div class="alert a-in">Importe o mapa oficial da classe e do trimestre. Os alunos são identificados pela correspondência do nome e confirmação da matrícula/processo; a lista oficial do SGE nunca é alterada.</div>
+      <div class="fbar">
+        <div class="fg"><label class="fl" for="mf-cls">Classe a importar / consultar</label><select class="fc" id="mf-cls"><option value="">Seleccione a classe</option></select></div>
+        <div class="fg"><label class="fl" for="mf-trm">Turma</label><select class="fc" id="mf-trm"><option value="">Todas as turmas</option></select></div>
+        <div class="fg"><label class="fl" for="mf-tri">Trimestre a importar</label><select class="fc" id="mf-tri"><option value="1">1.º Trimestre</option><option value="2">2.º Trimestre</option><option value="3">3.º Trimestre</option></select></div>
+        <div class="fg"><label class="fl" for="mf-file">Mapa Excel da classe</label><input class="fc" type="file" id="mf-file" accept=".xlsx,.xlsm,.xls"></div>
+        <div class="fg" style="align-self:end"><button class="btn btn-p" id="mf-import" type="button">📥 Importar / Actualizar Pagamentos</button></div>
+      </div>
+      <div id="mf-summary" class="alert a-in" aria-live="polite">Seleccione uma classe para consultar os pagamentos.</div>
+      <div id="mf-import-report" class="alert a-in" aria-live="polite"></div>
+      <div id="mf-table"></div>
+    </div>
+
     <!-- PAUTAS TRIMESTRAIS -->
     <div class="tab-pane" id="tab-pautastrim">
       <div class="sh eval-header">
@@ -626,6 +646,7 @@
         <div class="sh-actions eval-actions">
           <button class="btn btn-g btn-sm" id="btn-exp-excel-pt">📊 Exportar Excel</button>
           <button class="btn btn-g btn-sm" id="btn-print-pt">📊 Exportar Modelo Excel</button>
+          <button class="btn btn-sm" id="btn-print-pt-vetado" style="background:#b45309;color:#fff">📊 Exportar Modelo Excel Vetado</button>
           <button class="btn btn-p btn-sm" id="btn-print-all-pt">📚 Exportar todas as pautas</button>
           <details class="mais-accoes">
             <summary aria-label="Abrir acções secundárias">Mais acções</summary>
@@ -657,6 +678,8 @@
           <button class="btn btn-sm" id="btn-edit-rec-pg" style="display:none;background:#9333ea;color:#fff;border:none">✏️ Editar Pauta</button>
           <button class="btn btn-g btn-sm" id="btn-exp-excel-pg">📊 Exportar Excel</button>
           <button class="btn btn-s btn-sm" id="btn-gerar-pauta-xlsm">📥 Gerar Pauta XLSM</button>
+          <select class="fc" id="pg-vetado-tri" title="Trimestre a validar para a Pauta Geral Vetada" style="max-width:145px"><option value="1">Vetada · 1.º Tri</option><option value="2">Vetada · 2.º Tri</option><option value="3">Vetada · 3.º Tri</option></select>
+          <button class="btn btn-sm" id="btn-gerar-pauta-xlsm-vetada" style="background:#b45309;color:#fff">📥 Gerar Pauta XLSM Vetada</button>
           <button class="btn btn-p btn-sm" id="btn-print-pg">🖨️ Imprimir</button>
           <details class="mais-accoes">
             <summary aria-label="Abrir acções secundárias">Mais acções</summary>
@@ -918,6 +941,17 @@
     <div id="controlo-tabs-acesso-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;margin-bottom:14px"></div>
   </div>
   
+  <div class="card mt">
+    <div class="card-title mb">💰 Vetação financeira e disponibilidade das pautas</div>
+    <div class="alert a-in" style="margin-bottom:12px">O botão Vetar apenas activa ou desactiva a ocultação das classificações dos alunos sem pagamento confirmado. Nunca bloqueia a exportação de documentos ou pautas. As opções abaixo são autorizações de acesso independentes para os professores.</div>
+    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:10px 0 14px">
+      <button class="btn btn-sm" id="btn-toggle-vetacao-financeira" type="button" data-active="true" aria-pressed="true" style="background:#b45309;color:#fff">🔒 Vetar: Activado</button>
+      <span id="vetacao-financeira-status" class="badge" style="background:#dcfce7;color:#166534">Vetação activa</span>
+    </div>
+    <label style="display:flex;align-items:center;gap:8px;padding:8px 0"><input type="checkbox" class="pauta-export-cb" id="controlo-pautas-normais" checked> Permitir aos professores exportar pautas normais (sem filtro financeiro)</label>
+    <label style="display:flex;align-items:center;gap:8px;padding:8px 0"><input type="checkbox" class="pauta-export-cb" id="controlo-pautas-vetadas"> Permitir aos professores exportar pautas vetadas (apenas alunos que pagaram)</label>
+  </div>
+
   <!-- ABAS EDITÁVEIS -->
   <div class="card mt">
     <div class="card-title mb" style="margin-bottom:12px">✏️ Abas que os Professores podem EDITAR</div>
@@ -1146,6 +1180,11 @@ Para efeitos legais lhe é passado o presente CERTIFICADO, conforme consta do pr
           <header class="def-section-heading">
             <div><h3>⚙️ Administração e regras académicas</h3><p>Controlos que determinam o funcionamento académico e as permissões de configuração.</p></div>
           </header>
+          <div class="card" style="margin-bottom:14px">
+            <div class="card-title mb">💰 Vetação financeira das pautas</div>
+            <p style="font-size:12px;color:var(--tx2);margin:0 0 10px">Activa ou desactiva a ocultação das classificações dos alunos sem pagamento confirmado nas exportações vetadas.</p>
+            <button class="btn btn-sm" id="btn-toggle-vetacao-financeira-def" type="button" aria-pressed="true" style="background:#b45309;color:#fff">🔒 Vetar: Activado</button>
+          </div>
           <div class="def-system-grid">
             <div class="card" id="def-card-vip-registos" style="display:none">
               <div class="card-title mb" style="margin-bottom:12px;color:#f59e0b">🔐 Controlo de Registos de Utilizadores <span class="def-vip-tag">VIP</span></div>
