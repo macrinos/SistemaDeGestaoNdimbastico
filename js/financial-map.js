@@ -141,9 +141,17 @@
   async function filterPaidStudents(students, trimestre) {
     const tri = Number(trimestre);
     if (![1, 2, 3].includes(tri)) throw new Error('O trimestre seleccionado não é válido.');
-    const record = await readRecord(true);
+    yearKey();
+    let record;
+    try {
+      record = await readRecord(true);
+    } catch (error) {
+      console.warn('[SGE Mapa Financeiro] Não foi possível ler os pagamentos; a pauta será exportada com as classificações ocultas:', error);
+      return [];
+    }
     if (!record.lastImport || !record.updatedAt) {
-      throw new Error('O Mapa Financeiro deste ano lectivo ainda não foi importado ou sincronizado neste dispositivo. O Admin VIP deve importar o mapa e executar ☁️ Sync.');
+      console.warn('[SGE Mapa Financeiro] Ainda não existe mapa financeiro importado; a pauta será exportada com as classificações ocultas.');
+      return [];
     }
     return (Array.isArray(students) ? students : []).filter(student => getPayment(student.id, tri, record).pago === true);
   }
