@@ -146,7 +146,7 @@ test('classificação final da 9.ª Classe usa o resultado oficial de exame/recu
  const h=createHarness(),a={id:'exam',classe:'9',turma:'A',sexo:'M',official:'Recurso'};
  h.context.calcSit=()=>a.official;
  const notes=disciplines.map(d=>({id:'exam__'+d+'__2025_2026',alunoId:'exam',disciplina:d,anoLectivo:year,mt1:12,mt2:12,mt3:12}));
- assert.equal(h.api.classifyStudent(a,3,notes,year),'failed');
+ assert.equal(h.api.classifyStudent(a,3,notes,year),'review');
 });
 
 test('agrega todas as classes mesmo quando _estDataAtual contém apenas uma turma',async()=>{
@@ -157,6 +157,26 @@ test('agrega todas as classes mesmo quando _estDataAtual contém apenas uma turm
  assert.equal(result.groups.length,4);
  assert.ok(result.groups.some(g=>g.classCode==='9'&&g.turma==='B'));
  assert.ok(result.groups.some(g=>g.classCode==='EJA1'&&g.turma==='C'));
+});
+
+test('mantém alunos em recurso separados dos reprovados e exporta-os como sem aprovação',async()=>{
+ const h=createHarness();
+ const resource={id:'s9r',classe:'9',turma:'C',sexo:'M'};
+ h.students.push(resource);
+ h.notes.push(...disciplines.map(d=>({id:'s9r__'+d+'__2025_2026',alunoId:'s9r',disciplina:d,anoLectivo:year,mt1:12,mt2:12,mt3:12})));
+ h.context.calcSit=a=>a.id==='s9r'?'Recurso':'Transita';
+ const result=await h.api.computeAll();
+ const group=result.groups.find(g=>g.classCode==='9'&&g.turma==='C');
+ assert.equal(group.statistics[2].counts.review.M,1);
+ assert.equal(group.statistics[2].counts.failed.M,0);
+ assert.equal(group.statistics[2].evaluated.M,1);
+ assert.equal(group.statistics[2].enrolled.M,1);
+ const saved=await h.api.save();
+ const savedGroup=saved.data.find(g=>g.classe==='9'&&g.turma==='C');
+ assert.equal(savedGroup.trimestres[2].em_recurso.MF,1);
+ assert.equal(savedGroup.trimestres[2].reprovados.MF,0);
+ await h.api.exportExcel();
+ assert.equal(h.template.Sheets.Dados.AP7.v,1,'O modelo oficial recebe Recurso em S/APROV/REPROVADOS, sem o classificar como aprovado.');
 });
 
 test('contabiliza sexo desconhecido no MF sem o converter em Masculino',async()=>{
@@ -244,6 +264,8 @@ test('o modelo complementar utiliza o currículo oficial, incluindo as exclusõe
 test('a classificação principal utiliza o motor comum e separa transferidos/falecidos dos reprovados',()=>{
  assert.match(appSource,/window\.SGEStatistics/);
  assert.match(appSource,/count\.deceased\[sex\]\+\+|count\.transferred\[sex\]\+\+/);
+ assert.match(appSource,/review:'Recurso'/);
+ assert.match(appSource,/\['Em Recurso',reviewM,reviewF,reviewTot/);
  assert.match(appSource,/\['Falecidos',deadM,deadF,deadTot/);
  assert.match(appSource,/\['Transferidos',transferM,transferF,transferTot/);
 });
