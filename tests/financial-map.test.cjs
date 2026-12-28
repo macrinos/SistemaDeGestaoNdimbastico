@@ -136,8 +136,8 @@ assert.equal(persisted.mapa_financeiro_2026_2027.pagamentos.a['1'].pago, false);
 
 // A importação do T2 não pode apagar o estado já guardado no T1.
 elements['mf-tri'].value = '2';
-workbookRows[2][3] = 'Paga';
-workbookRows[2][4] = '15.12.2026';
+workbookRows[2][5] = 'Paga';
+workbookRows[2][6] = '15.12.2026';
 activeWorkbook = {
   SheetNames: ['7ª 2026-27'],
   Sheets: { '7ª 2026-27': { rows: workbookRows } }
