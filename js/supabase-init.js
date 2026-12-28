@@ -216,35 +216,33 @@ async function _fetchGlobalActiveConfig() {
   const timeout = setTimeout(() => {
     if (controller) controller.abort();
   }, 4500);
-  let response;
   try {
-    response = await fetch(endpoint, {
+    const response = await fetch(endpoint, {
       method: 'GET',
       headers: { apikey: _MCN_DEFAULT_CFG.supabaseAnonKey },
       cache: 'no-store',
       credentials: 'omit',
       ...(controller ? { signal: controller.signal } : {})
     });
+    if (!response.ok) throw new Error('O servidor central não confirmou a base de dados activa (HTTP ' + response.status + ').');
+    const payload = await response.json();
+    const cfg = _normalizarProjectConfig({
+      projectId: payload.projectId,
+      supabaseUrl: payload.supabaseUrl,
+      supabaseAnonKey: payload.supabaseAnonKey,
+      label: payload.label,
+      status: 'ready',
+      validationLevel: 'rpc',
+      checkedAt: Date.now()
+    });
+    const revision = Number(payload.revision);
+    if (!Number.isSafeInteger(revision) || revision < 1) throw new Error('A revisão da configuração global é inválida.');
+    cfg.globalRevision = revision;
+    return cfg;
   } finally {
     clearTimeout(timeout);
   }
-  if (!response.ok) throw new Error('O servidor central não confirmou a base de dados activa (HTTP ' + response.status + ').');
-  const payload = await response.json();
-  const cfg = _normalizarProjectConfig({
-    projectId: payload.projectId,
-    supabaseUrl: payload.supabaseUrl,
-    supabaseAnonKey: payload.supabaseAnonKey,
-    label: payload.label,
-    status: 'ready',
-    validationLevel: 'rpc',
-    checkedAt: Date.now()
-  });
-  const revision = Number(payload.revision);
-  if (!Number.isSafeInteger(revision) || revision < 1) throw new Error('A revisão da configuração global é inválida.');
-  cfg.globalRevision = revision;
-  return cfg;
 }
-
 async function _singleSchoolBoot() {
   let active = null;
   try {
