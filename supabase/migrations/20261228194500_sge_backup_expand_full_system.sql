@@ -283,6 +283,9 @@ begin
     end if;
     execute v_sql using v_rows;
     get diagnostics v_count=row_count;
+    if p_table in ('sge_data_transfer_audit','sge_database_audit_log','sge_sync_changes') then
+      perform set_config('sge.backup_restore_sequence_align','off',true);
+    end if;
   end if;
 
   update public.sge_backup_restore_chunks
