@@ -388,9 +388,8 @@
     } else if (!isVipSetupComplete(project, managedProject)) {
       throw new Error('Esta base ainda não tem o Administrador VIP validado. Abre a configuração VIP e actualiza a palavra-passe.');
     }
+    const validation = await window.SGEProjectRegistry.validate(project.projectId, credentials || null);
     if (credentials) credentials.password = '';
-
-    const validation = await window.SGEProjectRegistry.validate(project.projectId);
     if (!validation || validation.status !== 'ready') {
       throw new Error('A validação da ligação à base de destino não foi concluída. A base de origem mantém-se activa.');
     }
