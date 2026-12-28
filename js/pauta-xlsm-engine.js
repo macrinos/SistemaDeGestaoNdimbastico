@@ -1285,7 +1285,7 @@
     if (!Number.isFinite(n) || n < 0 || n > 20) throw new Error('Nota inválida (' + label + '): ' + value + '. As notas têm de estar entre 0 e 20.');
     return n;
   }
-  function writeList(pkg, map, students, classLanguage) {
+  function writeList(pkg, map, students, classLanguage, blockedStudentIds) {
     const doc = pkg.docs[map.sheets.students];
     const first = map.students.firstRow;
     const capacity = map.students.lastPreparedRow - first + 1;
@@ -1299,7 +1299,7 @@
       const values = {
         A: {v: i + 1, k: 'number'},
         B: {v: a.processo || '', k: 'text'},
-        C: {v: a.nome || '', k: 'text'},
+        C: {v: (a.nome || '') + (blockedStudentIds && blockedStudentIds.has(String(a.id)) ? ' — Contactar a Secretaria' : ''), k: 'text'},
         D: {v: isEstimatedBirthDate(a) && a.idadeFicheiro ? Number(a.idadeFicheiro) : ageYears(a.dnasc), k: 'number'},
         E: {v: a.sexo || '', k: 'text'},
         F: {v: classLanguage, k: 'text'},
@@ -1856,7 +1856,7 @@
     }
     return { clear, set, setRichText };
   }
-  function writeMiniGrades(pkg, map, students, disciplines, notasMap, year, extraPerBlock, classLanguageKind) {
+  function writeMiniGrades(pkg, map, students, disciplines, notasMap, year, extraPerBlock, classLanguageKind, blockedStudentIds) {
     const doc = pkg.docs[map.sheets.miniGrades];
     const mg = map.miniGrades;
     extraPerBlock = extraPerBlock || 0;
@@ -1874,6 +1874,7 @@
       for (let i = 0; i < students.length; i++) {
         const a = students[i];
         const row = start + i;
+        if (blockedStudentIds && blockedStudentIds.has(String(a.id))) continue;
         let n = window.getN_map(notasMap, a.id, disc, year);
         if (d === 1) {
           const ownLanguage = languageDisc(languageKind(a) || classLanguageKind);
@@ -1934,7 +1935,7 @@
     return result;
   }
 
-  function writeTermHistory(pkg, students, disciplines, historyByStudent, notesMap, currentYear, currentClass, currentGroup) {
+  function writeTermHistory(pkg, students, disciplines, historyByStudent, notesMap, currentYear, currentClass, currentGroup, blockedStudentIds) {
     const termName = Object.keys(pkg.docs).find(name =>
       norm(name).replace(/[^a-z0-9]/g, '') === 'termosdefrequencia');
     if (!termName) throw new Error('O modelo XLSM não contém a folha «Termos de Frequência».');
@@ -1984,7 +1985,8 @@
       const current = students[i];
       const offset = i * 48;
       const data = historyByStudent.get(String(current.id)) || { students:[], notes:[] };
-      for (const historic of data.students) {
+      const blocked = blockedStudentIds && blockedStudentIds.has(String(current.id));
+      if (!blocked) for (const historic of data.students) {
         const block = blockByClass[String(historic.classe || '')];
         if (!block) continue;
         const headerRow = 18 + offset;
@@ -2064,7 +2066,11 @@
         setCurrent(currentBlock.periodCol + (19 + offset), 'Período: ' + period, 'text');
         setCurrent(currentBlock.yearCol + (19 + offset), 'Ano Lectivo ' + String(currentYear || ''), 'text');
 
-        for (let d = 0; d < disciplines.length; d++) {
+        if (blocked) {
+          for (let d = 0; d < disciplines.length; d++) {
+            for (const col of currentBlock.dataCols) setCurrent(col + (currentDataRow + d), null, 'number');
+          }
+        } else for (let d = 0; d < disciplines.length; d++) {
           const discipline = disciplines[d];
           let note = window.getN_map(notesMap, current.id, discipline, currentYear);
           if (d === 1) {
@@ -2415,10 +2421,21 @@
     setTimeout(() => URL.revokeObjectURL(url), 60000);
     return { bytes: blob.size, vbaBytes: vbaAfter.length };
   }
-  async function generateSelectedPauta() {
+  async function generateSelectedPauta(options) {
+    const opts = options || {};
     if (busy) return;
+    const requestedVetada = opts.paidOnly === true;
+    const paidOnly = requestedVetada && localStorage.getItem(window._sgeProjectStorageKey('sge_adm_vetacao_financeira')) !== 'false';
+    const trimestre = Number(opts.trimestre || 1);
+    const user = window.currentUser || null;
+    const kind = requestedVetada ? 'vetada' : 'normal';
+    if (!user || (user.role !== 'admin' && !(user.role === 'teacher' && window.SGEFinancialMap && window.SGEFinancialMap.canExport(kind)))) {
+      toast('A exportação desta pauta não está autorizada pelo Administrador VIP.', 'error');
+      return;
+    }
+    if (paidOnly && ![1,2,3].includes(trimestre)) throw new Error('Seleccione um trimestre válido para a pauta vetada.');
     busy = true;
-    const button = document.getElementById('btn-gerar-pauta-xlsm');
+    const button = document.getElementById(opts.buttonId || 'btn-gerar-pauta-xlsm');
     const oldText = button ? button.textContent : '';
     if (button) { button.disabled = true; button.textContent = '⏳ A gerar XLSM…'; }
     try {
@@ -2431,8 +2448,15 @@
       if (typeof window.ensureDB === 'function') await window.ensureDB();
       const [allStudents, allNotes] = await Promise.all([window.getAllAlunosAno(), window.getAllNotasAno()]);
       const turmaStudents = allStudents.filter(a => a.classe === classCode && a.turma === group);
-      const students = typeof window.sgeOrdenarAlunosPorLista === 'function'
-        ? window.sgeOrdenarAlunosPorLista(turmaStudents) : turmaStudents;
+      let students = typeof window.sgeOrdenarAlunosPorLista === 'function'
+        ? window.sgeOrdenarAlunosPorLista(turmaStudents) : turmaStudents.slice();
+      let blockedStudentIds = new Set();
+      if (paidOnly) {
+        if (!window.SGEFinancialMap) throw new Error('O Mapa Financeiro não está disponível neste dispositivo.');
+        const paidStudents = await window.SGEFinancialMap.filterPaidStudents(students, trimestre);
+        const paidIds = new Set(paidStudents.map(student => String(student.id)));
+        blockedStudentIds = new Set(students.filter(student => !paidIds.has(String(student.id))).map(student => String(student.id)));
+      }
       if (!students.length) throw new Error('Não existem alunos activos nesta classe/turma no ano lectivo ' + window.S.ano + '.');
       const languageChoice = chooseClassLanguage(students);
       let classLanguageKind = languageChoice.kind;
@@ -2481,7 +2505,7 @@
       reportProgress('estrutura expandida', JSON.stringify(growth));
       const termReferenceStats = repairBrokenTermReferences(pkg);
       reportProgress('referências inválidas dos Termos reparadas', JSON.stringify(termReferenceStats));
-      writeList(pkg, map, students, classLanguage);
+      writeList(pkg, map, students, classLanguage, blockedStudentIds);
       reportProgress('lista de alunos escrita');
       const studentDataStats = writeStudentData(pkg, map, students);
       if (studentDataStats.written !== students.length || studentDataStats.omitted !== 0) {
@@ -2493,11 +2517,11 @@
       const termPrintArea = setTermPrintArea(pkg, students.length);
       reportProgress('identificação dos alunos escrita nos termos', JSON.stringify(termIdentityStats));
       reportProgress('área de impressão dos Termos ajustada', JSON.stringify(termPrintArea));
-      writeMiniGrades(pkg, map, students, disciplines, notesMap, window.S.ano, growth.miniExtra, classLanguageKind);
+      writeMiniGrades(pkg, map, students, disciplines, notesMap, window.S.ano, growth.miniExtra, classLanguageKind, blockedStudentIds);
       reportProgress('mini-pautas escritas');
       const termHistory = await resolveTermHistory(students, classCode);
       reportProgress('histórico anterior carregado');
-      const historyStats = writeTermHistory(pkg, students, disciplines, termHistory, notesMap, window.S.ano, classCode, group);
+      const historyStats = writeTermHistory(pkg, students, disciplines, termHistory, notesMap, window.S.ano, classCode, group, blockedStudentIds);
       reportProgress('histórico preenchido', JSON.stringify(historyStats));
       const filename = 'Pauta_Geral_' + sanitizeFilePart(classCode) + '_Turma_' +
         sanitizeFilePart(group) + '_' + sanitizeFilePart(window.S.ano) + '.xlsm';
@@ -2507,10 +2531,10 @@
       if (typeof window.logAction === 'function') {
         window.logAction('exportacao', 'pautageral', 'Gerou pauta XLSM: ' + filename, {
           classe: classCode, turma: group, anoLectivo: window.S.ano,
-          alunos: students.length, professores: teachers.filter(x => !!x.teacher).length, alunosOutraLingua: otherLanguageCount, dadosAlunosEscritos: studentDataStats.written, dadosAlunosOmitidos: studentDataStats.omitted, identificacaoTermos: termIdentityStats.students, encarregadosTermos: termIdentityStats.guardians, contactosTermos: termIdentityStats.contacts, historicoAlunos: historyStats.students, historicoRegistos: historyStats.grades, vbaBytes: result.vbaBytes
+          alunos: students.length, vetada: requestedVetada, vetoFinanceiroAplicado: paidOnly, trimestre: requestedVetada ? trimestre : null, professores: teachers.filter(x => !!x.teacher).length, alunosOutraLingua: otherLanguageCount, dadosAlunosEscritos: studentDataStats.written, dadosAlunosOmitidos: studentDataStats.omitted, identificacaoTermos: termIdentityStats.students, encarregadosTermos: termIdentityStats.guardians, contactosTermos: termIdentityStats.contacts, historicoAlunos: historyStats.students, historicoRegistos: historyStats.grades, vbaBytes: result.vbaBytes
         });
       }
-      toast('Pauta XLSM gerada. ' + students.length + ' alunos; Dados dos Alunos: ' + studentDataStats.written + '/' + students.length + (studentDataStats.omitted ? ' (ATENÇÃO: ' + studentDataStats.omitted + ' sem espaço na folha Dados dos Alunos)' : '') + '; Identificação nos Termos: ' + termIdentityStats.students + '/' + students.length + '; encarregados: ' + termIdentityStats.guardians + '; contactos: ' + termIdentityStats.contacts + '; projecto VBA preservado (' + result.vbaBytes.toLocaleString('pt-PT') + ' bytes). ' + otherLanguageCount + ' aluno(s) com outra língua foram integrados na língua da turma.', studentDataStats.omitted ? 'warning' : 'success');
+      toast('Pauta XLSM ' + (paidOnly ? 'vetada' : (requestedVetada ? 'sem veto financeiro' : 'normal')) + ' gerada. ' + students.length + ' alunos; Dados dos Alunos: ' + studentDataStats.written + '/' + students.length + (studentDataStats.omitted ? ' (ATENÇÃO: ' + studentDataStats.omitted + ' sem espaço na folha Dados dos Alunos)' : '') + '; Identificação nos Termos: ' + termIdentityStats.students + '/' + students.length + '; encarregados: ' + termIdentityStats.guardians + '; contactos: ' + termIdentityStats.contacts + '; projecto VBA preservado (' + result.vbaBytes.toLocaleString('pt-PT') + ' bytes). ' + otherLanguageCount + ' aluno(s) com outra língua foram integrados na língua da turma.', studentDataStats.omitted ? 'warning' : 'success');
     } catch (err) {
       console.error('[Pauta XLSM] Falha na geração:', err);
       toast(err && err.message ? err.message : 'Erro inesperado ao gerar a pauta XLSM.', 'error');
@@ -2524,11 +2548,21 @@
   }
   function init() {
     const button = document.getElementById('btn-gerar-pauta-xlsm');
-    if (!button || button.dataset.sgeBound === '1') return;
-    button.dataset.sgeBound = '1';
-    button.addEventListener('click', generateSelectedPauta);
+    if (button && button.dataset.sgeBound !== '1') {
+      button.dataset.sgeBound = '1';
+      button.addEventListener('click', () => generateSelectedPauta({ buttonId: 'btn-gerar-pauta-xlsm' }));
+    }
+    const vetada = document.getElementById('btn-gerar-pauta-xlsm-vetada');
+    if (vetada && vetada.dataset.sgeBound !== '1') {
+      vetada.dataset.sgeBound = '1';
+      vetada.addEventListener('click', () => generateSelectedPauta({
+        paidOnly: true,
+        trimestre: Number(document.getElementById('pg-vetado-tri')?.value || 1),
+        buttonId: 'btn-gerar-pauta-xlsm-vetada'
+      }));
+    }
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });
   else init();
-  window.SGEPautaXLSM = { gerar: generateSelectedPauta };
+  window.SGEPautaXLSM = { gerar: () => generateSelectedPauta({}), gerarVetada: trimestre => generateSelectedPauta({ paidOnly: true, trimestre: Number(trimestre || 1), buttonId: 'btn-gerar-pauta-xlsm-vetada' }) };
 })();
