@@ -561,7 +561,7 @@
       remote_tables:tableList.map(([name,primary_key])=>({name,primary_key,records:counts[name]||0})),
       storage_buckets_included:['school-assets','academic-year-archives'],
       storage_buckets_excluded:[],
-      storage_assets:assetResponse.data.assets.map(({bucket,path,content_type,size})=>({bucket,path,content_type,size})),
+      storage_assets:storageAssets.map(({bucket,path,content_type,size})=>({bucket,path,content_type,size})),
       local_pending_counts:localPendingCounts,
       local_pending_deletions:(local.sync_deletions||[]).length,
       local_pending_conflicts:localPendingConflicts,
