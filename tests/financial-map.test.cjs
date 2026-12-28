@@ -60,6 +60,15 @@ const context = {
 vm.runInNewContext(fs.readFileSync('js/financial-map.js', 'utf8'), context);
 const api = context.window.SGEFinancialMap;
 
+(async function verifyMissingMapFailsClosed() {
+  await assert.rejects(api.filterPaidStudents([
+    { id: 'a', nome: 'Adelina Cassinda Corrente Tchiteculo', processo: '42' }
+  ], 1), /Mapa Financeiro.*não foi importado ou sincronizado/);
+})().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
+
 assert.equal(api.normalizeName('  Ána  Maria  de Carvalho '), 'ana maria de carvalho');
 assert.equal(api.normalizeProcess('5.247/6'), '52476');
 assert.equal(api.paidStatus('paga'), true);

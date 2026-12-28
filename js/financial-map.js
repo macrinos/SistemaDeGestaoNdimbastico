@@ -140,6 +140,9 @@
     const tri = Number(trimestre);
     if (![1, 2, 3].includes(tri)) throw new Error('O trimestre seleccionado não é válido.');
     const record = await readRecord(true);
+    if (!record.lastImport || !record.updatedAt) {
+      throw new Error('O Mapa Financeiro deste ano lectivo ainda não foi importado ou sincronizado neste dispositivo. O Admin VIP deve importar o mapa e executar ☁️ Sync.');
+    }
     return (Array.isArray(students) ? students : []).filter(student => getPayment(student.id, tri, record).pago === true);
   }
   function canExport(kind) {
