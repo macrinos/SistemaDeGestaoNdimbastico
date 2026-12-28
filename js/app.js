@@ -4748,7 +4748,7 @@ function calcMFD(t1,t2,t3) {
 }
 
 function _sgeIsEducacaoFisica(disc) {
-  return /^(ed\.?\s*f[ií]sica|educa[cç][aã]o\s*f[ií]sica)$/i.test(String(disc||'').trim());
+  return /^(?:ed\.?\s*f[ií]sica|educ\.?\s*f[ií]sica|educa[cç][aã]o\s*f[ií]sica)$/i.test(String(disc||'').trim());
 }
 
 // A pauta trimestral do EJA não inclui Educação Física, em nenhum dos dois anos.
