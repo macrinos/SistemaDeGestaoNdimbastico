@@ -18541,6 +18541,34 @@ async function _injectResetSenhaSection() {
   const caches={mp:new Map(),pt:new Map(),pg:new Map()};
   const current={mp:null,pt:null,pg:null};
   const LIMIT=48;
+  const pendingNoteRefresh = new Set();
+  let noteRefreshTimer = null;
+
+  // Uma nota recebida altera a cache da pauta, mas a vista activa também tem
+  // de ser redesenhada. Agrupar eventos próximos evita recarregar por cada nota.
+  function scheduleNoteRefresh(type){
+    if(type!=='pt'&&type!=='pg')return;
+    const tabId=type==='pt'?'tab-pautastrim':'tab-pautageral';
+    const tab=document.getElementById(tabId);
+    if(!tab||!tab.classList.contains('active'))return;
+    pendingNoteRefresh.add(type);
+    if(noteRefreshTimer!==null)clearTimeout(noteRefreshTimer);
+    noteRefreshTimer=setTimeout(()=>{
+      noteRefreshTimer=null;
+      const targets=[...pendingNoteRefresh];
+      pendingNoteRefresh.clear();
+      targets.forEach(target=>{
+        const activeTab=document.getElementById(target==='pt'?'tab-pautastrim':'tab-pautageral');
+        if(!activeTab||!activeTab.classList.contains('active'))return;
+        const fn=target==='pt'?window.loadPT:window.loadPG;
+        if(typeof fn==='function'){
+          Promise.resolve().then(()=>fn()).catch(error=>
+            console.warn('[SGE Pauta] Não foi possível actualizar a pauta após receber notas:',error)
+          );
+        }
+      });
+    },350);
+  }
 
   function keyFor(type){
     const user=currentUser&&currentUser.id?String(currentUser.id):'';
@@ -18625,6 +18653,12 @@ async function _injectResetSenhaSection() {
     const changedClass=store==='alunos'?String(record.classe||''):'';
     const changedTurma=store==='alunos'?String(record.turma||''):'';
     for(const type of ['mp','pt','pg']){
+      // Depois da primeira invalidação, a entrada sai da cache. Continuar a
+      // reagendar enquanto chegam notas permite redesenhar a pauta já com o lote completo.
+      if(store==='notas'&&pendingNoteRefresh.has(type)){
+        scheduleNoteRefresh(type);
+        continue;
+      }
       for(const [key,entry] of caches[type]){
         const meta=entry.meta||{};
         const sameStudent=(meta.studentIds||[]).includes(id);
@@ -18636,7 +18670,11 @@ async function _injectResetSenhaSection() {
           caches[type].delete(key);
           if(current[type]===key){
             current[type]=null;
-            if(store==='alunos'&&document.getElementById(type==='mp'?'tab-minipautas':type==='pt'?'tab-pautastrim':'tab-pautageral')?.classList.contains('active')){
+            if(store==='notas'){
+              // A Mini-Pauta não é redesenhada durante o próprio Sync.
+              // As pautas trimestral e geral activas recebem a versão local nova.
+              scheduleNoteRefresh(type);
+            }else if(store==='alunos'&&document.getElementById(type==='mp'?'tab-minipautas':type==='pt'?'tab-pautastrim':'tab-pautageral')?.classList.contains('active')){
               window.__SGE_PAUTA_REFRESH_PENDING=window.__SGE_PAUTA_REFRESH_PENDING||false;
               if(!window.__SGE_PAUTA_REFRESH_PENDING){
                 window.__SGE_PAUTA_REFRESH_PENDING=true;
