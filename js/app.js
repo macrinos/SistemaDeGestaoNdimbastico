@@ -15814,6 +15814,7 @@ async function salvarControlo() {
       setPermBtns(permissoes.btns);
       localStorage.setItem(window._sgeProjectStorageKey('sge_adm_pautas_normais'), String(permissoes.pautasNormaisAtivas));
       localStorage.setItem(window._sgeProjectStorageKey('sge_adm_pautas_vetadas'), String(permissoes.pautasVetadasAtivas));
+      localStorage.setItem(window._sgeProjectStorageKey('sge_adm_vetacao_financeira'), String(permissoes.vetacaoFinanceiraAtiva));
       aplicarPermissoesParaProfessor();
       if (!window.__SGE_PERM_AUTO_SAVING) loadControlTab();
       (window.toast||function(){})('💾 Permissões guardadas neste dispositivo. Serão enviadas ao Supabase quando a ligação regressar.', 'warning');
