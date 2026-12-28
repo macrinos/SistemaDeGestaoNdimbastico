@@ -179,9 +179,9 @@ self.addEventListener('fetch', function(event) {
       });
     };
     const offlineFallback = function() {
-      return _matchOfflinePage(new Request('/index.html')).then(function(cached) {
+      return _matchOfflinePage(new Request(new URL('/index.html', self.location.origin))).then(function(cached) {
         if (cached) return cached;
-        return _matchOfflinePage(new Request('/')).then(function(root) {
+        return _matchOfflinePage(new Request(new URL('/', self.location.origin))).then(function(root) {
           return root || new Response('Aplicação ainda não disponível offline. Abra-a uma vez com ligação à internet.', {
             status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' }
           });
@@ -189,7 +189,7 @@ self.addEventListener('fetch', function(event) {
       });
     };
     event.respondWith(
-      (forceNetwork ? fetchAndCache().catch(_matchOfflinePage)
+      (forceNetwork ? fetchAndCache().catch(function() { return _matchOfflinePage(req); })
         : _matchOfflinePage(req).then(function(cachedPage) { return cachedPage || fetchAndCache(); }))
         .then(function(response) { return response || offlineFallback(); })
         .catch(offlineFallback)
