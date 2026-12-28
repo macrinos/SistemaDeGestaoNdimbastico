@@ -1029,18 +1029,18 @@
             const authForm = el('form', 'card');
             authForm.style.cssText = 'padding:12px;margin-top:10px';
             authForm.appendChild(el('strong', '', 'Configurar Auth e Administrador VIP'));
-            authForm.appendChild(el('p', 'text-muted mt', 'Se a conta VIP ainda não existir neste projecto, será criada com a palavra-passe indicada. Se já existir, a palavra-passe não será alterada: introduz a palavra-passe actual. O SGE não guarda esta palavra-passe.'));
+            authForm.appendChild(el('p', 'text-muted mt', 'A conta Administrador VIP existente será preservada e a palavra-passe será substituída pela nova palavra-passe indicada. Esta operação não cria outra conta nem altera o perfil VIP. O SGE não guarda esta palavra-passe.'));
             const vipPassword = el('input', 'fc');
             vipPassword.type = 'password';
-            vipPassword.minLength = 12;
+            vipPassword.minLength = 6;
             vipPassword.maxLength = 128;
             vipPassword.autocomplete = 'new-password';
             vipPassword.required = true;
-            vipPassword.placeholder = 'Palavra-passe VIP (mínimo 12 caracteres)';
+            vipPassword.placeholder = 'Nova palavra-passe VIP (mínimo 6 caracteres)';
             authForm.appendChild(field('Palavra-passe', 'sge-new-vip-password-' + project.id, vipPassword));
             const vipPasswordConfirm = el('input', 'fc');
             vipPasswordConfirm.type = 'password';
-            vipPasswordConfirm.minLength = 12;
+            vipPasswordConfirm.minLength = 6;
             vipPasswordConfirm.maxLength = 128;
             vipPasswordConfirm.autocomplete = 'new-password';
             vipPasswordConfirm.required = true;
@@ -1051,8 +1051,8 @@
             authForm.appendChild(setupAuth);
             authForm.addEventListener('submit', async event => {
               event.preventDefault();
-              if (vipPassword.value.length < 12 || vipPassword.value !== vipPasswordConfirm.value) {
-                show('Confirma que as duas palavras-passe coincidem e têm pelo menos 12 caracteres.', 'error');
+              if (vipPassword.value.length < 6 || vipPassword.value !== vipPasswordConfirm.value) {
+                show('Confirma que as duas palavras-passe coincidem e têm pelo menos 6 caracteres.', 'error');
                 return;
               }
               if (!confirm('Configurar Auth, criar/verificar o Administrador VIP e testar o acesso a cfg e manage-users? A palavra-passe não será guardada pelo SGE.')) return;
