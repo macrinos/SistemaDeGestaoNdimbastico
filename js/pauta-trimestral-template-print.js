@@ -243,7 +243,7 @@
       const status=blocked?'Contactar a Secretaria':(isDrop?'Desistido/a':quarterlyStatusFromNegatives(negativeCount,negativePortuguese,negativeMathematics));
       out['O'+row]=status;
       out['P'+row]=student.genero||student.sexo||student.sex||'';
-      out['Q'+row]=hasMark?new Intl.NumberFormat('pt-PT',{minimumFractionDigits:2,maximumFractionDigits:2}).format(sum/12):'';
+      out['Q'+row]=!blocked&&hasMark?new Intl.NumberFormat('pt-PT',{minimumFractionDigits:2,maximumFractionDigits:2}).format(sum/12):'';
     });
     if(!includeSignatures){out.A80='';out.K80='';}
     return out;
@@ -260,7 +260,7 @@
       let sum=0,hasMark=false,negativeCount=0,negativePortuguese=false,negativeMathematics=false;
       for(let d=0;d<12;d++){
         const col=colLetters(3+d),disc=disciplines[d];let value='';
-        if(disc&&(!isDrop||showDrop)){
+        if(!blocked&&disc&&(!isDrop||showDrop)){
           const note=window.getN(notes,student.id,disc,window.S.ano)||{},raw=note['mt'+tri];
           const hasRaw=raw!==null&&raw!==undefined&&raw!=='';
           const n=hasRaw?Number(raw):NaN;
@@ -273,10 +273,10 @@
         }else if(disc){negativeCount++;if(disc==='Língua Portuguesa')negativePortuguese=true;if(disc==='Matemática')negativeMathematics=true;}
         out[col+row]=value;
       }
-      const status=isDrop?'Desistido/a':quarterlyStatusFromNegatives(negativeCount,negativePortuguese,negativeMathematics);
+      const status=blocked?'Contactar a Secretaria':(isDrop?'Desistido/a':quarterlyStatusFromNegatives(negativeCount,negativePortuguese,negativeMathematics));
       out['O'+row]=status;if(!isDrop)(status==='Não Apto/a'?statusRedRefs:statusBlueRefs)?.push('O'+row);
       out['P'+row]=student.genero||student.sexo||student.sex||'';
-      const roundedMft=hasMark?Math.round(sum/12):null;out['Q'+row]=hasMark?String(roundedMft):'';if(hasMark)(roundedMft<10?mftRedRefs:mftBlueRefs)?.push('Q'+row);
+      const roundedMft=hasMark?Math.round(sum/12):null;out['Q'+row]=!blocked&&hasMark?String(roundedMft):'';if(!blocked&&hasMark)(roundedMft<10?mftRedRefs:mftBlueRefs)?.push('Q'+row);
     });
     if(!includeSignatures){out['A'+footerRow]='';out['K'+footerRow]='';}
     return out;
