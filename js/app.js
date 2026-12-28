@@ -15485,6 +15485,7 @@ async function carregarPermissoesDoSupabase() {
     localStorage.setItem(window._sgeProjectStorageKey('sge_adm_permissoes_btns'), JSON.stringify(data.btns));
     if (typeof data.pautasNormaisAtivas === 'boolean') localStorage.setItem(window._sgeProjectStorageKey('sge_adm_pautas_normais'), String(data.pautasNormaisAtivas));
     if (typeof data.pautasVetadasAtivas === 'boolean') localStorage.setItem(window._sgeProjectStorageKey('sge_adm_pautas_vetadas'), String(data.pautasVetadasAtivas));
+    if (typeof data.vetacaoFinanceiraAtiva === 'boolean') localStorage.setItem(window._sgeProjectStorageKey('sge_adm_vetacao_financeira'), String(data.vetacaoFinanceiraAtiva));
     return true;
   } catch(e) {
     console.error('[SGE] Erro ao carregar permissões do Supabase:', e);
@@ -15508,6 +15509,11 @@ async function loadControlTab() {
   const pautaVetadaCb = document.getElementById('controlo-pautas-vetadas');
   if (pautaNormalCb) pautaNormalCb.checked = localStorage.getItem(window._sgeProjectStorageKey('sge_adm_pautas_normais')) !== 'false';
   if (pautaVetadaCb) pautaVetadaCb.checked = localStorage.getItem(window._sgeProjectStorageKey('sge_adm_pautas_vetadas')) === 'true';
+  const vetacaoBtn = document.getElementById('btn-toggle-vetacao-financeira');
+  const vetacaoAtiva = localStorage.getItem(window._sgeProjectStorageKey('sge_adm_vetacao_financeira')) !== 'false';
+  if (vetacaoBtn) { vetacaoBtn.dataset.active = String(vetacaoAtiva); vetacaoBtn.setAttribute('aria-pressed', String(vetacaoAtiva)); vetacaoBtn.textContent = vetacaoAtiva ? '🔒 Vetar: Activado' : '🔓 Vetar: Desactivado'; vetacaoBtn.style.background = vetacaoAtiva ? '#b45309' : '#64748b'; }
+  const vetacaoStatus = document.getElementById('vetacao-financeira-status');
+  if (vetacaoStatus) { vetacaoStatus.textContent = vetacaoAtiva ? 'Vetação activa' : 'Vetação desactivada'; vetacaoStatus.style.background = vetacaoAtiva ? '#dcfce7' : '#f1f5f9'; vetacaoStatus.style.color = vetacaoAtiva ? '#166534' : '#475569'; }
   
   const TAB_LABELS = {
     dashboard:'Menu Principal', matricula:'Nova Matrícula', alunos:'Lista dos Alunos',
@@ -15742,6 +15748,7 @@ async function salvarControlo() {
       return el && el.checked;
     });
     const pautasVetadasAtivas = !!document.getElementById('controlo-pautas-vetadas')?.checked;
+    const vetacaoFinanceiraAtiva = document.getElementById('btn-toggle-vetacao-financeira')?.dataset.active !== 'false';
     ['btn-print-pt-vetado','btn-gerar-pauta-xlsm-vetada'].forEach(id => {
       const index = btns.indexOf(id);
       if (pautasVetadasAtivas && index < 0) btns.push(id);
@@ -15756,6 +15763,7 @@ async function salvarControlo() {
       btns,
       pautasNormaisAtivas: !!document.getElementById('controlo-pautas-normais')?.checked,
       pautasVetadasAtivas,
+      vetacaoFinanceiraAtiva,
       updatedAt: new Date().toISOString(),
       _updatedAt: Date.now(),
       updatedBy: currentUser.id
@@ -15781,7 +15789,8 @@ async function salvarControlo() {
         JSON.stringify(gravado.tabsEdicao || []) === JSON.stringify(permissoes.tabsEdicao) &&
         JSON.stringify(gravado.btns || []) === JSON.stringify(permissoes.btns || []) &&
         gravado.pautasNormaisAtivas === permissoes.pautasNormaisAtivas &&
-        gravado.pautasVetadasAtivas === permissoes.pautasVetadasAtivas;
+        gravado.pautasVetadasAtivas === permissoes.pautasVetadasAtivas &&
+        gravado.vetacaoFinanceiraAtiva === permissoes.vetacaoFinanceiraAtiva;
       if (!iguais) throw new Error('A confirmação do Supabase não corresponde às permissões seleccionadas.');
 
       setPermTabsAcesso(permissoes.tabsAcesso);
@@ -15789,6 +15798,7 @@ async function salvarControlo() {
       setPermBtns(permissoes.btns);
       localStorage.setItem(window._sgeProjectStorageKey('sge_adm_pautas_normais'), String(permissoes.pautasNormaisAtivas));
       localStorage.setItem(window._sgeProjectStorageKey('sge_adm_pautas_vetadas'), String(permissoes.pautasVetadasAtivas));
+      localStorage.setItem(window._sgeProjectStorageKey('sge_adm_vetacao_financeira'), String(permissoes.vetacaoFinanceiraAtiva));
       aplicarPermissoesParaProfessor();
       if (!window.__SGE_PERM_AUTO_SAVING) loadControlTab();
       (window.toast||function(){})('✅ Permissões guardadas e verificadas no Supabase.', 'success');
@@ -15939,6 +15949,7 @@ function aplicarPermissoesParaProfessor() {
   
   const pautasNormaisAtivas = localStorage.getItem(window._sgeProjectStorageKey('sge_adm_pautas_normais')) !== 'false';
   const pautasVetadasAtivas = localStorage.getItem(window._sgeProjectStorageKey('sge_adm_pautas_vetadas')) === 'true';
+  const vetacaoFinanceiraAtiva = localStorage.getItem(window._sgeProjectStorageKey('sge_adm_vetacao_financeira')) !== 'false';
   ['btn-print-pt','btn-print-all-pt','btn-exp-excel-pt','btn-gerar-pauta-xlsm','btn-exp-excel-pg','btn-print-pg','btn-pg-pdf','btn-pg-pdf-all'].forEach(id => {
     const el = document.getElementById(id);
     if (el && !pautasNormaisAtivas) { el.style.display = 'none'; el.disabled = true; el.title = 'Pautas normais desactivadas pelo Administrador VIP'; }
@@ -15949,7 +15960,7 @@ function aplicarPermissoesParaProfessor() {
   });
   ['btn-print-pt-vetado','btn-gerar-pauta-xlsm-vetada'].forEach(id => {
     const el = document.getElementById(id);
-    if (el && !pautasVetadasAtivas) { el.style.display = 'none'; el.disabled = true; el.title = 'Pautas vetadas desactivadas pelo Administrador VIP'; }
+    if (el && (!pautasVetadasAtivas || !vetacaoFinanceiraAtiva)) { el.style.display = 'none'; el.disabled = true; el.title = !vetacaoFinanceiraAtiva ? 'Vetação financeira desactivada pelo Administrador VIP' : 'Pautas vetadas desactivadas pelo Administrador VIP'; }
   });
   const triVetada = document.getElementById('pg-vetado-tri');
   if (triVetada) triVetada.style.display = pautasVetadasAtivas ? '' : 'none';
@@ -16780,6 +16791,31 @@ function bindControlTab() {
         (window.toast||function(){})('Erro ao guardar permissões: ' + (error.message || error), 'error');
       }
     };
+  }
+
+  const btnVetacao = document.getElementById('btn-toggle-vetacao-financeira');
+  if (btnVetacao && btnVetacao.dataset.sgeBound !== '1') {
+    btnVetacao.dataset.sgeBound = '1';
+    btnVetacao.addEventListener('click', async function(event) {
+      event.preventDefault();
+      if (!currentUser || currentUser.role !== 'admin' || currentUser.isVip !== true) {
+        (window.toast||function(){})('Apenas o Admin VIP pode activar ou desactivar a vetação financeira.', 'error');
+        return;
+      }
+      const anterior = btnVetacao.dataset.active !== 'false';
+      btnVetacao.dataset.active = String(!anterior);
+      btnVetacao.setAttribute('aria-pressed', String(!anterior));
+      btnVetacao.textContent = !anterior ? '🔒 Vetar: Activado' : '🔓 Vetar: Desactivado';
+      btnVetacao.style.background = !anterior ? '#b45309' : '#64748b';
+      const guardar = (typeof window.salvarControlo === 'function') ? window.salvarControlo : salvarControlo;
+      const ok = await guardar();
+      if (ok !== true) {
+        btnVetacao.dataset.active = String(anterior);
+        btnVetacao.setAttribute('aria-pressed', String(anterior));
+        btnVetacao.textContent = anterior ? '🔒 Vetar: Activado' : '🔓 Vetar: Desactivado';
+        btnVetacao.style.background = anterior ? '#b45309' : '#64748b';
+      }
+    });
   }
 
   // Delegação no document: continua a funcionar mesmo quando os grids são recriados.
