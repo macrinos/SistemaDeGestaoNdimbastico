@@ -22,9 +22,13 @@
   let loading = false;
 
   function client() { return window._SB && window._SB._client; }
+  function isAdmin() {
+    const user = window.currentUser || {};
+    return [user.role,user.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
+  }
   function isVip() {
     const user = window.currentUser || {};
-    return String(user.role || '').toLowerCase() === 'admin' && user.isVip === true;
+    return isAdmin() && user.isVip === true;
   }
   function effectiveRule(rules, profile, operation) {
     const exact = rules.find(r => r.profile_key === profile && r.operation_key === operation);
@@ -53,7 +57,7 @@
       '<div style="font-size:12px;color:var(--tx3);margin-bottom:10px">Suspende a sincronização automática e a recepção Realtime controladas pelo SGE para todos os perfis abrangidos. A sincronização manual, a autenticação, a geração de segurança e as permissões mantêm-se. Este controlo não desliga os registos de infraestrutura gerados pelo próprio Supabase (API, Auth, PostgreSQL e Edge Functions).</div>' +
       '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">' +
       '<div><strong>' + (automaticEnabled ? 'Automação activa' : 'Automação suspensa') + '</strong><div style="font-size:11px;color:var(--tx3)">Estado global guardado no servidor; os outros dispositivos actualizam ao regressarem ao primeiro plano. Operações já iniciadas podem terminar.</div></div>' +
-      '<button type="button" class="btn btn-sm ' + (automaticEnabled ? 'btn-s' : 'btn-p') + '" data-log-automation="' + (automaticEnabled ? 'false' : 'true') + '">' +
+      '<button type="button" class="btn btn-sm ' + (automaticEnabled ? 'btn-s' : 'btn-p') + '" data-log-automation="' + (automaticEnabled ? 'false' : 'true') + '"' + (!isVip() ? ' disabled title="Apenas o Administrador VIP pode alterar este controlo."' : '') + '>' +
       (automaticEnabled ? '⏸️ Suspender automação' : '▶️ Retomar automação') + '</button></div></section>' +
       PROFILES.map(profile => {
       const profileOperations = profile.key === 'teacher'
@@ -64,8 +68,8 @@
         const isBlocked = rule.enabled === false;
         return '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--br)">' +
           '<div style="min-width:0"><div style="font-weight:600">' + esc(op.label) + '</div><div style="font-size:11px;color:var(--tx3)">' + esc(op.detail) + '</div><div style="margin-top:5px">' + status(rule) + '</div></div>' +
-          '<div style="display:flex;gap:5px;flex-shrink:0"><button type="button" class="btn btn-sm btn-s" data-log-profile="' + profile.key + '" data-log-op="' + op.key + '" data-log-enabled="true"' + (!isBlocked ? ' disabled' : '') + '>Permitir</button>' +
-          '<button type="button" class="btn btn-sm ' + (isBlocked ? 'btn-p' : 'btn-s') + '" data-log-profile="' + profile.key + '" data-log-op="' + op.key + '" data-log-enabled="false"' + (isBlocked ? ' disabled' : '') + '>Bloquear</button></div></div>';
+          '<div style="display:flex;gap:5px;flex-shrink:0"><button type="button" class="btn btn-sm btn-s" data-log-profile="' + profile.key + '" data-log-op="' + op.key + '" data-log-enabled="true"' + (!isVip() || !isBlocked ? ' disabled' : '') + '>Permitir</button>' +
+          '<button type="button" class="btn btn-sm ' + (isBlocked ? 'btn-p' : 'btn-s') + '" data-log-profile="' + profile.key + '" data-log-op="' + op.key + '" data-log-enabled="false"' + (!isVip() || isBlocked ? ' disabled' : '') + '>Bloquear</button></div></div>';
       }).join('');
       return '<section class="card mt"><div class="card-title mb">' + esc(profile.label) + '</div>' +
         '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><label style="font-size:12px">Duração do bloqueio individual:</label><input class="fc" type="number" min="1" max="720" value="2" style="width:80px" id="sge-log-hours-' + profile.key + '"><span style="font-size:11px;color:var(--tx3)">horas (vazio = permanente)</span></div>' +
@@ -80,7 +84,7 @@
     if (loading) return;
     const root = $('sge-log-control-content');
     if (!root) return;
-    if (!isVip()) { root.textContent = 'Acesso reservado ao Administrador VIP.'; return; }
+    if (!isAdmin()) { root.textContent = 'Acesso reservado aos administradores.'; return; }
     const sb = client();
     if (!sb || typeof sb.rpc !== 'function') { root.textContent = 'Supabase indisponível. Os controlos não foram carregados.'; return; }
     loading = true;
