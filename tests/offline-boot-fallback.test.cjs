@@ -41,3 +41,10 @@ test('a autenticação tem watchdog independente da inicialização Supabase', (
   assert.match(sync, /if \(window\._SGE_GLOBAL_DB_UNVERIFIED\)/);
   assert.match(sync, /sincronização permanece bloqueada/);
 });
+
+test('HTML e Service Worker publicam a correcção de arranque Offline', () => {
+  const html = fs.readFileSync(require.resolve('../index.html'), 'utf8');
+  const sw = fs.readFileSync(require.resolve('../sw.js'), 'utf8');
+  assert.match(html, /supabase-init\.js\?v=offline-boot-fallback-v1-20261228/);
+  assert.match(sw, /offline-boot-fallback-v1-20261228/);
+});
