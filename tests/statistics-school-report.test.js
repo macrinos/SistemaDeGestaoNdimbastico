@@ -132,6 +132,8 @@ test('considera desistente quem não tem notas em todas as disciplinas quando o 
  assert.equal(h.api.classifyStudent(eja1,1,[],year),'dropout');
  assert.equal(h.api.classifyStudent({id:'eja1-one',classe:'EJA1',turma:'A',sexo:'F'},1,eja1OneMissing,year),'approved');
  assert.equal(h.api.classifyStudent({id:'eja2-empty',classe:'EJA2',turma:'A',sexo:'F'},1,[],year),'failed');
+ assert.match(appSource,/dd2\.length>0&&semNota>=Math\.min\(5,dd2\.length\)/);
+ assert.match(modelSource,/dd\.length>0&&missing>=Math\.min\(5,dd\.length\)/);
 });
 
 test('aplica desistência a partir do trimestre marcado e não retroactivamente',()=>{
