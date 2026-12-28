@@ -68,6 +68,8 @@ assert.equal(api.paidStatus('✓'), true);
 assert.equal(api.paidStatus('✔'), true);
 assert.equal(api.paidStatus(''), false);
 assert.equal(api.parseDate('12.11.2026'), '2026-11-12');
+assert.equal(api.parseDate('12/11/2026'), '2026-11-12');
+assert.equal(api.parseDate('12-11-2026'), '2026-11-12');
 assert.equal(api.parseDate('31.02.2026'), null);
 assert.equal(api.parseDate('2026-13-01'), null);
 assert.equal(api.detectClassCode('7ª 2026-2027.xlsx'), '7');
