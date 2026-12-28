@@ -66,6 +66,7 @@ declare
   v_is_called boolean;
   v_column text := TG_ARGV[0];
 begin
+  if current_setting('sge.backup_restore_sequence_align',true) is distinct from 'on' then return null; end if;
   v_sequence:=pg_get_serial_sequence(format('%I.%I',TG_TABLE_SCHEMA,TG_TABLE_NAME),v_column);
   if v_sequence is null then return null; end if;
   execute format('select coalesce(max(%I),0) from %I.%I',v_column,TG_TABLE_SCHEMA,TG_TABLE_NAME)
@@ -277,6 +278,9 @@ begin
       case when p_table='profiles' then 'left join auth.users au on au.id=r.id::uuid' else '' end
     );
 
+    if p_table in ('sge_data_transfer_audit','sge_database_audit_log','sge_sync_changes') then
+      perform set_config('sge.backup_restore_sequence_align','on',true);
+    end if;
     execute v_sql using v_rows;
     get diagnostics v_count=row_count;
   end if;
