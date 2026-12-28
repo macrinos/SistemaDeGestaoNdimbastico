@@ -35,7 +35,8 @@ function status(a,vals,tri,dd,notas){
  const o=obs(a);if(o.includes('falec'))return 'FALECIDO';if(o.includes('transfer'))return 'TRANSFERIDO';if(o.includes('desist'))return 'DESISTIDO';
  if(a._desistidoTri&&(a._desistidoTri===true||Number(a._desistidoTri)<=tri))return 'DESISTIDO';
  if(tri===3&&typeof window.calcSit==='function')return normalizeStatus(window.calcSit(a,notas,S().ano));
- if(vals.filter(v=>v==null).length>=5&&String(a.classe)!=='9'&&String(a.classe)!=='EJA2')return 'DESISTIDO';
+ const missing=vals.filter(v=>v==null).length;
+ if(dd.length>0&&missing>=Math.min(5,dd.length)&&String(a.classe)!=='9'&&String(a.classe)!=='EJA2')return 'DESISTIDO';
  const norm=x=>String(x||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase().trim();
  const negative=vals.map((v,i)=>({v,d:dd[i]})).filter(x=>x.v==null||x.v<10);
  const portuguese=negative.some(x=>/^(lingua portuguesa|portugues)$/.test(norm(x.d)));
