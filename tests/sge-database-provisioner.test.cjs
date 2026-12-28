@@ -114,6 +114,18 @@ test('provisioner calls the central control plane rather than the active databas
 test('ambiguous migration outcomes are never retried automatically', () => {
   assert.match(functionSource, /previous\.status === "ambiguous"/);
   assert.match(functionSource, /const ambiguous = migrationRequestStarted/);
+  assert.match(functionSource, /errorStatus === 0 \|\| errorStatus === 408 \|\| errorStatus >= 500/);
+  const ambiguityRule = functionSource.match(/const ambiguous = (migrationRequestStarted && \(errorStatus === 0 \|\| errorStatus === 408 \|\| errorStatus >= 500\));/);
+  assert.ok(ambiguityRule, 'A regra de classificação deve manter a expressão esperada.');
+  const isAmbiguous = new Function('migrationRequestStarted', 'errorStatus', 'return ' + ambiguityRule[1] + ';');
+  for (const [started, status, expected] of [
+    [false, 0, false], [true, 400, false], [true, 401, false],
+    [true, 403, false], [true, 429, false], [true, 408, true],
+    [true, 500, true], [true, 502, true], [true, 503, true]
+  ]) {
+    assert.equal(isAmbiguous(started, status), expected, `started=${started}, HTTP=${status}`);
+  }
+  assert.doesNotMatch(functionSource, /errorStatus !== 401 && errorStatus !== 403 && errorStatus !== 429/);
   assert.match(managerSource, /progress\.status === 'ambiguous'/);
   assert.match(managerSource, /Não repitas automaticamente/);
 });

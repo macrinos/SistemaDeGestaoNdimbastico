@@ -1028,7 +1028,7 @@ async function installSchema(connection: Json, userId: string, projectId: string
       await persistSchemaInstall(record.id, health);
     } catch (migrationError) {
       const errorStatus = Number((migrationError as any)?.status) || 0;
-      const ambiguous = migrationRequestStarted && errorStatus !== 401 && errorStatus !== 403 && errorStatus !== 429;
+      const ambiguous = migrationRequestStarted && (errorStatus === 0 || errorStatus === 408 || errorStatus >= 500);
       install.applied = applied;
       install.status = ambiguous ? "ambiguous" : "failed";
       install.last_error = filename + ": " + clean(migrationError instanceof Error ? migrationError.message : "Falha desconhecida.", 500);
