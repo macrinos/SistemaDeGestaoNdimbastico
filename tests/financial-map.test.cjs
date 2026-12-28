@@ -112,9 +112,9 @@ assert.equal(api.matchStudent({ name: students[0].nome, process: '999' }, studen
 assert.match(api.matchStudent({ name: students[0].nome, process: '999' }, students).reason, /diferente/);
 
 (async function runImportAndPermissionTests() {
-await assert.rejects(api.filterPaidStudents([
+assert.equal((await api.filterPaidStudents([
   { id: 'a', nome: 'Adelina Cassinda Corrente Tchiteculo', processo: '42' }
-], 1), /Mapa Financeiro.*não foi importado ou sincronizado/);
+], 1)).length, 0, 'Sem mapa financeiro, a exportação vetada deve continuar e ocultar as classificações de todos os alunos.');
 
 const workbookRows = [
   ['Número', null, 'Nome', '1º Trimestre', null, '2º Trimestre', null, '3º Trimestre', null],
