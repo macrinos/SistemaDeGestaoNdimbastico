@@ -50,7 +50,8 @@ Deno.serve(async(req:Request)=>{
    return response(200,{schema_snapshot:data});
   }
   if(body.action==="export_storage_assets"){
-   const buckets=["school-assets","academic-year-archives"],assets:Array<Record<string,unknown>>=[];
+   const buckets=["school-assets","academic-year-archives"];
+   const objects:Array<{bucket:string,path:string,content_type:string,size:number}>=[];
    let totalBytes=0;
    for(const bucket of buckets){
     const walk=async(prefix:string):Promise<void>=>{
@@ -67,12 +68,9 @@ Deno.serve(async(req:Request)=>{
        const size=Number(item.metadata?.size||0);
        if(!Number.isSafeInteger(size)||size<0||size>10*1024*1024)
         throw new Error("Recurso do Storage excede o limite de 10 MB: "+bucket+"/"+path);
-       const {data:file,error:downloadError}=await admin.storage.from(bucket).download(path);
-       if(downloadError||!file)throw new Error("Falha ao descarregar "+bucket+"/"+path+": "+(downloadError?.message||"ficheiro vazio"));
-       const bytes=new Uint8Array(await file.arrayBuffer());
-       totalBytes+=bytes.length;
+       totalBytes+=size;
        if(totalBytes>50*1024*1024)throw new Error("Os recursos Storage excedem o limite total de 50 MB.");
-       assets.push({bucket,path,content_type:String(item.metadata?.mimetype||"application/octet-stream"),size:bytes.length,base64:bytesToBase64(bytes)});
+       objects.push({bucket,path,content_type:String(item.metadata?.mimetype||"application/octet-stream"),size});
       }
       if(entries.length<1000)break;
       offset+=entries.length;
@@ -80,7 +78,34 @@ Deno.serve(async(req:Request)=>{
     };
     await walk("");
    }
-   return response(200,{assets,buckets});
+   objects.sort((a,b)=>a.bucket.localeCompare(b.bucket)||a.path.localeCompare(b.path));
+   const cursor=body.cursor&&typeof body.cursor==="object"?body.cursor:{};
+   const assetIndex=Number(cursor.asset_index??0),byteOffset=Number(cursor.byte_offset??0);
+   if(!Number.isSafeInteger(assetIndex)||assetIndex<0||assetIndex>objects.length||
+      !Number.isSafeInteger(byteOffset)||byteOffset<0)
+    return response(400,{error:"Cursor de ficheiros Storage inválido."});
+   if(assetIndex===objects.length){
+    if(byteOffset!==0)return response(400,{error:"Cursor Storage fora do intervalo."});
+    return response(200,{chunk:null,next_cursor:null,complete:true,total_assets:objects.length,total_bytes:totalBytes,buckets});
+   }
+   const object=objects[assetIndex];
+   if(byteOffset>object.size)return response(400,{error:"Offset de ficheiro Storage fora do intervalo."});
+   const {data:file,error:downloadError}=await admin.storage.from(object.bucket).download(object.path);
+   if(downloadError||!file)throw new Error("Falha ao descarregar "+object.bucket+"/"+object.path+": "+(downloadError?.message||"ficheiro vazio"));
+   const bytes=new Uint8Array(await file.arrayBuffer());
+   if(bytes.length!==object.size)throw new Error("O tamanho do ficheiro mudou durante o backup: "+object.bucket+"/"+object.path);
+   const chunkSize=2097150;
+   const end=Math.min(bytes.length,byteOffset+chunkSize);
+   const part=bytes.subarray(byteOffset,end);
+   const assetComplete=end>=bytes.length;
+   const nextCursor=assetComplete
+    ? (assetIndex+1<objects.length?{asset_index:assetIndex+1,byte_offset:0}:null)
+    : {asset_index:assetIndex,byte_offset:end};
+   return response(200,{
+    chunk:{bucket:object.bucket,path:object.path,content_type:object.content_type,size:object.size,offset:byteOffset,base64:bytesToBase64(part),complete:assetComplete},
+    next_cursor:nextCursor,complete:assetComplete&&assetIndex+1===objects.length,
+    total_assets:objects.length,total_bytes:totalBytes,buckets
+   });
   }
   if(body.action==="restore_storage_asset"){
    const bucket=String(body.bucket||""),path=String(body.path||""),contentType=String(body.content_type||"application/octet-stream"),encoded=String(body.base64||"");
