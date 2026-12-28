@@ -100,6 +100,7 @@ assert.equal(api.matchStudent(rows[0], students).student.id, 'a');
 assert.equal(api.matchStudent({ name: students[0].nome, process: '999' }, students).student, null);
 assert.match(api.matchStudent({ name: students[0].nome, process: '999' }, students).reason, /diferente/);
 
+(async function runImportAndPermissionTests() {
 const workbookRows = [
   ['Número', null, 'Nome', '1º Trimestre', null, '2º Trimestre', null, '3º Trimestre', null],
   ['Ord.', 'Matrícula', null, 'Situação', 'Data', 'Situação', 'Data', 'Situação', 'Data'],
@@ -132,3 +133,7 @@ context.window.currentUser = { role: 'teacher' };
 assert.equal(api.canExport('normal'), false);
 assert.equal(api.canExport('vetada'), true);
 console.log('Mapa Financeiro: testes de leitura, correspondência, reimportação e permissões concluídos.');
+})().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
