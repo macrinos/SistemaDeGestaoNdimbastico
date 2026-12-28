@@ -11,7 +11,7 @@
   const DISC = ['Língua Portuguesa','Língua Inglesa','Língua Francesa','Matemática','Biologia','Física','Química','Geografia','História','Ed. Física','E.M.C','E.V.P','Ed. Laboral'];
   const CLASSES = [['7','7ª Classe'],['8','8ª Classe'],['9','9ª Classe'],['EJA1','1º Ano EJA'],['EJA2','2º Ano EJA']];
   const TURMAS = 'ABCDEFGHIJKLMNOPQR'.split('');
-  let cache = [], loading = false, credentialMap = [];
+  let cache = [], loading = false, credentialMap = [], credentialMapScope = '';
   function credentialMapStorageKey(){
     const projectId=String(window._SGE_ACTIVE_CFG&&window._SGE_ACTIVE_CFG.projectId||window._SB&&window._SB._schoolId||'').trim();
     const userId=String(window.currentUser&&window.currentUser.id||'').trim();
@@ -20,6 +20,7 @@
   function persistCredentialMap(){
     const key=credentialMapStorageKey();
     if(!key)return false;
+    credentialMapScope=key;
     try{
       if(!credentialMap.length){sessionStorage.removeItem(key);return true;}
       sessionStorage.setItem(key,JSON.stringify({savedAt:Date.now(),credentials:credentialMap}));
@@ -28,17 +29,19 @@
   }
   function restoreCredentialMap(){
     const key=credentialMapStorageKey();
-    if(!key){credentialMap=[];return false;}
+    if(!key){credentialMap=[];credentialMapScope='';return false;}
+    if(credentialMapScope===key&&credentialMap.length)return true;
     try{
       const raw=sessionStorage.getItem(key);
-      if(!raw){credentialMap=[];return false;}
+      if(!raw){credentialMap=[];credentialMapScope=key;return false;}
       const saved=JSON.parse(raw);
-      if(!saved||!Array.isArray(saved.credentials)){credentialMap=[];return false;}
+      if(!saved||!Array.isArray(saved.credentials)){credentialMap=[];credentialMapScope=key;return false;}
       credentialMap=saved.credentials.filter(function(item){
         return item&&typeof item.name==='string'&&typeof item.email==='string'&&typeof item.password==='string';
       });
+      credentialMapScope=key;
       return credentialMap.length>0;
-    }catch(_){credentialMap=[];return false;}
+    }catch(_){credentialMapScope=key;return credentialMap.length>0;}
   }
   function applyTeacherRosterNames(){
     try{
