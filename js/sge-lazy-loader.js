@@ -71,7 +71,7 @@
     alunos: [...XLSX_LIB],
     dados: [...XLSX_LIB],
     minipautas: [...XLSX_LIB, ...DOCS, ...PRINT],
-    pautastrim: [...XLSX_LIB, ...JSZIP_LIB, ...DOCS, ...PRINT, 'js/pauta-trimestral-template-print.js?v=modelo-oficial-20261222'],
+    pautastrim: [...XLSX_LIB, ...JSZIP_LIB, ...DOCS, ...PRINT, 'js/pauta-trimestral-template-print.js?v=eja-no-physical-education-v1-20261228'],
     pautageral: [...XLSX_LIB, ...DOCS, ...PRINT],
     boletim: [...DOCS, ...PRINT],
     termos: [...XLSX_LIB, ...DOCS, ...PRINT, ...HISTORY],
