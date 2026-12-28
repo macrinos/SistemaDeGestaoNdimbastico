@@ -15950,7 +15950,6 @@ function aplicarPermissoesParaProfessor() {
   
   const pautasNormaisAtivas = localStorage.getItem(window._sgeProjectStorageKey('sge_adm_pautas_normais')) !== 'false';
   const pautasVetadasAtivas = localStorage.getItem(window._sgeProjectStorageKey('sge_adm_pautas_vetadas')) === 'true';
-  const vetacaoFinanceiraAtiva = localStorage.getItem(window._sgeProjectStorageKey('sge_adm_vetacao_financeira')) !== 'false';
   ['btn-print-pt','btn-print-all-pt','btn-exp-excel-pt','btn-gerar-pauta-xlsm','btn-exp-excel-pg','btn-print-pg','btn-pg-pdf','btn-pg-pdf-all'].forEach(id => {
     const el = document.getElementById(id);
     if (el && !pautasNormaisAtivas) { el.style.display = 'none'; el.disabled = true; el.title = 'Pautas normais desactivadas pelo Administrador VIP'; }
