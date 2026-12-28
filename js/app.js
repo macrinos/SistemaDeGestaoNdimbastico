@@ -16820,10 +16820,12 @@ function bindControlTab() {
       const guardar = (typeof window.salvarControlo === 'function') ? window.salvarControlo : salvarControlo;
       const ok = await guardar();
       if (ok !== true) {
-        btnVetacao.dataset.active = String(anterior);
-        btnVetacao.setAttribute('aria-pressed', String(anterior));
-        btnVetacao.textContent = anterior ? '🔒 Vetar: Activado' : '🔓 Vetar: Desactivado';
-        btnVetacao.style.background = anterior ? '#b45309' : '#64748b';
+        [btnVetacao, document.getElementById('btn-toggle-vetacao-financeira-def')].filter(Boolean).forEach(el => {
+          el.dataset.active = String(anterior);
+          el.setAttribute('aria-pressed', String(anterior));
+          el.textContent = anterior ? '🔒 Vetar: Activado' : '🔓 Vetar: Desactivado';
+          el.style.background = anterior ? '#b45309' : '#64748b';
+        });
       }
     });
   }
