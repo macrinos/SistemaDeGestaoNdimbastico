@@ -91,7 +91,7 @@ test('o Service Worker guarda páginas e recursos do módulo de professores depo
   assert.match(teachers, /Sistema_Gestao_Professores \(11\)\.html/);
   assert.match(teachers, /mammoth@1\.6\.0/);
   assert.match(sw, /req\.mode === 'navigate'[\s\S]*?caches\.open\(CACHE_PAGES\)\.then\(function\(c\) \{ c\.put\(req, clone\); \}\)/);
-  assert.match(sw, /const isStatic = \/\\.\(js\|css\|woff2\?/);
+  assert.ok(sw.includes('const isStatic = /\\.(js|css|woff2?'));
   assert.match(sw, /caches\.open\(CACHE_STATIC\)\.then\(function\(c\) \{ c\.put\(req, clone\); \}\)/);
 });
 
