@@ -66,7 +66,8 @@ Deno.serve(async(req:Request)=>{
        if(!path||path.startsWith("/")||path.split("/").some(part=>part==="."||part==="..")||path.includes(String.fromCharCode(92))||path.split('').some(ch=>ch.charCodeAt(0)<32))
         throw new Error("Caminho de recurso não autorizado em "+bucket+": "+path);
        const size=Number(item.metadata?.size||0);
-       if(!Number.isSafeInteger(size)||size<0||size>10*1024*1024)
+       const maxAssetBytes=bucket==="school-assets"?5*1024*1024:50*1024*1024;
+       if(!Number.isSafeInteger(size)||size<0||size>maxAssetBytes)
         throw new Error("Recurso do Storage excede o limite de 10 MB: "+bucket+"/"+path);
        totalBytes+=size;
        if(totalBytes>50*1024*1024)throw new Error("Os recursos Storage excedem o limite total de 50 MB.");
@@ -109,10 +110,11 @@ Deno.serve(async(req:Request)=>{
   }
   if(body.action==="restore_storage_asset"){
    const bucket=String(body.bucket||""),path=String(body.path||""),contentType=String(body.content_type||"application/octet-stream"),encoded=String(body.base64||"");
-   if(!["school-assets","academic-year-archives"].includes(bucket)||!path||path.startsWith("/")||path.split("/").some(part=>part==="."||part==="..")||path.includes(String.fromCharCode(92))||path.split('').some(ch=>ch.charCodeAt(0)<32)||!encoded||encoded.length>14*1024*1024)
+   if(!["school-assets","academic-year-archives"].includes(bucket)||!path||path.startsWith("/")||path.split("/").some(part=>part==="."||part==="..")||path.includes(String.fromCharCode(92))||path.split('').some(ch=>ch.charCodeAt(0)<32)||!encoded||encoded.length>70*1024*1024)
     return response(400,{error:"Recurso ou destino de armazenamento não autorizado."});
    const bytes=base64ToBytes(encoded);
-   if(bytes.length>10*1024*1024)return response(400,{error:"O recurso excede o limite de 10 MB."});
+   const maxAssetBytes=bucket==="school-assets"?5*1024*1024:50*1024*1024;
+   if(bytes.length>maxAssetBytes)return response(400,{error:"O recurso excede o limite configurado para o bucket."});
    const {error}=await admin.storage.from(bucket).upload(path,bytes,{contentType,upsert:true});
    if(error)throw new Error("Falha ao restaurar recurso "+path+": "+error.message);
    return response(200,{restored:true,bucket,path,bytes:bytes.length});
