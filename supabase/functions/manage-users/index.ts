@@ -346,7 +346,11 @@ async function syncTeacherRoster(db:any,roster:any,allowRemovals=true){
    let profileEmail;
    try{profileEmail=validatedTeacherEmail(existing.email,authRecord?.email,t.email);}
    catch(e){failed.push({teacher:str(t.nome),error:e instanceof Error?e.message:"E-mail de conta inconsistente."});continue;}
-   await upsertTeacherProfile(db,t,String(t.authUserId),profileEmail,true);
+   if(!teacherAssignments(t).assignments.length){
+    await upsertStaffProfile(db,{nome:t.nome,grupo:"Pessoal administrativo",categoria:"Professor sem horário"},String(t.authUserId),profileEmail,"admin",true);
+   }else{
+    await upsertTeacherProfile(db,t,String(t.authUserId),profileEmail,true);
+   }
    synced++;
   }catch(e){failed.push({teacher:str(t.nome),error:e instanceof Error?e.message:"Falha ao sincronizar"});}
  }
