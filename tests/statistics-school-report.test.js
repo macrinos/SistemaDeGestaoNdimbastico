@@ -160,23 +160,35 @@ test('reset reporta explicitamente a eliminação dos snapshots estatísticos',(
  assert.match(edge,/estatisticas_escolares:statisticsDeleted/);
  assert.match(migration,/DELETE FROM public\.estatisticas_escolares/i);
 });
-test('indicadores gerais da escola não dependem do filtro classe/turma',()=>{
+test('estatísticas só calculam depois da selecção de classe e turma',()=>{
  const app=fs.readFileSync(new URL('../js/app.js',import.meta.url),'utf8');
  const start=app.indexOf('async function loadEst(){'),end=app.indexOf('function toggleEstChart',start);
  const load=app.slice(start,end);
- assert.doesNotMatch(load,/alunos\s*=\s*alunos\.filter\(a=>a\.classe===c&&a\.turma===t\)/);
- assert.doesNotMatch(load,/if\(!c\|\|!t\)\s*\{/);
+ assert.match(load,/if\(!c\|\|!t\)\{clearStats/);
+ assert.match(load,/String\(a\.classe\|\|''\)===String\(c\)&&String\(a\.turma\|\|''\)===String\(t\)/);
+ assert.match(load,/dbByIdx\('notas','aid',a\.id\)/);
+ assert.match(load,/dbGet\('cfg',statsCacheKey\)/);
  const report=fs.readFileSync(new URL('../js/statistics-school-report.js',import.meta.url),'utf8');
- assert.match(report,/ESTATÍSTICA GERAL DA ESCOLA/);
- assert.doesNotMatch(report,/Seleccione uma classe e uma turma para consultar a estatística/);
+ assert.match(report,/async function computeSelected\(classCode,turma\)/);
+ assert.match(report,/window\.dbPutRemote\('cfg',\{k:key,v:data\}\)/);
+ assert.match(report,/Seleccione a classe e a turma para carregar as estatísticas/);
+ assert.doesNotMatch(report.slice(report.indexOf('async function render(){'),report.indexOf('function borderSide')),/computeAll\(\)/);
 });
-test('mudar classe ou turma não volta a carregar toda a estatística geral',()=>{
+test('mudar classe ou turma só carrega os dados da turma seleccionada',()=>{
  const app=fs.readFileSync(new URL('../js/app.js',import.meta.url),'utf8');
- const start=app.indexOf('// Estatística: classe/turma filtram apenas o modelo complementar.');
+ const start=app.indexOf('// Estatística: os filtros classe/turma');
  const end=app.indexOf('document.querySelectorAll(\'[data-honra]\')',start);
  const listeners=app.slice(start,end);
- assert.match(listeners,/popTurmas\('est-trm',true\)/);
- assert.doesNotMatch(listeners,/estCls[^;]*loadEst|estTrm[^;]*loadEst/);
+ assert.doesNotMatch(listeners,/popTurmas\('est-trm',true\)/);
+ const report=fs.readFileSync(new URL('../js/statistics-school-report.js',import.meta.url),'utf8');
+ assert.match(report,/turmaFilter\?\.addEventListener\('change',async\(\)=>/);
+ assert.match(report,/window\.dbGet\('cfg',key\)/);
+});
+test('a cache estatística IndexedDB é invalidada após alterações de alunos ou notas',()=>{
+ const app=fs.readFileSync(new URL('../js/app.js',import.meta.url),'utf8');
+ assert.match(app,/async function _sgeInvalidateStatisticsCache\(\)/);
+ assert.match(app,/startsWith\('sge_stats_turma_v1\|'\)/);
+ assert.match(app,/if\(store==='alunos'\|\|store==='notas'\)_sgeInvalidateStatisticsCache\(\)/);
 });
 test('cálculo geral reutiliza as matrizes de alunos e notas já carregadas',()=>{
  const report=fs.readFileSync(new URL('../js/statistics-school-report.js',import.meta.url),'utf8');
