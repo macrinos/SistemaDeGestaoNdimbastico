@@ -27,20 +27,30 @@
     const status = normalizeName(value);
     return ['paga', 'pago', 'sim', '1', 'true', '✓'].includes(status);
   }
+  function validDateParts(year, month, day) {
+    const date = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
+    return date.getUTCFullYear() === Number(year) &&
+      date.getUTCMonth() === Number(month) - 1 &&
+      date.getUTCDate() === Number(day);
+  }
+  function formatDateParts(year, month, day) {
+    if (!validDateParts(year, month, day)) return null;
+    return String(year) + '-' + String(month).padStart(2, '0') + '-' + String(day).padStart(2, '0');
+  }
   function parseDate(value) {
     if (value instanceof Date && !Number.isNaN(value.getTime())) {
-      return value.getFullYear() + '-' + String(value.getMonth() + 1).padStart(2, '0') + '-' + String(value.getDate()).padStart(2, '0');
+      return formatDateParts(value.getFullYear(), value.getMonth() + 1, value.getDate());
     }
     if (typeof value === 'number' && window.XLSX && window.XLSX.SSF && typeof window.XLSX.SSF.parse_date_code === 'function') {
       const parts = window.XLSX.SSF.parse_date_code(value);
-      if (parts && parts.y && parts.m && parts.d) return parts.y + '-' + String(parts.m).padStart(2, '0') + '-' + String(parts.d).padStart(2, '0');
+      if (parts && parts.y && parts.m && parts.d) return formatDateParts(parts.y, parts.m, parts.d);
     }
     const raw = String(value == null ? '' : value).trim();
     if (!raw) return null;
-    let match = /^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/.exec(raw);
-    if (match) return match[3] + '-' + match[2].padStart(2, '0') + '-' + match[1].padStart(2, '0');
-    match = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(raw);
-    if (match) return match[1] + '-' + match[2].padStart(2, '0') + '-' + match[3].padStart(2, '0');
+    let match = /^(\\d{1,2})[./-](\\d{1,2})[./-](\\d{4})$/.exec(raw);
+    if (match) return formatDateParts(match[3], match[2], match[1]);
+    match = /^(\\d{4})-(\\d{1,2})-(\\d{1,2})/.exec(raw);
+    if (match) return formatDateParts(match[1], match[2], match[3]);
     return null;
   }
   function escapeHtml(value) {
@@ -50,9 +60,11 @@
   }
   function detectClassCode(value) {
     const raw = String(value == null ? '' : value);
-    if (/(?:eja\s*1|1\s*[ºo]?\s*ano\s*eja)/i.test(raw)) return 'EJA1';
-    if (/(?:eja\s*2|2\s*[ºo]?\s*ano\s*eja)/i.test(raw)) return 'EJA2';
-    const match = /(?:^|[^\d])(\d{1,2})\s*[ªº]/i.exec(raw);
+    if (/(?:eja\\s*1|1\\s*[ºo]?\\s*ano\\s*eja)/i.test(raw)) return 'EJA1';
+    if (/(?:eja\\s*2|2\\s*[ºo]?\\s*ano\\s*eja)/i.test(raw)) return 'EJA2';
+    // O ordinal do trimestre não pode ser confundido com o ordinal da classe.
+    const withoutQuarter = raw.replace(/\\b\\d{1,2}\\s*[ºo]\\s*(?:trimestre|tri|t)\\b/gi, ' ');
+    const match = /(?:^|[^\\d])(\\d{1,2})\\s*[ªº]/i.exec(withoutQuarter);
     return match ? String(Number(match[1])) : null;
   }
   function isHeader(row, previous) {
