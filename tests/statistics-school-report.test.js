@@ -209,7 +209,7 @@ test('exporta o modelo XLSM original, preenche Dados e preserva fórmulas e VBA'
 
 test('o relatório geral agrega todas as classes e não depende da turma seleccionada',()=>{
  assert.match(source,/const data=await computeAll()/);
- assert.match(source,/data.groups.flatMap(g=>g.students)/);
+ assert.match(source,/data\\.groups\\.flatMap\\(g=>g\\.students\\)/);
  assert.match(source,/ESTATÍSTICA GERAL DA ESCOLA/i);
  assert.doesNotMatch(source.slice(source.indexOf('async function render(){'),source.indexOf('function excelCell')),/computeSelected\(/);
 });
