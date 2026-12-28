@@ -383,6 +383,16 @@ function excelColumn(index){
 function templateClassLabel(code){
  return ({'7':'7ª Classe','8':'8ª Classe','9':'9ª Classe',EJA1:'1º Ano',EJA2:'2º Ano'})[String(code)]||String(code||'');
 }
+function templateTurn(students){
+ const categories=new Set((students||[]).map(a=>{
+  const raw=String(a&& (a.turno||a.periodo||a.period)||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').trim().toLowerCase();
+  if(!raw)return '';
+  if(raw.includes('noct')||raw==='noite')return 'Nocturno';
+  if(raw.includes('diurn')||raw==='manha'||raw==='tarde')return 'Diurno';
+  return '';
+ }).filter(Boolean));
+ return categories.size===1?[...categories][0]:categories.size>1?'Misto':'';
+}
 function firstGroupValue(students,keys){
  const values=[...new Set((students||[]).map(a=>{
   for(const key of keys){const value=a&&a[key];if(value!==null&&value!==undefined&&String(value).trim()!=='')return String(value).trim();}
@@ -411,7 +421,7 @@ function prepareTemplateWorkbook(workbook,data){
  for(let row=firstRow;row<=lastRow;row++)inputColumns.forEach(col=>excelCell(ws,excelColumn(col-1)+row,''));
  groups.forEach((group,index)=>{
   const row=firstRow+index,students=group.students||[];
-  const turn=firstGroupValue(students,['turno','periodo','period']);
+  const turn=templateTurn(students);
   const room=firstGroupValue(students,['tipoSala','tipo_sala','tipoSalaAula','tipoSalaDeAula','tipo_de_sala']);
   const formation=firstGroupValue(students,['formacao','formação','formacaoCurso','formacao_curso']);
   const course=firstGroupValue(students,['curso','especialidade','cursoEspecialidade','curso_especialidade']);
