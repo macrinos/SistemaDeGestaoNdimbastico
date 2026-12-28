@@ -737,6 +737,7 @@
     if(busy) return;
     const user=typeof currentUser!=='undefined'?currentUser:window.currentUser;
     const kind=paidOnly?'vetada':'normal';
+    if (paidOnly && localStorage.getItem(window._sgeProjectStorageKey('sge_adm_vetacao_financeira')) === 'false') { if(typeof window.toast==='function') window.toast('A vetação financeira está desactivada. Active-a nas Definições antes de exportar uma pauta vetada.','warning'); return; }
     if(!user || (user.role!=='admin' && !(user.role==='teacher' && window.SGEFinancialMap && window.SGEFinancialMap.canExport(kind)))) {
       if(typeof window.toast==='function') window.toast('A exportação desta pauta não está autorizada pelo Administrador VIP.','error');
       return;
