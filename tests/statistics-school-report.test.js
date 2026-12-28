@@ -207,6 +207,22 @@ test('exporta o modelo XLSM original, preenche Dados e preserva fórmulas e VBA'
  assert.equal(h.template.Workbook.CalcPr.fullCalcOnLoad,true);
 });
 
+test('recusa exportar uma turma com turnos incompatíveis',async()=>{
+ const h=createHarness();
+ h.students.find(a=>a.id==='s7f').periodo='Noite';
+ let error=null;try{await h.api.exportExcel();}catch(e){error=e;}
+ assert.ok(error);
+ assert.match(error.message,/turnos Diurno e Nocturno/);
+});
+
+test('recusa classes que não existem no modelo oficial',async()=>{
+ const h=createHarness();
+ h.students.push({id:'unsupported',classe:'6',turma:'A',sexo:'M'});
+ let error=null;try{await h.api.exportExcel();}catch(e){error=e;}
+ assert.ok(error);
+ assert.match(error.message,/não existe no modelo XLSM oficial/);
+});
+
 test('o relatório geral agrega todas as classes e não depende da turma seleccionada',()=>{
  assert.match(source,/const data=await computeAll()/);
  assert.match(source,/data\.groups\.flatMap\(g=>g\.students\)/);
