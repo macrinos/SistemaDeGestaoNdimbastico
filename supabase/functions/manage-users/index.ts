@@ -719,8 +719,8 @@ Deno.serve(async(req:Request)=>{
    const byId=new Map<string,any>();
    for(const candidate of candidates){
     const previous=byId.get(candidate.id);
-    if(previous&&(previous.kind!==candidate.kind||previous.expectedRole!==candidate.expectedRole||previous.teacherId!==candidate.teacherId))
-     return response(409,{error:"O mesmo identificador de conta está associado a mais de um registo operacional. Nenhuma conta foi eliminada."});
+    if(previous&&(previous.kind!==candidate.kind||previous.expectedRole!==candidate.expectedRole||previous.teacherId!==candidate.teacherId||normalizedPersonName(previous.name)!==normalizedPersonName(candidate.name)))
+     return response(409,{error:"O mesmo identificador de conta está associado a mais de um registo operacional ou a nomes diferentes. Nenhuma conta foi eliminada."});
     byId.set(candidate.id,candidate);
    }
    const authUsers=await listAllAuthUsers(db.auth.admin,1000);
