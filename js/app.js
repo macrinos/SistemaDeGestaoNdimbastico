@@ -4751,6 +4751,13 @@ function _sgeIsEducacaoFisica(disc) {
   return /^(ed\.?\s*f[ií]sica|educa[cç][aã]o\s*f[ií]sica)$/i.test(String(disc||'').trim());
 }
 
+// A pauta trimestral do EJA não inclui Educação Física, em nenhum dos dois anos.
+function _sgeDiscsPautaTrimestral(aluno) {
+  const lista = discs(aluno);
+  if (!aluno || !['EJA1','EJA2'].includes(String(aluno.classe || ''))) return lista;
+  return lista.filter(d => !_sgeIsEducacaoFisica(d));
+}
+
 // Currículos fixos dos dois modelos oficiais de exame.
 // A língua é a opção já resolvida por discs(); PE não entra no EJA.
 function _sgeDiscsResultado(aluno) {
@@ -9628,7 +9635,7 @@ async function loadPT(){
     cont.innerHTML='<div class="empty"><div class="empty-ico">📈</div><h3>Nenhum aluno</h3></div>';
     return; 
   }
-  const dd = discs(alunos[0]);
+  const dd = _sgeDiscsPautaTrimestral(alunos[0]);
   const dt=(S.directores||[]).find(x=>x.classe===c && x.turma===t);
   const dtN=dt?dt.nome:'';
   
@@ -13220,7 +13227,7 @@ async function exportarExcelPT(){
   alunos = window.sgeOrdenarAlunosPorLista(alunos);
   if(!alunos.length){ (window.toast||function(){})('Nenhum aluno encontrado.','warning'); return; }
   const notas = await getAllNotasAno(); // OPT-5
-  const dd = discs(alunos[0]);
+  const dd = _sgeDiscsPautaTrimestral(alunos[0]);
   const dt=(S.directores||[]).find(x=>x.classe===c && x.turma===t);
   const dtN=dt?dt.nome:'';
 
