@@ -45,6 +45,8 @@ test('sessão usa perfil local quando a configuração global não pode ser conf
 test('a autenticação tem watchdog independente da inicialização Supabase', () => {
   assert.match(auth, /supabaseBootWatchdog = setTimeout/);
   assert.match(auth, /\}, 12000\)/);
+  assert.match(auth, /window\._SGE_GLOBAL_DB_UNVERIFIED = true/);
+  assert.match(auth, /!window\._SGE_GLOBAL_DB_UNVERIFIED/);
   assert.match(sync, /if \(window\._SGE_GLOBAL_DB_UNVERIFIED\)/);
   assert.match(sync, /sincronização permanece bloqueada/);
 });
