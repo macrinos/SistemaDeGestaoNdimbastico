@@ -387,7 +387,8 @@ async function ensureDB() {
 }
 
 function tx(store, mode, fn) {
-  // Cada operação espera pela ligação e pelo esquema completo.
+  // Cada operação espera pela ligação, pelo esquema completo e pelo commit
+  // efectivo da transacção IndexedDB antes de confirmar sucesso ao chamador.
   return ensureDB().then(() => new Promise((resolve, reject) => {
     try {
       const activeDB = DB;
@@ -398,9 +399,14 @@ function tx(store, mode, fn) {
       }
       const transaction = activeDB.transaction(store, mode);
       const request = fn(transaction.objectStore(store));
-      request.onsuccess = () => resolve(request.result ?? (mode === 'readonly' ? [] : undefined));
-      request.onerror = () => reject(request.error);
-      transaction.onerror = () => reject(transaction.error);
+      let result;
+      request.onsuccess = () => {
+        result = request.result ?? (mode === 'readonly' ? [] : undefined);
+      };
+      request.onerror = () => reject(request.error || transaction.error || new Error('Falha numa operação IndexedDB.'));
+      transaction.oncomplete = () => resolve(result);
+      transaction.onerror = () => reject(transaction.error || request.error || new Error('Falha na transacção IndexedDB.'));
+      transaction.onabort = () => reject(transaction.error || request.error || new Error('Transacção IndexedDB cancelada.'));
     } catch(error) { reject(error); }
   }));
 }
