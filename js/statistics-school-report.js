@@ -134,7 +134,7 @@ async function computeSelected(classCode,turma){
  const s=state(),year=String(s.ano||'').trim();
  const cls=String(classCode||'').trim(),trm=String(turma||'').trim();
  if(!year||!cls||!trm)return null;
- const key='sge_stats_turma_v1|'+year+'|'+cls+'|'+trm;
+ const key='sge_stats_turma_v2|'+year+'|'+cls+'|'+trm;
  if(typeof window.dbGet==='function'){
   const cached=await window.dbGet('cfg',key);
   if(cached&&cached.v&&cached.v.year===year&&Array.isArray(cached.v.groups))return cached.v;
@@ -155,7 +155,7 @@ async function computeSelected(classCode,turma){
  const statistics=buildGroupStats(students,notesMap,year);
  const group={classCode:cls,classLabel:classLabel(cls),turma:trm,periodo:[...periods].sort().join(' / '),
   students:students.map(a=>({id:a.id,sexo:a.sexo||a.genero||''})),statistics};
- const data={year,groups:[group],studentCount:students.length};
+ const data={year,groups:[group],studentCount:students.length,source:{students,notes}};
  if(typeof window.dbPutRemote==='function'){
   await window.dbPutRemote('cfg',{k:key,v:data}).catch(error=>console.warn('[SGE Estatística] Cache IndexedDB não guardada:',error));
  }
@@ -491,7 +491,7 @@ function init(){
  });
  turmaFilter?.addEventListener('change',async()=>{
   lastRenderedKey='';
-  const key='sge_stats_turma_v1|'+String(state().ano||'')+'|'+String(classFilter?.value||'')+'|'+String(turmaFilter?.value||'');
+  const key='sge_stats_turma_v2|'+String(state().ano||'')+'|'+String(classFilter?.value||'')+'|'+String(turmaFilter?.value||'');
   const cached=typeof window.dbGet==='function'?await window.dbGet('cfg',key):null;
   if(!cached&&typeof window.loadEst==='function')await window.loadEst();
   await render();
