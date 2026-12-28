@@ -9,7 +9,7 @@
     ['academic_history_student_links',['id']],['academic_history_students',['id']],
     ['academic_year_archives',['id']],['academic_year_audit_log',['id']],
     ['academic_year_closures',['id']],['academic_year_identity_reviews',['id']],
-    ['academic_year_results',['id']],['academic_year_test_snapshots',['closure_id']],
+    ['academic_year_results',['id']],['academic_year_restore_runs',['id']],['academic_year_test_snapshots',['closure_id']],
     ['academic_year_transitions',['id']],['alunos',['id']],
     ['certificado_medias_ciclo',['aluno_id','classe','ano_lectivo']],['cfg',['id']],
     ['chat_comunicados',['id']],['comunicados_store',['id']],['config',['id']],
@@ -20,7 +20,7 @@
     ['operational_year_roster_reconcile_batches',['batch_id']],
     ['operational_year_roster_reconcile_items',['id']],
     ['operational_year_roster_reconcile_pending_reviews',['review_id']],
-    ['profiles',['id']],['school_settings',['id']],['sge_log_automation_control',['singleton']],['sge_log_control_audit',['id']],['sge_log_control_rules',['profile_key','operation_key']],['sge_system_reset_state',['id']],
+    ['profiles',['id']],['school_settings',['id']],['sge_data_transfer_audit',['id']],['sge_database_audit_log',['id']],['sge_log_automation_control',['singleton']],['sge_log_control_audit',['id']],['sge_log_control_rules',['profile_key','operation_key']],['sge_sync_changes',['seq']],['sge_system_reset_state',['id']],
     ['teacher_permissions',['id']],['teachers',['id']],['typing_indicators',['id']],
     ['users',['id']],
     
@@ -29,7 +29,7 @@
   ];
   const SECRET_KEY = /(password|passwd|pwd|senha|hash|verifier|credential|secret|access.?token|refresh.?token|service.?role.?key|anon.?key|api.?key|private.?key|jwt|session|token)/i;
   const OMIT_TABLES = new Set(['sge_system_reset_state']);
-  const EXCLUDED_TABLES = ['sge_system_reset_state','sge_backup_notas_mac4_20261223','sge_sync_changes','academic_year_restore_runs','academic_year_restore_staging','sge_backup_restore_jobs','sge_backup_restore_chunks'];
+  const EXCLUDED_TABLES = ['sge_system_reset_state','sge_backup_notas_mac4_20261223','academic_year_restore_staging','sge_backup_restore_jobs','sge_backup_restore_chunks','sge_active_database_config','sge_database_connections','sge_database_manager_config','sge_database_oauth_states','sge_database_transfer_jobs','sge_managed_projects','sge_manual_installation_marker'];
   const CHUNK = 500;
   const now = () => new Date().toISOString();
   const hex = bytes => Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2,'0')).join('');
@@ -307,13 +307,12 @@
       const names = Array.from(db.objectStoreNames);
       const result = {};
       for (const name of names) {
-        if (['alunos','notas','users','historico','cfg','sync_queue','sync_deletions'].includes(name)) {
-          result[name] = await new Promise((resolve,reject) => {
-            const req = db.transaction(name,'readonly').objectStore(name).getAll();
-            req.onsuccess = () => resolve(req.result || []);
-            req.onerror = () => reject(req.error);
-          });
-        }
+        if(SECRET_KEY.test(name)||/(auth|oauth|state|reset|generation)/i.test(name)) continue;
+        result[name] = await new Promise((resolve,reject) => {
+          const req = db.transaction(name,'readonly').objectStore(name).getAll();
+          req.onsuccess = () => resolve(req.result || []);
+          req.onerror = () => reject(req.error);
+        });
       }
       try {
         const pendingKey=typeof window._sgeProjectStorageKey==='function'
@@ -321,9 +320,30 @@
           : 'sge_sync_pending_rqmkhnzuovpcgrsbbcdm_config_permissoes_professores';
         const pendingRaw=localStorage.getItem(pendingKey);
         if(pendingRaw) result.custom_config_pending=[{table:'config',id:'permissoes_professores',data:JSON.parse(pendingRaw)}];
-      } catch (_) {}
+        const localStorageData={};
+        for(let index=0;index<localStorage.length;index++) {
+          const key=localStorage.key(index);
+          if(!key||!/^sge_/i.test(key)||SECRET_KEY.test(key)||/(auth|oauth|state|reset|generation)/i.test(key)) continue;
+          const raw=localStorage.getItem(key);
+          if(raw===null) continue;
+          try { localStorageData[key]=JSON.stringify(scrub(JSON.parse(raw))); }
+          catch(_) { localStorageData[key]=raw; }
+        }
+        result.local_storage=localStorageData;
+      } catch (error) { throw new Error('Não foi possível recolher a configuração local pendente: '+(error&&error.message||String(error))); }
       return result;
     } finally { db.close(); }
+  }
+  async function currentLocalStoreNames() {
+    const dbName = typeof window._sgeIndexedDbName === 'function' ? window._sgeIndexedDbName() : 'SGEv4_MCN_rqmkhnzuovpcgrsbbcdm';
+    const db = await new Promise((resolve,reject) => {
+      const req = indexedDB.open(dbName);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+      req.onblocked = () => reject(new Error('A IndexedDB está bloqueada por outro separador.'));
+    });
+    try { return new Set(Array.from(db.objectStoreNames)); }
+    finally { db.close(); }
   }
   let _backupExportActive = false;
   async function exportBackup(auto) {
@@ -359,15 +379,84 @@
         (schemaResponse.data && schemaResponse.data.error || schemaResponse.error && schemaResponse.error.message || 'resposta inválida'));
     }
     const schemaSnapshot = schemaResponse.data.schema_snapshot;
-    const assetResponse = await sb.functions.invoke('sge-backup-integral', {body:{action:'export_storage_assets'}});
-    if (assetResponse.error || !assetResponse.data || !Array.isArray(assetResponse.data.assets)) {
-      throw new Error('Não foi possível exportar os recursos escolares do Storage: ' +
-        (assetResponse.data && assetResponse.data.error || assetResponse.error && assetResponse.error.message || 'resposta inválida'));
+    const storageAssets=[];
+    let storageCursor={asset_index:0,byte_offset:0};
+    let currentAsset=null;
+    let storageComplete=false;
+    let storageTotalAssets=null,storageTotalBytes=null;
+    let storageChunks=0;
+    while(!storageComplete){
+      const storageResponse=await sb.functions.invoke('sge-backup-integral',{
+        body:{action:'export_storage_assets',cursor:storageCursor}
+      });
+      if(storageResponse.error||!storageResponse.data||!storageResponse.data.chunk&&storageResponse.data.complete!==true){
+        throw new Error('Não foi possível exportar os recursos Storage: '+
+          (storageResponse.data&&storageResponse.data.error||storageResponse.error&&storageResponse.error.message||'resposta inválida'));
+      }
+      const data=storageResponse.data;
+      if(!Number.isSafeInteger(Number(data.total_assets))||Number(data.total_assets)<0||
+         !Number.isSafeInteger(Number(data.total_bytes))||Number(data.total_bytes)<0||Number(data.total_bytes)>50*1024*1024){
+        throw new Error('O inventário de recursos Storage devolveu limites inválidos.');
+      }
+      if(storageTotalAssets===null){storageTotalAssets=Number(data.total_assets);storageTotalBytes=Number(data.total_bytes);}
+      else if(storageTotalAssets!==Number(data.total_assets)||storageTotalBytes!==Number(data.total_bytes)){
+        throw new Error('O inventário Storage mudou durante a exportação. Backup interrompido.');
+      }
+      const chunk=data.chunk;
+      if(chunk){
+        if(!['school-assets','academic-year-archives'].includes(chunk.bucket)||
+           typeof chunk.path!=='string'||!chunk.path||!Number.isSafeInteger(Number(chunk.size))||
+           Number(chunk.size)<0||Number(chunk.size)>(chunk.bucket==='school-assets'?5*1024*1024:50*1024*1024)||
+           !Number.isSafeInteger(Number(chunk.offset))||Number(chunk.offset)<0||
+           typeof chunk.base64!=='string'||!Number.isSafeInteger(storageCursor.asset_index)||
+           Number(chunk.offset)!==Number(storageCursor.byte_offset)){
+          throw new Error('Foi recebido um bloco Storage inválido.');
+        }
+        if(!currentAsset){
+          if(Number(chunk.offset)!==0)throw new Error('O primeiro bloco de um ficheiro Storage está incompleto.');
+          currentAsset={bucket:chunk.bucket,path:chunk.path,content_type:String(chunk.content_type||'application/octet-stream'),
+            size:Number(chunk.size),base64:'',nextOffset:0};
+        }
+        if(currentAsset.bucket!==chunk.bucket||currentAsset.path!==chunk.path||
+           currentAsset.size!==Number(chunk.size)||currentAsset.nextOffset!==Number(chunk.offset)){
+          throw new Error('A sequência de blocos Storage não corresponde ao ficheiro actual.');
+        }
+        currentAsset.base64+=chunk.base64;
+        const decodedBytes=atob(chunk.base64).length;
+        currentAsset.nextOffset+=decodedBytes;
+        if(currentAsset.nextOffset>currentAsset.size)throw new Error('Os blocos Storage excedem o tamanho declarado.');
+        if(chunk.complete){
+          if(currentAsset.nextOffset!==currentAsset.size)throw new Error('O ficheiro Storage terminou antes do tamanho declarado.');
+          storageAssets.push({bucket:currentAsset.bucket,path:currentAsset.path,content_type:currentAsset.content_type,
+            size:currentAsset.size,base64:currentAsset.base64});
+          currentAsset=null;
+        }
+      }
+      storageComplete=data.complete===true;
+      if(!storageComplete){
+        const next=data.next_cursor;
+        if(!next||!Number.isSafeInteger(Number(next.asset_index))||!Number.isSafeInteger(Number(next.byte_offset))||
+           (Number(next.asset_index)===Number(storageCursor.asset_index)&&Number(next.byte_offset)<=Number(storageCursor.byte_offset))){
+          throw new Error('O cursor de continuação Storage é inválido ou não avançou.');
+        }
+        storageCursor={asset_index:Number(next.asset_index),byte_offset:Number(next.byte_offset)};
+      }else if(currentAsset){
+        throw new Error('A exportação terminou com um ficheiro Storage incompleto.');
+      }
+      storageChunks++;
+      updateProgress('A exportar ficheiros Storage',
+        storageAssets.length.toLocaleString('pt-PT')+'/'+storageTotalAssets.toLocaleString('pt-PT')+' ficheiros · bloco '+storageChunks.toLocaleString('pt-PT'),
+        3+2*(storageTotalAssets?storageAssets.length/storageTotalAssets:1));
+      if(storageChunks>1000)throw new Error('A exportação Storage excedeu o limite de blocos de segurança.');
+    }
+    if(storageAssets.length!==storageTotalAssets||
+       storageAssets.reduce((sum,item)=>sum+Number(item.size||0),0)!==storageTotalBytes){
+      throw new Error('A contagem final dos recursos Storage não corresponde ao inventário confirmado.');
     }
     const files = {}, counts = {}, errors = [], localPendingCounts = {}, localPendingConflicts = [];
     const tableList = TABLES.filter(([name]) => !OMIT_TABLES.has(name));
-    files['dados/storage-assets.json'] = JSON.stringify(assetResponse.data.assets);
-    counts.storage_assets = assetResponse.data.assets.length;
+    files['dados/storage-assets.json'] = JSON.stringify(storageAssets);
+    counts.storage_assets = storageAssets.length;
     const schemaNames = (schemaSnapshot.tables || []).map(item => item.name).sort();
     const exportNames = tableList.map(([name]) => name).sort();
     if (JSON.stringify(schemaNames) !== JSON.stringify(exportNames)) {
@@ -452,13 +541,13 @@
     }
     if (errors.length) throw new Error('Backup interrompido: não foi possível garantir a recolha integral. '+errors.join(' | '));
     files['dados/indexeddb-local.json'] = JSON.stringify(scrub(local));
-    counts.indexeddb_local = Object.entries(local).filter(([name])=>name!=='custom_config_pending').reduce((n,[,rows])=>n+rows.length,0);
+    counts.indexeddb_local = Object.entries(local).filter(([name])=>name!=='custom_config_pending').reduce((n,[name,rows])=>n+(Array.isArray(rows)?rows.length:(name==='local_storage'&&rows&&typeof rows==='object'?Object.keys(rows).length:0)),0);
     const manifest = {
       format:'SGE_BACKUP_INTEGRAL', schema_version:'3.0.0', created_at:now(),
       project_ref: window._SB && window._SB._schoolId || null,
       school_year: (window.S && window.S.ano) || null,
-      completeness:'all-allowlisted-business-tables-and-school-assets-exported-with-explicit-system-exclusions',
-      visibility_scope:'Tabelas públicas autorizadas e ficheiros do bucket school-assets exportados no servidor após verificação VIP; exclusões técnicas e de Auth declaradas no manifesto.',
+      completeness:'all-allowlisted-system-data-tables-and-approved-storage-buckets-exported-with-explicit-security-and-runtime-exclusions',
+      visibility_scope:'Tabelas públicas autorizadas e ficheiros dos buckets school-assets e academic-year-archives exportados no servidor após verificação VIP; exclusões de segurança, Auth e staging declaradas no manifesto.',
       business_data_verified:true,
       full_database_verified:false,
       snapshot_consistency:'paginated_per_table_across_independent_requests',
@@ -471,41 +560,48 @@
       local_recovery:'complete_archive_vault_plus_compatible_operational_indexeddb_stores',
       schema_snapshot:schemaSnapshot,
       remote_tables:tableList.map(([name,primary_key])=>({name,primary_key,records:counts[name]||0})),
-      storage_buckets_included:['school-assets'],
-      storage_buckets_excluded:['academic-year-archives'],
-      storage_assets:assetResponse.data.assets.map(({bucket,path,content_type,size})=>({bucket,path,content_type,size})),
+      storage_buckets_included:['school-assets','academic-year-archives'],
+      storage_buckets_excluded:[],
+      storage_assets:storageAssets.map(({bucket,path,content_type,size})=>({bucket,path,content_type,size})),
       local_pending_counts:localPendingCounts,
       local_pending_deletions:(local.sync_deletions||[]).length,
       local_pending_conflicts:localPendingConflicts,
       local_remote_merge_policy:'Remote snapshot remains authoritative in remote restore; pending local writes are separately preserved in IndexedDB and sync_queue for normal manual sync after restore; note changes use field markers; history remains append-only; delete tombstones are retained locally and never applied by restore.',
-      local_stores:Object.fromEntries(Object.entries(local).filter(([name])=>name!=='custom_config_pending').map(([name,rows])=>[name,rows.length])),
+      local_stores:Object.fromEntries(Object.entries(local).filter(([name,rows])=>name!=='custom_config_pending'&&Array.isArray(rows)).map(([name,rows])=>[name,rows.length])),
+      local_storage_keys:Object.keys(local.local_storage||{}).length,
       local_custom_pending_config_count:(local.custom_config_pending||[]).length,
       files:{}
     };
     for (const [path,content] of Object.entries(files)) {
       const value = JSON.parse(content);
-      const records = Array.isArray(value) ? value.length : Object.values(value || {}).reduce((n,rows)=>n+(Array.isArray(rows)?rows.length:0),0);
+      const records = Array.isArray(value) ? value.length : Object.entries(value || {}).reduce((n,[name,rows])=>n+(Array.isArray(rows)?rows.length:(name==='local_storage'&&rows&&typeof rows==='object'?Object.keys(rows).length:0)),0);
       manifest.files[path]={records,sha256:await sha(content)};
     }
     manifest.excluded_tables = EXCLUDED_TABLES;
     manifest.excluded_table_reasons = {
+      sge_active_database_config:'Selecção da ligação activa, específica do dispositivo/projecto.',
+      sge_database_connections:'Contém referências obrigatórias a segredos OAuth guardados no Vault.',
+      sge_database_manager_config:'Configuração OAuth com referência obrigatória a segredo no Vault.',
+      sge_database_oauth_states:'Estados transitórios OAuth e hashes de validação.',
+      sge_database_transfer_jobs:'Processos de transferência ligados a projectos/conexões que não são exportados por dependerem de segredos do Vault.',
+      sge_managed_projects:'Registos ligados a conexões e segredos do Vault; requerem nova autorização.',
+      sge_manual_installation_marker:'Marcador técnico de instalação específico do projecto.',
       sge_system_reset_state:'Estado e geração de segurança do reset; nunca restaurar sobre o destino.',
-      sge_sync_changes:'Diário técnico incremental regenerado pelos triggers das tabelas.',
-      academic_year_restore_runs:'Execuções técnicas de restauro anual, não são dados escolares.',
       academic_year_restore_staging:'Blocos temporários de restauro anual.',
-      sge_backup_restore_jobs:'Controlo técnico dos processos de restauro integral; não é conteúdo escolar.',
-      sge_backup_restore_chunks:'Staging temporário do restauro integral; os blocos são eliminados após commit ou cancelamento.',
+      sge_backup_restore_jobs:'Controlo técnico dos processos de restauro integral.',
+      sge_backup_restore_chunks:'Staging temporário do restauro integral.',
       sge_backup_notas_mac4_20261223:'Tabela técnica legada sem chave primária estável.'
     };
-    manifest.excluded_storage_bucket_reasons = {
-      'academic-year-archives':'Bucket vazio na última verificação; os arquivos antigos existentes permanecem intocados.'
+    manifest.excluded_record_filters = {
+      academic_year_restore_runs:'Registos com restore_status=staging são transitórios e não são exportados; os estados completed/failed e o histórico permanecem incluídos.'
     };
-    manifest.full_database_verification_reason = 'Registos Supabase Auth, tabelas técnicas de reset/sincronização/restauro e o bucket técnico de arquivos anuais não são exportados.';
+    manifest.excluded_storage_bucket_reasons = {};
+    manifest.full_database_verification_reason = 'Registos Supabase Auth, credenciais e tabelas transitórias ou ligadas a segredos do gestor de bases de dados não são exportados. A consistência MVCC global não é garantida.';
     manifest.remote_restore = 'not_performed';
     const zip = new JSZip();
     for (const [path,content] of Object.entries(files)) zip.file(path,content);
     zip.file('manifest.json',JSON.stringify(manifest,null,2));
-    zip.file('LEIA-ME.txt','Arquivo SGE com as 43 tabelas de negócio e controlo autorizadas, assinatura do esquema (colunas, chaves, restrições, RLS e triggers), ficheiros do bucket school-assets e dados locais. Credenciais, segredos e registos Supabase Auth nunca são exportados. A exportação é paginada por tabela e não representa uma única transacção MVCC global; evitar sincronizações e alterações concorrentes enquanto o ZIP é criado. As tabelas técnicas de reset/sincronização/restauro e o snapshot legado sem chave estável são excluídos. O bucket academic-year-archives não é incluído (estava vazio na última verificação). A restauração remota exige diagnóstico, preparação por blocos e confirmação transaccional. Não elimina registos remotos ausentes no ZIP. Alterações locais e tombstones de eliminação permanecem na fila local para sincronização manual posterior. As notas passam pela RPC auditada de campos; ficheiros Storage são repostos depois da transacção de dados.');
+    zip.file('LEIA-ME.txt','Arquivo SGE com todas as tabelas de negócio, auditoria e sincronização autorizadas, assinatura do esquema (colunas, chaves, restrições, RLS e triggers), ficheiros dos buckets school-assets e academic-year-archives, todas as stores IndexedDB e chaves SGE não sensíveis do localStorage. Credenciais, segredos, registos Supabase Auth, estados OAuth, configurações ligadas a segredos do Vault, estado de reset, blocos temporários de restauro e execuções anuais ainda em staging nunca são exportados. A exportação é paginada por tabela e não representa uma única transacção MVCC global; evitar sincronizações e alterações concorrentes enquanto o ZIP é criado. Os objectos Storage têm limite de 5 MB por ficheiro em school-assets, até 50 MB por ficheiro em academic-year-archives e 50 MB no total; se algum limite for excedido, o backup é interrompido sem declarar sucesso. A restauração remota exige diagnóstico, preparação por blocos e confirmação transaccional. Não elimina registos remotos ausentes no ZIP. Alterações locais e tombstones de eliminação permanecem na fila local para sincronização manual posterior. As notas passam pela RPC auditada de campos; ficheiros Storage são repostos depois da transacção de dados. Conteúdo sem correspondência com o esquema ou stores da versão de destino fica preservado na área de recuperação e é reportado, não é aplicado silenciosamente.');
     const blob = await zip.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:6}});
     const url=URL.createObjectURL(blob), a=document.createElement('a');
     a.href=url; a.download='sge_backup_integral_'+new Date().toISOString().slice(0,10)+'.zip';
@@ -732,11 +828,10 @@
       throw new Error('Este ZIP não contém a assinatura de esquema necessária para o restauro remoto.');
     }
     const assets = parsed['dados/storage-assets.json'] || [];
-    if (!Array.isArray(assets) || assets.some(asset => !asset || asset.bucket !== 'school-assets' ||
-        typeof asset.path !== 'string' || !/^school\/[a-zA-Z0-9._/-]+$/.test(asset.path) ||
-        asset.path.includes('..') || typeof asset.base64 !== 'string' || !asset.base64 ||
-        asset.base64.length > 14*1024*1024 || !Number.isSafeInteger(Number(asset.size)) ||
-        Number(asset.size) < 0 || Number(asset.size) > 10*1024*1024) ||
+    if (!Array.isArray(assets) || assets.some(asset => !asset || !['school-assets','academic-year-archives'].includes(asset.bucket) ||
+        typeof asset.path !== 'string' || !asset.path || asset.path.startsWith('/') || asset.path.split('/').some(part=>part==='.'||part==='..') || asset.path.includes('\\') || asset.path.split('').some(ch=>ch.charCodeAt(0)<32) || typeof asset.base64 !== 'string' || !asset.base64 ||
+        asset.base64.length > 70*1024*1024 || !Number.isSafeInteger(Number(asset.size)) ||
+        Number(asset.size) < 0 || Number(asset.size) > (asset.bucket==='school-assets'?5*1024*1024:50*1024*1024)) ||
         assets.reduce((total,asset)=>total+Number(asset&&asset.size||0),0)>50*1024*1024) {
       throw new Error('O ZIP contém recursos escolares inválidos ou excede os limites de tamanho autorizados.');
     }
@@ -904,16 +999,21 @@
       updateProgress('A repor ficheiros escolares','A transferir recursos do Storage',95);
       for(const asset of assets) {
         try {
-          const restoredAsset=await sb.functions.invoke('sge-backup-integral',{
-            body:{action:'restore_storage_asset',bucket:asset.bucket,path:asset.path,
-              content_type:asset.content_type,base64:asset.base64}
+          const bytes=base64ToBytes(asset.base64);
+          if(bytes.length!==Number(asset.size))throw new Error('O conteúdo do ficheiro não corresponde ao tamanho declarado.');
+          const signed=await sb.functions.invoke('sge-backup-integral',{
+            body:{action:'create_storage_upload_url',bucket:asset.bucket,path:asset.path,size:bytes.length}
           });
-          if(restoredAsset.error||!restoredAsset.data||restoredAsset.data.restored!==true) {
-            assetErrors.push({path:asset.path,error:restoredAsset.data&&restoredAsset.data.error||
-              restoredAsset.error&&restoredAsset.error.message||'resposta inválida'});
+          if(signed.error||!signed.data||!signed.data.token) {
+            throw new Error(signed.data&&signed.data.error||signed.error&&signed.error.message||'Não foi recebido o token de envio.');
           }
+          const blob=new Blob([bytes],{type:asset.content_type||'application/octet-stream'});
+          const uploaded=await sb.storage.from(asset.bucket).uploadToSignedUrl(
+            asset.path,signed.data.token,blob,{contentType:asset.content_type||'application/octet-stream',upsert:true}
+          );
+          if(uploaded.error)throw uploaded.error;
         } catch(assetError) {
-          assetErrors.push({path:asset.path,error:assetError&&assetError.message||String(assetError)});
+          assetErrors.push({bucket:asset.bucket,path:asset.path,error:assetError&&assetError.message||String(assetError)});
         }
         restoredAssets++;
         updateProgress('A repor ficheiros escolares',restoredAssets.toLocaleString('pt-PT')+'/'+assets.length.toLocaleString('pt-PT')+' ficheiros',
@@ -972,6 +1072,13 @@
     if(!manifest.files['dados/indexeddb-local.json']) throw new Error('O ZIP não contém a cópia dos dados locais do SGE.');
     const parsed={};
     const manifestEntries=Object.entries(manifest.files);
+    const declaredZipPaths=new Set([...manifestEntries.map(([path])=>path),'manifest.json','LEIA-ME.txt']);
+    const unmanifestedZipFiles=[];
+    for(const [path,entry] of Object.entries(zip.files)) {
+      if(entry.dir||declaredZipPaths.has(path)) continue;
+      const content=await entry.async('base64');
+      unmanifestedZipFiles.push({originalPath:path,encoding:'base64',content,sha256:await sha(content)});
+    }
     let validatedFiles=0;
     for(const [path,meta] of manifestEntries) {
       if(!/^dados\/[a-zA-Z0-9_./-]+\.json$/.test(path)||path.includes('..')) throw new Error('Caminho inválido no manifesto: '+path);
@@ -980,7 +1087,7 @@
       const content=await entry.async('string');
       if(await sha(content)!==meta.sha256) throw new Error('Falha SHA-256: '+path);
       const value=JSON.parse(content);
-      const actualRecords=Array.isArray(value)?value.length:Object.values(value||{}).reduce((n,rows)=>n+(Array.isArray(rows)?rows.length:0),0);
+      const actualRecords=Array.isArray(value)?value.length:Object.entries(value||{}).reduce((n,[name,rows])=>n+(Array.isArray(rows)?rows.length:(name==='local_storage'&&rows&&typeof rows==='object'?Object.keys(rows).length:0)),0);
       if(Number.isFinite(Number(meta.records))&&actualRecords!==Number(meta.records)) throw new Error('Contagem divergente no manifesto: '+path+' ('+actualRecords+'/'+meta.records+').');
       if(containsSecretKeys(value)) throw new Error('O ZIP contém campos de credenciais ou segredos em '+path+'. Importação cancelada para proteger as contas.');
       parsed[path]=value;
@@ -1000,13 +1107,20 @@
       for(const [path,data] of Object.entries(parsed)) {
         if(path==='dados/indexeddb-local.json') {
           for(const [store,rows] of Object.entries(data||{})) {
-            if(!Array.isArray(rows)) continue;
-            for(let i=0;i<rows.length;i+=200) chunks.push({path:'dados/indexeddb-local/'+store+'.json',offset:i,rows:rows.slice(i,i+200)});
+            if(Array.isArray(rows)) {
+              for(let i=0;i<rows.length;i+=200) chunks.push({path:'dados/indexeddb-local/'+store+'.json',offset:i,rows:rows.slice(i,i+200)});
+            } else if(store==='local_storage'&&rows&&typeof rows==='object') {
+              chunks.push({path:'dados/indexeddb-local/local_storage.json',offset:0,rows:[rows]});
+            }
           }
         } else {
           const rows=Array.isArray(data)?data:[data];
           for(let i=0;i<rows.length;i+=200) chunks.push({path,offset:i,rows:rows.slice(i,i+200)});
         }
+      }
+      for(let i=0;i<unmanifestedZipFiles.length;i++) {
+        const item=unmanifestedZipFiles[i];
+        chunks.push({path:'dados/ficheiros-nao-mapeados/'+i+'.json',offset:0,rows:[item]});
       }
       try {
         updateProgress('A guardar recuperação','A preparar '+chunks.length.toLocaleString('pt-PT')+' blocos locais',20);
@@ -1017,12 +1131,20 @@
         }
         const saved=await recoveryCount(recovery,'chunks',archiveId);
         if(saved!==chunks.length) throw new Error('A validação da área local de recuperação falhou ('+saved+'/'+chunks.length+' blocos).');
+        const supportedRemoteTables=new Set(TABLES.filter(([name])=>!OMIT_TABLES.has(name)).map(([name])=>name));
+        const declaredRemoteTables=new Set((Array.isArray(manifest.remote_tables)?manifest.remote_tables:[]).map(item=>item&&item.name).filter(name=>typeof name==='string'));
+        const unknownRemoteTables=Array.from(declaredRemoteTables).filter(name=>!supportedRemoteTables.has(name));
+        const missingRemoteTables=manifest.schema_version==='3.0.0'
+          ? Array.from(supportedRemoteTables).filter(name=>!declaredRemoteTables.has(name)) : [];
+        const knownArchivePaths=new Set(['dados/indexeddb-local.json','dados/storage-assets.json',
+          ...Array.from(supportedRemoteTables,name=>'dados/'+name+'.json')]);
+        const unmappedArchiveFiles=Object.keys(parsed).filter(path=>!knownArchivePaths.has(path)).concat(unmanifestedZipFiles.map(item=>item.originalPath));
         report={
-          archiveId,createdAt:now(),manifest,
+          archiveId,createdAt:now(),manifest,unknownRemoteTables,missingRemoteTables,unmappedArchiveFiles,
           localImport:'complete_recovery_archive',operationalRestore:'in_progress',
           remoteRestore:'not_performed',
           remoteRestoreReason:'O restauro remoto requer diagnóstico de esquema, permissões RLS, dependências e confirmação transaccional; não foi executada qualquer escrita remota.',
-          chunks:chunks.length,files:Object.keys(parsed).length
+          chunks:chunks.length,files:Object.keys(parsed).length+unmanifestedZipFiles.length,unmanifestedZipFiles:unmanifestedZipFiles.map(item=>({path:item.originalPath,sha256:item.sha256}))
         };
         await recoveryPut(recovery,'imports',{id:archiveId,...report});
       } catch(error) {
@@ -1030,6 +1152,7 @@
         throw error;
       }
       const coreStores=['alunos','notas','users','historico'];
+      const fixedLocalStores=new Set(['alunos','notas','users','historico','cfg','sync_queue','sync_deletions']);
       const remoteToStore={alunos:'alunos',notas:'notas',users:'users',historico:'historico'};
       const dbPut=window.dbPutRemote||window.dbPut;
       if(typeof dbPut!=='function') throw new Error('A escrita local do SGE não está disponível.');
@@ -1149,6 +1272,28 @@
       for(const store of ['sync_queue','sync_deletions']) {
         for(const row of (local[store]||[])) if(row&&row.id) await dbPut(store,row);
       }
+      const currentStoreNames=await currentLocalStoreNames();
+      report.localAdditionalStoresRestored={};
+      report.localAdditionalStoresUnavailable=[];
+      report.localSecurityStoresExcluded=[];
+      for(const [store,rows] of Object.entries(local)) {
+        if(SECRET_KEY.test(store)||/(auth|oauth|state|reset|generation)/i.test(store)) {
+          report.localSecurityStoresExcluded.push(store);
+          continue;
+        }
+        if(fixedLocalStores.has(store)||store==='custom_config_pending'||!Array.isArray(rows)) continue;
+        if(!currentStoreNames.has(store)) {
+          report.localAdditionalStoresUnavailable.push({store,records:rows.length,reason:'A store não existe na versão actual da IndexedDB; os registos continuam preservados no arquivo de recuperação.'});
+          continue;
+        }
+        let restoredCount=0;
+        for(const row of rows) {
+          if(!row||typeof row!=='object'||Array.isArray(row)) throw new Error('Registo inválido na store local '+store+'.');
+          await dbPut(store,scrub(row));
+          restoredCount++;
+        }
+        report.localAdditionalStoresRestored[store]=restoredCount;
+      }
       report.localPendingCustomConfigRestored=0;
       for(const item of (local.custom_config_pending||[])) {
         if(!item||item.table!=='config'||item.id!=='permissoes_professores'||!item.data) continue;
@@ -1162,14 +1307,22 @@
           report.localPendingCustomConfigError=error&&error.message||String(error);
         }
       }
+      report.localStorageRestored=0;
+      for(const [key,value] of Object.entries(local.local_storage||{})) {
+        if(!/^sge_[a-z0-9_:-]+$/i.test(key)||SECRET_KEY.test(key)||/(auth|oauth|state|reset|generation)/i.test(key)) continue;
+        const serialized=typeof value==='string'?value:JSON.stringify(value);
+        if(typeof serialized!=='string') continue;
+        localStorage.setItem(key,serialized);
+        report.localStorageRestored++;
+      }
       report.operationalStoresRestored={};
       for(const store of coreStores.concat(['cfg','sync_queue','sync_deletions'])) {
         try { report.operationalStoresRestored[store]=(await window.dbAllStrict(store)).length; } catch(_) { report.operationalStoresRestored[store]=null; }
       }
-      report.operationalRestore='completed';
+      report.operationalRestore=(report.localAdditionalStoresUnavailable.length||report.localSecurityStoresExcluded.length||report.localPendingCustomConfigError||report.unknownRemoteTables.length||report.missingRemoteTables.length||report.unmappedArchiveFiles.length)?'completed_with_unrestored_archive_content':'completed';
       await recoveryPut(recovery,'imports',{id:archiveId,...report});
-      toast('ZIP validado e guardado integralmente na área local de recuperação. A reposição operacional local foi aplicada.'+(userEmailConflicts.length?' Foram ignorados '+userEmailConflicts.length+' registo(s) de utilizador com emails duplicados; as contas existentes foram preservadas. Consulte o relatório.':''),'success');
-      if (manifest.schema_version === '3.0.0' && manifest.schema_snapshot) {
+      toast('ZIP validado e guardado integralmente na área local de recuperação. A reposição operacional local foi aplicada.'+((report.localAdditionalStoresUnavailable.length||report.localSecurityStoresExcluded.length||report.localPendingCustomConfigError||report.unknownRemoteTables.length||report.missingRemoteTables.length||report.unmappedArchiveFiles.length)?' Há conteúdo sem reposição operacional completa (stores indisponíveis: '+report.localAdditionalStoresUnavailable.length+', stores de segurança excluídas: '+report.localSecurityStoresExcluded.length+', configuração pendente com erro: '+(report.localPendingCustomConfigError?1:0)+', tabelas desconhecidas: '+report.unknownRemoteTables.length+', tabelas em falta: '+report.missingRemoteTables.length+', ficheiros: '+report.unmappedArchiveFiles.length+'); permanece preservado no arquivo de recuperação.':'')+(userEmailConflicts.length?' Foram ignorados '+userEmailConflicts.length+' registo(s) de utilizador com emails duplicados; as contas existentes foram preservadas. Consulte o relatório.':''),'success');
+      if (manifest.schema_version === '3.0.0' && manifest.schema_snapshot && !report.missingRemoteTables.length && !report.unknownRemoteTables.length) {
         try {
           updateProgress('A preparar restauro remoto','A verificar estado, permissões e tabelas',66);
           const remote = await restoreRemote(manifest,parsed,{archiveId});
@@ -1214,6 +1367,12 @@
           }).catch(()=>{});
           toast('A recuperação local foi concluída, mas ocorreu uma falha durante o restauro remoto. Consulte o estado do processo antes de repetir: ' + report.remoteRestoreReason,'warning');
         }
+      }
+      if (manifest.schema_version === '3.0.0' && manifest.schema_snapshot && (report.missingRemoteTables.length || report.unknownRemoteTables.length)) {
+        report.remoteRestore='blocked_incomplete_table_set';
+        report.remoteRestoreReason='O ZIP não contém exactamente o conjunto de tabelas compatível com esta versão. Nenhuma escrita remota foi iniciada; todo o conteúdo continua preservado na área de recuperação.';
+        await recoveryPut(recovery,'imports',{id:archiveId,...report});
+        toast('Restauro remoto bloqueado: o ZIP tem tabelas em falta ou desconhecidas. Os dados permanecem preservados na área de recuperação.','warning');
       }
       const remoteCommitted=report.remoteRestore==='committed'||report.remoteRestore==='committed_with_asset_errors';
       if(!remoteCommitted&&restoredNotesForSync.length) {
