@@ -12418,11 +12418,18 @@ function _sgeImportTurmasDaClasse(alunos,classe){
 }
 
 async function _sgeRenderImportNotasDisciplinas(){
-  window._sgeImportAlunosClasse=await dbByIdx('alunos','ano',S.ano);
   const classeEl=$('imp-notas-cls'),box=$('imp-notas-disc-config'),info=$('imp-notas-info');
   if(!classeEl||!box)return;
   const classe=classeEl.value;
-  const alunos=await dbByIdx('alunos','ano',S.ano);
+  let alunos=[];
+  try{alunos=await dbByIdx('alunos','ano',S.ano);}catch(error){console.warn('[Importar Notas] Índice de ano indisponível; a usar leitura local de recuperação:',error);}
+  if(!Array.isArray(alunos)||!alunos.length){
+    try{
+      const all=await dbAll('alunos');
+      alunos=(all||[]).filter(a=>String(a.anoLectivo||a.ano||'')===String(S.ano||''));
+    }catch(error){console.warn('[Importar Notas] Não foi possível recuperar a lista local de alunos:',error);}
+  }
+  window._sgeImportAlunosClasse=alunos;
   const turmaDisc={};
   let turmas=[];
   let disciplinas=[];
@@ -12440,11 +12447,18 @@ async function _sgeRenderImportNotasDisciplinas(){
     disciplinas=[...new Set(turmas.flatMap(t=>turmaDisc[t]))].sort((a,b)=>a.localeCompare(b,'pt'));
   }else{
     turmas=_sgeImportTurmasDaClasse(alunos,classe);
-    disciplinas=(S.discsPorClasse&&S.discsPorClasse[classe]&&S.discsPorClasse[classe].length)
-      ?S.discsPorClasse[classe].map(_sgeCanonicalDisc)
-      :['Língua Portuguesa','Língua Inglesa','Língua Francesa',...DISC_BASE.slice(1)];
+    const configured=(S.discsPorClasse&&S.discsPorClasse[classe]&&S.discsPorClasse[classe].length)
+      ?S.discsPorClasse[classe].map(_sgeCanonicalDisc).filter(Boolean):[];
+    disciplinas=configured.length?[...new Set(configured)]:['Língua Portuguesa','Língua Inglesa','Língua Francesa',...DISC_BASE.slice(1)];
   }
   if(!turmas.length){
+    if(!isTeacher){
+      box.innerHTML='<div class="fg"><label class="fl">Disciplina a importar</label><select class="fc" id="imp-notas-disc-single">'+
+        disciplinas.map(d=>'<option value="'+escHTML(d)+'">'+escHTML(d)+'</option>').join('')+
+        '</select></div><div class="alert a-in">Não foram encontradas turmas com alunos nesta classe na cache local. A disciplina foi disponibilizada; confirme a sincronização/lista de alunos antes de importar.</div>';
+      if(info)info.textContent='Seleccione a disciplina. A importação só poderá associar notas a alunos existentes.';
+      return;
+    }
     box.innerHTML='<div class="alert a-in">Não existem turmas/atribuições disponíveis para esta classe.</div>';
     if(info)info.textContent='Seleccione outra classe ou confirme as atribuições do professor.';
     return;
