@@ -9,7 +9,7 @@
     ['academic_history_student_links',['id']],['academic_history_students',['id']],
     ['academic_year_archives',['id']],['academic_year_audit_log',['id']],
     ['academic_year_closures',['id']],['academic_year_identity_reviews',['id']],
-    ['academic_year_results',['id']],['academic_year_test_snapshots',['closure_id']],
+    ['academic_year_results',['id']],['academic_year_restore_runs',['id']],['academic_year_test_snapshots',['closure_id']],
     ['academic_year_transitions',['id']],['alunos',['id']],
     ['certificado_medias_ciclo',['aluno_id','classe','ano_lectivo']],['cfg',['id']],
     ['chat_comunicados',['id']],['comunicados_store',['id']],['config',['id']],
@@ -20,7 +20,7 @@
     ['operational_year_roster_reconcile_batches',['batch_id']],
     ['operational_year_roster_reconcile_items',['id']],
     ['operational_year_roster_reconcile_pending_reviews',['review_id']],
-    ['profiles',['id']],['school_settings',['id']],['sge_log_automation_control',['singleton']],['sge_log_control_audit',['id']],['sge_log_control_rules',['profile_key','operation_key']],['sge_system_reset_state',['id']],
+    ['profiles',['id']],['school_settings',['id']],['sge_data_transfer_audit',['id']],['sge_database_audit_log',['id']],['sge_database_transfer_jobs',['id']],['sge_log_automation_control',['singleton']],['sge_log_control_audit',['id']],['sge_log_control_rules',['profile_key','operation_key']],['sge_sync_changes',['seq']],['sge_system_reset_state',['id']],
     ['teacher_permissions',['id']],['teachers',['id']],['typing_indicators',['id']],
     ['users',['id']],
     
@@ -29,7 +29,7 @@
   ];
   const SECRET_KEY = /(password|passwd|pwd|senha|hash|verifier|credential|secret|access.?token|refresh.?token|service.?role.?key|anon.?key|api.?key|private.?key|jwt|session|token)/i;
   const OMIT_TABLES = new Set(['sge_system_reset_state']);
-  const EXCLUDED_TABLES = ['sge_system_reset_state','sge_backup_notas_mac4_20261223','sge_sync_changes','academic_year_restore_runs','academic_year_restore_staging','sge_backup_restore_jobs','sge_backup_restore_chunks'];
+  const EXCLUDED_TABLES = ['sge_system_reset_state','sge_backup_notas_mac4_20261223','academic_year_restore_staging','sge_backup_restore_jobs','sge_backup_restore_chunks','sge_active_database_config','sge_database_connections','sge_database_manager_config','sge_database_oauth_states','sge_managed_projects','sge_manual_installation_marker'];
   const CHUNK = 500;
   const now = () => new Date().toISOString();
   const hex = bytes => Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2,'0')).join('');
@@ -307,7 +307,7 @@
       const names = Array.from(db.objectStoreNames);
       const result = {};
       for (const name of names) {
-        if (['alunos','notas','users','historico','cfg','sync_queue','sync_deletions'].includes(name)) {
+        {
           result[name] = await new Promise((resolve,reject) => {
             const req = db.transaction(name,'readonly').objectStore(name).getAll();
             req.onsuccess = () => resolve(req.result || []);
@@ -324,6 +324,17 @@
       } catch (_) {}
       return result;
     } finally { db.close(); }
+  }
+  async function currentLocalStoreNames() {
+    const dbName = typeof window._sgeIndexedDbName === 'function' ? window._sgeIndexedDbName() : 'SGEv4_MCN_rqmkhnzuovpcgrsbbcdm';
+    const db = await new Promise((resolve,reject) => {
+      const req = indexedDB.open(dbName);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+      req.onblocked = () => reject(new Error('A IndexedDB está bloqueada por outro separador.'));
+    });
+    try { return new Set(Array.from(db.objectStoreNames)); }
+    finally { db.close(); }
   }
   let _backupExportActive = false;
   async function exportBackup(auto) {
@@ -457,8 +468,8 @@
       format:'SGE_BACKUP_INTEGRAL', schema_version:'3.0.0', created_at:now(),
       project_ref: window._SB && window._SB._schoolId || null,
       school_year: (window.S && window.S.ano) || null,
-      completeness:'all-allowlisted-business-tables-and-school-assets-exported-with-explicit-system-exclusions',
-      visibility_scope:'Tabelas públicas autorizadas e ficheiros do bucket school-assets exportados no servidor após verificação VIP; exclusões técnicas e de Auth declaradas no manifesto.',
+      completeness:'all-allowlisted-system-data-tables-and-approved-storage-buckets-exported-with-explicit-security-and-runtime-exclusions',
+      visibility_scope:'Tabelas públicas autorizadas e ficheiros dos buckets school-assets e academic-year-archives exportados no servidor após verificação VIP; exclusões de segurança, Auth e staging declaradas no manifesto.',
       business_data_verified:true,
       full_database_verified:false,
       snapshot_consistency:'paginated_per_table_across_independent_requests',
@@ -471,8 +482,8 @@
       local_recovery:'complete_archive_vault_plus_compatible_operational_indexeddb_stores',
       schema_snapshot:schemaSnapshot,
       remote_tables:tableList.map(([name,primary_key])=>({name,primary_key,records:counts[name]||0})),
-      storage_buckets_included:['school-assets'],
-      storage_buckets_excluded:['academic-year-archives'],
+      storage_buckets_included:['school-assets','academic-year-archives'],
+      storage_buckets_excluded:[],
       storage_assets:assetResponse.data.assets.map(({bucket,path,content_type,size})=>({bucket,path,content_type,size})),
       local_pending_counts:localPendingCounts,
       local_pending_deletions:(local.sync_deletions||[]).length,
@@ -489,23 +500,25 @@
     }
     manifest.excluded_tables = EXCLUDED_TABLES;
     manifest.excluded_table_reasons = {
+      sge_active_database_config:'Selecção da ligação activa, específica do dispositivo/projecto.',
+      sge_database_connections:'Contém referências obrigatórias a segredos OAuth guardados no Vault.',
+      sge_database_manager_config:'Configuração OAuth com referência obrigatória a segredo no Vault.',
+      sge_database_oauth_states:'Estados transitórios OAuth e hashes de validação.',
+      sge_managed_projects:'Registos ligados a conexões e segredos do Vault; requerem nova autorização.',
+      sge_manual_installation_marker:'Marcador técnico de instalação específico do projecto.',
       sge_system_reset_state:'Estado e geração de segurança do reset; nunca restaurar sobre o destino.',
-      sge_sync_changes:'Diário técnico incremental regenerado pelos triggers das tabelas.',
-      academic_year_restore_runs:'Execuções técnicas de restauro anual, não são dados escolares.',
       academic_year_restore_staging:'Blocos temporários de restauro anual.',
-      sge_backup_restore_jobs:'Controlo técnico dos processos de restauro integral; não é conteúdo escolar.',
-      sge_backup_restore_chunks:'Staging temporário do restauro integral; os blocos são eliminados após commit ou cancelamento.',
+      sge_backup_restore_jobs:'Controlo técnico dos processos de restauro integral.',
+      sge_backup_restore_chunks:'Staging temporário do restauro integral.',
       sge_backup_notas_mac4_20261223:'Tabela técnica legada sem chave primária estável.'
     };
-    manifest.excluded_storage_bucket_reasons = {
-      'academic-year-archives':'Bucket vazio na última verificação; os arquivos antigos existentes permanecem intocados.'
-    };
-    manifest.full_database_verification_reason = 'Registos Supabase Auth, tabelas técnicas de reset/sincronização/restauro e o bucket técnico de arquivos anuais não são exportados.';
+    manifest.excluded_storage_bucket_reasons = {};
+    manifest.full_database_verification_reason = 'Registos Supabase Auth, credenciais e tabelas transitórias ou ligadas a segredos do gestor de bases de dados não são exportados. A consistência MVCC global não é garantida.';
     manifest.remote_restore = 'not_performed';
     const zip = new JSZip();
     for (const [path,content] of Object.entries(files)) zip.file(path,content);
     zip.file('manifest.json',JSON.stringify(manifest,null,2));
-    zip.file('LEIA-ME.txt','Arquivo SGE com as 43 tabelas de negócio e controlo autorizadas, assinatura do esquema (colunas, chaves, restrições, RLS e triggers), ficheiros do bucket school-assets e dados locais. Credenciais, segredos e registos Supabase Auth nunca são exportados. A exportação é paginada por tabela e não representa uma única transacção MVCC global; evitar sincronizações e alterações concorrentes enquanto o ZIP é criado. As tabelas técnicas de reset/sincronização/restauro e o snapshot legado sem chave estável são excluídos. O bucket academic-year-archives não é incluído (estava vazio na última verificação). A restauração remota exige diagnóstico, preparação por blocos e confirmação transaccional. Não elimina registos remotos ausentes no ZIP. Alterações locais e tombstones de eliminação permanecem na fila local para sincronização manual posterior. As notas passam pela RPC auditada de campos; ficheiros Storage são repostos depois da transacção de dados.');
+    zip.file('LEIA-ME.txt','Arquivo SGE com as tabelas de negócio, auditoria e sincronização autorizadas, assinatura do esquema (colunas, chaves, restrições, RLS e triggers), ficheiros dos buckets school-assets e academic-year-archives e todas as stores IndexedDB disponíveis. Credenciais, segredos e registos Supabase Auth nunca são exportados. A exportação é paginada por tabela e não representa uma única transacção MVCC global; evitar sincronizações e alterações concorrentes enquanto o ZIP é criado. As tabelas técnicas de reset/sincronização/restauro e o snapshot legado sem chave estável são excluídos. O bucket academic-year-archives não é incluído (estava vazio na última verificação). A restauração remota exige diagnóstico, preparação por blocos e confirmação transaccional. Não elimina registos remotos ausentes no ZIP. Alterações locais e tombstones de eliminação permanecem na fila local para sincronização manual posterior. As notas passam pela RPC auditada de campos; ficheiros Storage são repostos depois da transacção de dados.');
     const blob = await zip.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:6}});
     const url=URL.createObjectURL(blob), a=document.createElement('a');
     a.href=url; a.download='sge_backup_integral_'+new Date().toISOString().slice(0,10)+'.zip';
@@ -732,8 +745,8 @@
       throw new Error('Este ZIP não contém a assinatura de esquema necessária para o restauro remoto.');
     }
     const assets = parsed['dados/storage-assets.json'] || [];
-    if (!Array.isArray(assets) || assets.some(asset => !asset || asset.bucket !== 'school-assets' ||
-        typeof asset.path !== 'string' || !/^school\/[a-zA-Z0-9._/-]+$/.test(asset.path) ||
+    if (!Array.isArray(assets) || assets.some(asset => !asset || !['school-assets','academic-year-archives'].includes(asset.bucket) ||
+        typeof asset.path !== 'string' || !/^[a-zA-Z0-9._/-]+$/.test(asset.path) ||
         asset.path.includes('..') || typeof asset.base64 !== 'string' || !asset.base64 ||
         asset.base64.length > 14*1024*1024 || !Number.isSafeInteger(Number(asset.size)) ||
         Number(asset.size) < 0 || Number(asset.size) > 10*1024*1024) ||
@@ -1030,6 +1043,7 @@
         throw error;
       }
       const coreStores=['alunos','notas','users','historico'];
+      const fixedLocalStores=new Set(['alunos','notas','users','historico','cfg','sync_queue','sync_deletions']);
       const remoteToStore={alunos:'alunos',notas:'notas',users:'users',historico:'historico'};
       const dbPut=window.dbPutRemote||window.dbPut;
       if(typeof dbPut!=='function') throw new Error('A escrita local do SGE não está disponível.');
@@ -1149,6 +1163,23 @@
       for(const store of ['sync_queue','sync_deletions']) {
         for(const row of (local[store]||[])) if(row&&row.id) await dbPut(store,row);
       }
+      const currentStoreNames=await currentLocalStoreNames();
+      report.localAdditionalStoresRestored={};
+      report.localAdditionalStoresUnavailable=[];
+      for(const [store,rows] of Object.entries(local)) {
+        if(fixedLocalStores.has(store)||store==='custom_config_pending'||!Array.isArray(rows)) continue;
+        if(!currentStoreNames.has(store)) {
+          report.localAdditionalStoresUnavailable.push({store,records:rows.length,reason:'A store não existe na versão actual da IndexedDB; os registos continuam preservados no arquivo de recuperação.'});
+          continue;
+        }
+        let restoredCount=0;
+        for(const row of rows) {
+          if(!row||typeof row!=='object'||Array.isArray(row)) throw new Error('Registo inválido na store local '+store+'.');
+          await dbPut(store,scrub(row));
+          restoredCount++;
+        }
+        report.localAdditionalStoresRestored[store]=restoredCount;
+      }
       report.localPendingCustomConfigRestored=0;
       for(const item of (local.custom_config_pending||[])) {
         if(!item||item.table!=='config'||item.id!=='permissoes_professores'||!item.data) continue;
@@ -1166,9 +1197,9 @@
       for(const store of coreStores.concat(['cfg','sync_queue','sync_deletions'])) {
         try { report.operationalStoresRestored[store]=(await window.dbAllStrict(store)).length; } catch(_) { report.operationalStoresRestored[store]=null; }
       }
-      report.operationalRestore='completed';
+      report.operationalRestore=report.localAdditionalStoresUnavailable.length?'completed_with_unavailable_local_stores':'completed';
       await recoveryPut(recovery,'imports',{id:archiveId,...report});
-      toast('ZIP validado e guardado integralmente na área local de recuperação. A reposição operacional local foi aplicada.'+(userEmailConflicts.length?' Foram ignorados '+userEmailConflicts.length+' registo(s) de utilizador com emails duplicados; as contas existentes foram preservadas. Consulte o relatório.':''),'success');
+      toast('ZIP validado e guardado integralmente na área local de recuperação. A reposição operacional local foi aplicada.'+(report.localAdditionalStoresUnavailable.length?' '+report.localAdditionalStoresUnavailable.length+' store(s) local(is) não existem nesta versão e ficaram preservadas apenas no arquivo de recuperação.':'')+(userEmailConflicts.length?' Foram ignorados '+userEmailConflicts.length+' registo(s) de utilizador com emails duplicados; as contas existentes foram preservadas. Consulte o relatório.':''),'success');
       if (manifest.schema_version === '3.0.0' && manifest.schema_snapshot) {
         try {
           updateProgress('A preparar restauro remoto','A verificar estado, permissões e tabelas',66);
