@@ -13,6 +13,10 @@ test('administradores não VIP só ficam bloqueados nas Definições da Escola',
   assert.match(app, /isAdmin && !isVip && n === 'definicoes'/);
   assert.match(app, /if \(name === 'log-consumption' && !isAdmin\)/);
   assert.doesNotMatch(app, /log-consumption' && \(!isAdmin \|\| !isVip\)/);
+  const userAdmin = read('js/sge-user-admin.js');
+  const edge = read('supabase/functions/manage-users/index.ts');
+  assert.match(userAdmin, /async function loadUsers\(\) \{\s*ensureInviteButton\(\);\s*if\(!isAdmin\(\)\)return;/);
+  assert.doesNotMatch(edge, /vipOnlyActions=new Set\(\["list"/);
 });
 
 test('importação de notas mantém a selecção da disciplina na base MILCA', () => {
