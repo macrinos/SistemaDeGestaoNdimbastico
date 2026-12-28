@@ -387,7 +387,8 @@ async function ensureDB() {
 }
 
 function tx(store, mode, fn) {
-  // Cada operação espera pela ligação e pelo esquema completo.
+  // Cada operação espera pela ligação, pelo esquema completo e pelo commit
+  // efectivo da transacção IndexedDB antes de confirmar sucesso ao chamador.
   return ensureDB().then(() => new Promise((resolve, reject) => {
     try {
       const activeDB = DB;
@@ -398,9 +399,14 @@ function tx(store, mode, fn) {
       }
       const transaction = activeDB.transaction(store, mode);
       const request = fn(transaction.objectStore(store));
-      request.onsuccess = () => resolve(request.result ?? (mode === 'readonly' ? [] : undefined));
-      request.onerror = () => reject(request.error);
-      transaction.onerror = () => reject(transaction.error);
+      let result;
+      request.onsuccess = () => {
+        result = request.result ?? (mode === 'readonly' ? [] : undefined);
+      };
+      request.onerror = () => reject(request.error || transaction.error || new Error('Falha numa operação IndexedDB.'));
+      transaction.oncomplete = () => resolve(result);
+      transaction.onerror = () => reject(transaction.error || request.error || new Error('Falha na transacção IndexedDB.'));
+      transaction.onabort = () => reject(transaction.error || request.error || new Error('Transacção IndexedDB cancelada.'));
     } catch(error) { reject(error); }
   }));
 }
@@ -417,7 +423,7 @@ const dbGet = async (store, key) => {
     });
   } catch(error) { return null; }
 };
-const dbPutInternal = async (store, obj, remote = false) => {
+const dbPutInternal = async (store, obj, remote = false, options = {}) => {
   const syncApi = window.SGESync;
   // A supressão legada continua válida para outras stores, mas nunca pode
   // classificar uma gravação local de nota como remota.
@@ -449,10 +455,12 @@ const dbPutInternal = async (store, obj, remote = false) => {
   if (typeof window._sgeInvalidarPautasPorRegisto === 'function') {
     window._sgeInvalidarPautasPorRegisto(store, preparado);
   }
-  if(store==='alunos'||store==='notas')_sgeInvalidateStatisticsCache();
+  if(store==='alunos'||store==='notas') {
+    if (!options || options.skipStatisticsCacheInvalidation !== true) _sgeInvalidateStatisticsCache();
+  }
   return result;
 };
-const dbPutRemote = (store, obj) => dbPutInternal(store, obj, true);
+const dbPutRemote = (store, obj, options) => dbPutInternal(store, obj, true, options);
 // As estatísticas por turma são uma cache derivada: qualquer alteração local ou
 // remota em alunos/notas invalida os snapshots para que a próxima consulta recalcule.
 async function _sgeInvalidateStatisticsCache(){
@@ -514,7 +522,7 @@ const dbPutIfMutationMatches = async (store, key, expectedMutationId, expectedUp
 };
 window.dbPutIfMutationMatches = dbPutIfMutationMatches;
 const dbPut = (store, obj) => dbPutInternal(store, obj, false);
-const dbDel = async (store, key) => {
+const dbDel = async (store, key, options = {}) => {
   const anterior = (store === 'alunos' || store === 'notas') ? await dbGet(store, key) : null;
   const result = await tx(store, 'readwrite', objectStore => objectStore.delete(key));
   if (store === 'alunos' || store === 'notas') {
@@ -524,7 +532,9 @@ const dbDel = async (store, key) => {
   if (typeof window._sgeInvalidarPautasPorRegisto === 'function') {
     window._sgeInvalidarPautasPorRegisto(store, anterior || { id: key });
   }
-  if(store==='alunos'||store==='notas')_sgeInvalidateStatisticsCache();
+  if(store==='alunos'||store==='notas') {
+    if (!options || options.skipStatisticsCacheInvalidation !== true) _sgeInvalidateStatisticsCache();
+  }
   const syncApi = window.SGESync;
   if (!window.__SGE_SUPPRESS_REMOTE_APPLY && syncApi && typeof syncApi.registarEliminacao === 'function') {
     syncApi.registarEliminacao(store, key);

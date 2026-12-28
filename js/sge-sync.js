@@ -57,17 +57,17 @@
   // ── Helpers de acesso ao ambiente SGE ───────────────────────────
   function _SB()           { return window._SB; }
   function _dbGet(s, id)   { return typeof window.dbGet === 'function'  ? window.dbGet(s, id)  : Promise.resolve(null); }
-  function _dbPut(s, obj) {
+  function _dbPut(s, obj, options) {
     const putRemote = window.dbPutRemote;
-    if (typeof putRemote === 'function') return Promise.resolve(putRemote(s, obj));
+    if (typeof putRemote === 'function') return Promise.resolve(putRemote(s, obj, options));
     if (typeof window.dbPut !== 'function') return Promise.resolve();
     throw new Error('A escrita remota segura na IndexedDB não está disponível nesta versão do app.js.');
   }
-  function _dbDel(s, id) {
+  function _dbDel(s, id, options) {
     if (typeof window.dbDel !== 'function') return Promise.resolve();
     const anterior = window.__SGE_SUPPRESS_REMOTE_APPLY;
     window.__SGE_SUPPRESS_REMOTE_APPLY = true;
-    return Promise.resolve(window.dbDel(s, id)).finally(() => { window.__SGE_SUPPRESS_REMOTE_APPLY = anterior || false; });
+    return Promise.resolve(window.dbDel(s, id, options)).finally(() => { window.__SGE_SUPPRESS_REMOTE_APPLY = anterior || false; });
   }
   function _dbAll(s)       { return typeof window.dbAll === 'function'  ? window.dbAll(s)       : Promise.resolve([]); }
   function _toast(m, t, d) { if (typeof window.toast === 'function') window.toast(m, t, d); }
@@ -515,7 +515,13 @@
       };
       const _salvarBatch = async (store, snap, localById) => {
         let alterados = 0;
-        const ops = [];
+        let ops = [];
+        const _flush = async () => {
+          if (!ops.length) return;
+          const batch = ops;
+          ops = [];
+          await Promise.all(batch);
+        };
         for (const d of (snap.docs || [])) {
           const data = d.data ? d.data() : d;
           const id = String((data && data.id) || d.id || '');
@@ -528,23 +534,24 @@
               console.warn('[SGE-SYNC] Perfil remoto não aplicado:', id, error);
               return false;
             }));
-            continue;
-          }
-          if (!local) {
+          } else if (!local) {
             alterados++;
-            ops.push(_dbPut(store, { ...data, id }));
-            continue;
+            ops.push(_dbPut(store, { ...data, id }, { skipStatisticsCacheInvalidation: true }));
+          } else {
+            // Nunca substituir uma alteração offline/local ainda não enviada.
+            if (local._syncPending) continue;
+            const remoteTs = _timestamp(data._updatedAt || data.updatedAt || data.updated_at);
+            const localTs = _timestamp(local._updatedAt || local.updatedAt || local.updated_at);
+            if (remoteTs > localTs || (remoteTs === localTs && !_syncRecordsEqual(local, data))) {
+              alterados++;
+              ops.push(_dbPut(store, { ...data, id }, { skipStatisticsCacheInvalidation: true }));
+            }
           }
-          // Nunca substituir uma alteração offline/local ainda não enviada.
-          if (local._syncPending) continue;
-          const remoteTs = _timestamp(data._updatedAt || data.updatedAt || data.updated_at);
-          const localTs = _timestamp(local._updatedAt || local.updatedAt || local.updated_at);
-          if (remoteTs > localTs) {
-            alterados++;
-            ops.push(_dbPut(store, { ...data, id }));
-          }
+          // Limitar a concorrência de transacções IndexedDB; milhares de
+          // puts simultâneos podem saturar o browser e deixar a importação parcial.
+          if (ops.length >= 50) await _flush();
         }
-        await Promise.all(ops);
+        await _flush();
         return alterados;
       };
 
@@ -553,6 +560,11 @@
         _salvarBatch('notas', notasSnap, mapNotas),
         _salvarBatch('users', usersSnap, mapUsers),
       ]);
+      // A invalidação da cache derivada é feita uma única vez após o lote,
+      // e não uma vez por cada aluno/nota recebido.
+      if ((nAlunos || nNotas) && typeof window._sgeInvalidateStatisticsCache === 'function') {
+        await window._sgeInvalidateStatisticsCache();
+      }
       const cursorNotas = (notasSnap.docs || []).reduce((max, docSnap) => {
         const data = docSnap.data ? docSnap.data() : docSnap;
         const value = data && (data._updatedAt || data.updatedAt || data.updated_at);
@@ -568,7 +580,7 @@
         const data = d.data ? d.data() : d;
         const id   = (data && data.k) ? data.k : d.id;
         if (!id) continue;
-        await _dbPut('cfg', { ...data, k: id, id }).catch(() => {});
+        await _dbPut('cfg', { ...data, k: id, id });
 
         // Definições principais
         if (id === 'main' && data.v) {
@@ -599,7 +611,7 @@
         if (!id) continue;
         if (id === 'permissoes_professores') _aplicarPermissoesLocalmente(data);
         const cfgKey = 'config_' + id;
-        await _dbPut('cfg', { ...data, k: cfgKey, id: cfgKey }).catch(() => {});
+        await _dbPut('cfg', { ...data, k: cfgKey, id: cfgKey });
       }
 
       const deltaInicial = await _applySyncChangeLog(client, bootstrapWatermark, ano || '');
@@ -1905,7 +1917,7 @@
       for (const store of ['alunos','notas']) {
         const rows = await _dbAll(store).catch(() => []);
         for (const row of rows || []) {
-          if (row && row.id) await _dbDel(store, row.id).catch(() => {});
+          if (row && row.id) await _dbDel(store, row.id, { skipStatisticsCacheInvalidation: true }).catch(() => {});
         }
       }
       for (const store of ['alunos','notas']) {
@@ -1930,6 +1942,9 @@
           if (key && key.startsWith(prefix)) localStorage.removeItem(key);
         }
       } catch(_) {}
+      if (typeof window._sgeInvalidateStatisticsCache === 'function') {
+        await window._sgeInvalidateStatisticsCache();
+      }
       return { ok: true, recebidos: total, aplicados: 0, cursor: cursorMax, requiresBootstrap: true };
     }
 
@@ -1940,7 +1955,7 @@
       const alunoId = String(event.record_id);
       _localWriteQueue.delete('alunos/' + alunoId);
       await _dbDel('sync_queue', 'alunos/' + alunoId).catch(() => {});
-      await _dbDel('alunos', alunoId).catch(() => {});
+      await _dbDel('alunos', alunoId, { skipStatisticsCacheInvalidation: true }).catch(() => {});
       const notasLocais = await _dbAll('notas').catch(() => []);
       const notasAfetadas = new Set();
       for (const nota of notasLocais || []) {
@@ -1950,7 +1965,7 @@
           notasAfetadas.add(notaId);
           _localWriteQueue.delete('notas/' + notaId);
           await _dbDel('sync_queue', 'notas/' + notaId).catch(() => {});
-          await _dbDel('notas', notaId).catch(() => {});
+          await _dbDel('notas', notaId, { skipStatisticsCacheInvalidation: true }).catch(() => {});
         }
       }
       const eliminacoes = await _dbAll('sync_deletions').catch(() => []);
@@ -1961,6 +1976,11 @@
           await _dbDel('sync_deletions', item.id).catch(() => {});
         }
       }
+    }
+
+    if (!_isAdmin() && scopeEvents.some(event => !event.scope_user_id && event.record_id && event.record_id !== '*') &&
+        typeof window._sgeInvalidateStatisticsCache === 'function') {
+      await window._sgeInvalidateStatisticsCache();
     }
 
     const grouped = new Map();
@@ -2022,14 +2042,14 @@
               const notaId = String(nota.id);
               _localWriteQueue.delete('notas/' + notaId);
               await _dbDel('sync_queue', 'notas/' + notaId).catch(() => {});
-              await _dbDel('notas', notaId).catch(() => {});
+              await _dbDel('notas', notaId, { skipStatisticsCacheInvalidation: true }).catch(() => {});
             }
             alteradas.add('notas');
           }
           if (['alunos','notas','users','historico','cfg','config'].includes(table)) {
             _localWriteQueue.delete(table + '/' + id);
             await _dbDel('sync_queue', table + '/' + id).catch(() => {});
-            await _dbDel(store, localId).catch(() => {});
+            await _dbDel(store, localId, { skipStatisticsCacheInvalidation: true }).catch(() => {});
             alteradas.add(store);
             aplicados++;
           }
@@ -2066,7 +2086,7 @@
           if (id === 'permissoes_professores') _aplicarPermissoesLocalmente(remote);
           alteradas.add('cfg');
         } else {
-          await _dbPut(store, { ...remote, id, _syncPending: false });
+          await _dbPut(store, { ...remote, id, _syncPending: false }, { skipStatisticsCacheInvalidation: true });
           alteradas.add(store);
         }
         aplicados++;
@@ -2075,6 +2095,10 @@
 
     if (cursorMax > Number(cursor || 0)) {
       try { localStorage.setItem(_syncChangeCursorKey(), String(cursorMax)); } catch(_) {}
+    }
+    if ((alteradas.has('alunos') || alteradas.has('notas')) &&
+        typeof window._sgeInvalidateStatisticsCache === 'function') {
+      await window._sgeInvalidateStatisticsCache();
     }
     if (alteradas.has('historico') && typeof window._sgeInvalidateAdminHistoryWindow === 'function') {
       window._sgeInvalidateAdminHistoryWindow();
