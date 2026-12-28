@@ -41,7 +41,10 @@
       });
       credentialMapScope=key;
       return credentialMap.length>0;
-    }catch(_){credentialMapScope=key;return credentialMap.length>0;}
+    }catch(_){
+      if(credentialMapScope!==key){credentialMap=[];credentialMapScope=key;return false;}
+      return credentialMap.length>0;
+    }
   }
   function applyTeacherRosterNames(){
     try{
