@@ -999,16 +999,21 @@
       updateProgress('A repor ficheiros escolares','A transferir recursos do Storage',95);
       for(const asset of assets) {
         try {
-          const restoredAsset=await sb.functions.invoke('sge-backup-integral',{
-            body:{action:'restore_storage_asset',bucket:asset.bucket,path:asset.path,
-              content_type:asset.content_type,base64:asset.base64}
+          const bytes=base64ToBytes(asset.base64);
+          if(bytes.length!==Number(asset.size))throw new Error('O conteúdo do ficheiro não corresponde ao tamanho declarado.');
+          const signed=await sb.functions.invoke('sge-backup-integral',{
+            body:{action:'create_storage_upload_url',bucket:asset.bucket,path:asset.path,size:bytes.length}
           });
-          if(restoredAsset.error||!restoredAsset.data||restoredAsset.data.restored!==true) {
-            assetErrors.push({path:asset.path,error:restoredAsset.data&&restoredAsset.data.error||
-              restoredAsset.error&&restoredAsset.error.message||'resposta inválida'});
+          if(signed.error||!signed.data||!signed.data.token) {
+            throw new Error(signed.data&&signed.data.error||signed.error&&signed.error.message||'Não foi recebido o token de envio.');
           }
+          const blob=new Blob([bytes],{type:asset.content_type||'application/octet-stream'});
+          const uploaded=await sb.storage.from(asset.bucket).uploadToSignedUrl(
+            asset.path,signed.data.token,blob,{contentType:asset.content_type||'application/octet-stream',upsert:true}
+          );
+          if(uploaded.error)throw uploaded.error;
         } catch(assetError) {
-          assetErrors.push({path:asset.path,error:assetError&&assetError.message||String(assetError)});
+          assetErrors.push({bucket:asset.bucket,path:asset.path,error:assetError&&assetError.message||String(assetError)});
         }
         restoredAssets++;
         updateProgress('A repor ficheiros escolares',restoredAssets.toLocaleString('pt-PT')+'/'+assets.length.toLocaleString('pt-PT')+' ficheiros',
