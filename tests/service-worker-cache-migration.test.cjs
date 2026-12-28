@@ -137,3 +137,73 @@ test('a navegação Offline prefere o HTML migrado ao shell novo com scripts ain
   assert.equal(response, oldPage);
   assert.deepEqual(calls.slice(0, 1), [version + '-pages']);
 });
+
+test('uma actualização forçada sem rede regressa à página previamente guardada', async () => {
+  const listeners = {};
+  const version = sw.match(/const SW_VERSION = '([^']+)'/)[1];
+  const oldPage = { marker: 'previous-offline-page' };
+  const self = {
+    location: { origin: 'https://sge.example.test' },
+    registration: { active: {} },
+    clients: { async claim() {} },
+    addEventListener(type, callback) { listeners[type] = callback; },
+    async skipWaiting() {}
+  };
+  const caches = {
+    async open(name) {
+      return {
+        async match() { return name === version + '-pages' ? oldPage : undefined; },
+        async put() {}
+      };
+    },
+    async match() { throw new Error('não deve procurar globalmente'); },
+    async keys() { return []; },
+    async delete() { return true; }
+  };
+  new Function('self', 'caches', 'URL', 'Request', 'Response', 'fetch', 'console', sw)(
+    self, caches, URL, Request, Response,
+    async () => { throw new Error('offline'); },
+    { log() {}, warn() {}, error() {} }
+  );
+  let responsePromise;
+  listeners.fetch({
+    request: { url: 'https://sge.example.test/index.html?_sge_refresh=1', method: 'GET', mode: 'navigate' },
+    respondWith(promise) { responsePromise = promise; }
+  });
+  assert.equal(await responsePromise, oldPage);
+});
+
+test('sem página migrada, a navegação usa o shell estático guardado', async () => {
+  const listeners = {};
+  const version = sw.match(/const SW_VERSION = '([^']+)'/)[1];
+  const shell = { marker: 'cached-minimal-shell' };
+  const self = {
+    location: { origin: 'https://sge.example.test' },
+    registration: { active: {} },
+    clients: { async claim() {} },
+    addEventListener(type, callback) { listeners[type] = callback; },
+    async skipWaiting() {}
+  };
+  const caches = {
+    async open(name) {
+      return {
+        async match() { return name === version + '-static' ? shell : undefined; },
+        async put() {}
+      };
+    },
+    async match() { throw new Error('não deve procurar globalmente'); },
+    async keys() { return []; },
+    async delete() { return true; }
+  };
+  new Function('self', 'caches', 'URL', 'Request', 'Response', 'fetch', 'console', sw)(
+    self, caches, URL, Request, Response,
+    async () => { throw new Error('offline'); },
+    { log() {}, warn() {}, error() {} }
+  );
+  let responsePromise;
+  listeners.fetch({
+    request: { url: 'https://sge.example.test/index.html', method: 'GET', mode: 'navigate' },
+    respondWith(promise) { responsePromise = promise; }
+  });
+  assert.equal(await responsePromise, shell);
+});
