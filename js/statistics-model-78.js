@@ -6,8 +6,19 @@ const $=id=>document.getElementById(id),S=()=>window.S||{},CL=new Set(['7','8','
 let renderBusy=false,renderAgain=false,renderTimer=0;
 const esc=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const sex=a=>String(a.sexo||a.genero||'').toUpperCase().startsWith('F')?'F':'M';
-const disciplines=a=>(window.discs?window.discs(a):(window.DISC_BASE||[])).slice(0,12);
+const disciplines=a=>(window._sgeDiscsResultado?window._sgeDiscsResultado(a):(window.discs?window.discs(a):(window.DISC_BASE||[]))).slice(0,12);
 const note=(ns,a,d,tri)=>window.getN?window.getN(ns,a.id,d,S().ano):{};
+function trimesterMark(n,tri){
+ let value=n&&n['mt'+tri];
+ if(value===null||value===undefined||value===''){
+  const mac=n&&n['mac'+tri],npt=n&&n['npt'+tri];
+  if((mac!==null&&mac!==undefined&&mac!=='')||(npt!==null&&npt!==undefined&&npt!=='')){
+   value=typeof window.calcMT==='function'?window.calcMT(mac,npt):Math.round(((Number(mac)||0)+(Number(npt)||0))/2);
+  }
+ }
+ if(value===null||value===undefined||value==='')return null;
+ const number=Number(value);return Number.isFinite(number)?number:null;
+}
 const obs=a=>String(a.observacao||a['observação']||a.obs||a.situacao||a['situação']||'').toLowerCase();
 const fmt=n=>n==null||!Number.isFinite(Number(n))?'':Number(n).toFixed(2);
 const avg=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
@@ -15,13 +26,21 @@ const median=a=>{const x=a.slice().sort((p,q)=>p-q);return !x.length?null:x.leng
 function age(a){if(window.idade){const n=Number(window.idade(a.dnasc));if(Number.isFinite(n)&&n>0)return n;}if(!a.dnasc)return null;const d=new Date(a.dnasc);if(Number.isNaN(d.getTime()))return null;const t=new Date();let n=t.getFullYear()-d.getFullYear();if(t.getMonth()<d.getMonth()||(t.getMonth()===d.getMonth()&&t.getDate()<d.getDate()))n--;return n;}
 function disability(a){const keys=['deficiencia','deficiência','nee','necessidadeEducativaEspecial','necessidade_educativa_especial','tipoDeficiencia','tipo_deficiencia'];for(const k of keys){const v=a[k];if(v&&String(v).trim()&&String(v).toLowerCase()!=='não tem')return String(v).trim();}return '';}
 function getMfd(n){return window.calcMFD?window.calcMFD(n.mt1,n.mt2,n.mt3):null;}
-function normalizeStatus(v){const x=String(v||'').toUpperCase();if(x.includes('FALEC'))return 'FALECIDO';if(x.includes('TRANSFER'))return 'TRANSFERIDO';if(x.includes('DESIST'))return 'DESISTIDO';if(x.includes('NÃO TRANSITA')||x.includes('NAO TRANSITA'))return 'NÃO TRANSITA';if(x.includes('TRANSITA'))return 'TRANSITA';return 'NÃO TRANSITA';}
+function normalizeStatus(v){const x=String(v||'').toUpperCase();if(x.includes('FALEC'))return 'FALECIDO';if(x.includes('TRANSFER'))return 'TRANSFERIDO';if(x.includes('DESIST'))return 'DESISTIDO';if(x.includes('NÃO TRANSITA')||x.includes('NAO TRANSITA')||x.includes('NÃO APTO')||x.includes('NAO APTO')||x.includes('RECURSO'))return 'NÃO TRANSITA';if(x.includes('TRANSITA')||x.includes('APTO'))return 'TRANSITA';return 'NÃO TRANSITA';}
 function status(a,vals,tri,dd,notas){
+ if(window.SGEStatistics&&typeof window.SGEStatistics.classifyStudent==='function'){
+  const classified=window.SGEStatistics.classifyStudent(a,tri,notas,S().ano);
+  return ({approved:'TRANSITA',failed:'NÃO TRANSITA',dropout:'DESISTIDO',deceased:'FALECIDO',transferred:'TRANSFERIDO'})[classified]||'NÃO TRANSITA';
+ }
  const o=obs(a);if(o.includes('falec'))return 'FALECIDO';if(o.includes('transfer'))return 'TRANSFERIDO';if(o.includes('desist'))return 'DESISTIDO';
- if(a._desistidoTri&&Number(a._desistidoTri)<=tri)return 'DESISTIDO';
- for(let t=1;t<=tri;t++){let missing=0;dd.forEach(d=>{const n=note(notas,a,d,t);if(n['mt'+t]==null&&n['mac'+t]==null)missing++;});if(missing>=dd.length)return 'DESISTIDO';}
- if(vals.filter(v=>v==null).length>=5)return 'DESISTIDO';
- return vals.some(v=>v==null||v<10)?'NÃO TRANSITA':'TRANSITA';
+ if(a._desistidoTri&&(a._desistidoTri===true||Number(a._desistidoTri)<=tri))return 'DESISTIDO';
+ if(tri===3&&typeof window.calcSit==='function')return normalizeStatus(window.calcSit(a,notas,S().ano));
+ if(vals.filter(v=>v==null).length>=5&&String(a.classe)!=='9'&&String(a.classe)!=='EJA2')return 'DESISTIDO';
+ const norm=x=>String(x||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase().trim();
+ const negative=vals.map((v,i)=>({v,d:dd[i]})).filter(x=>x.v==null||x.v<10);
+ const portuguese=negative.some(x=>/^(lingua portuguesa|portugues)$/.test(norm(x.d)));
+ const mathematics=negative.some(x=>/^matematica$/.test(norm(x.d)));
+ return negative.length>=3||(portuguese&&mathematics)?'NÃO TRANSITA':'TRANSITA';
 }
 function makeData(){
  const d=window._estDataAtual;if(!d||!Array.isArray(d.alunos)||!Array.isArray(d.notas))return null;
@@ -37,7 +56,7 @@ function makeData(){
  alunos.forEach(a=>{const n=age(a);if(n==null)return;const k=n>=24?'24+':n>=5?String(n):null;if(k){ageStats[k].M++;if(sex(a)==='F')ageStats[k].F++;}});
  const triStats=[1,2,3].map(tri=>{
   const totals={TRANSITA:{M:0,F:0},'NÃO TRANSITA':{M:0,F:0},DESISTIDO:{M:0,F:0},FALECIDO:{M:0,F:0},TRANSFERIDO:{M:0,F:0}};
-  alunos.forEach(a=>{const vals=dd.map(d=>{const n=note(notas,a,d,tri);return n['mt'+tri]==null?null:Number(n['mt'+tri]);});const ob=obs(a),st=tri===3?(ob.includes('falec')?'FALECIDO':ob.includes('transfer')?'TRANSFERIDO':ob.includes('desist')?'DESISTIDO':normalizeStatus(window.calcSit?window.calcSit(a,notas,S().ano):status(a,vals,tri,dd,notas))):status(a,vals,tri,dd,notas);if(totals[st]){totals[st].M++;if(sex(a)==='F')totals[st].F++;}});
+  alunos.forEach(a=>{const vals=dd.map(d=>trimesterMark(note(notas,a,d,tri),tri));const st=status(a,vals,tri,dd,notas);if(totals[st]){totals[st].M++;if(sex(a)==='F')totals[st].F++;}});
   const evM=totals.TRANSITA.M+totals['NÃO TRANSITA'].M,evF=totals.TRANSITA.F+totals['NÃO TRANSITA'].F;
   const enrolledM=evM+totals.DESISTIDO.M+totals.FALECIDO.M,enrolledF=evF+totals.DESISTIDO.F+totals.FALECIDO.F;
   return {tri,totals,evaluated:{M:evM,F:evF},enrolled:{M:enrolledM,F:enrolledF},
@@ -48,7 +67,7 @@ function makeData(){
  });
  const byTri=[1,2,3].map(tri=>dd.map(disc=>{
   const vals=[],pos={M:0,F:0},neg={M:0,F:0},evals={M:0,F:0};
-  alunos.forEach(a=>{const n=note(notas,a,disc,tri),v=n['mt'+tri]==null?null:Number(n['mt'+tri]);if(v==null)return;const g=sex(a);vals.push(v);evals.M++;if(g==='F')evals.F++;if(v>=10){pos.M++;if(g==='F')pos.F++;}else{neg.M++;if(g==='F')neg.F++;}});
+  alunos.forEach(a=>{const n=note(notas,a,disc,tri),v=trimesterMark(n,tri);if(v==null)return;const g=sex(a);vals.push(v);evals.M++;if(g==='F')evals.F++;if(v>=10){pos.M++;if(g==='F')pos.F++;}else{neg.M++;if(g==='F')neg.F++;}});
   return {disc,pos,neg,evals,average:avg(vals),median:median(vals),achievement:{M:evals.M?pos.M/evals.M:0,F:evals.F?pos.F/evals.F:0}};
  }));
  return {alunos,notas,dd,classes,ages,ageStats,sexTotals,triStats,byTri};
