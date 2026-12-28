@@ -22,6 +22,12 @@ const api = context.window.SGEFinancialMap;
 
 assert.equal(api.normalizeName('  Ána  Maria  de Carvalho '), 'ana maria de carvalho');
 assert.equal(api.normalizeProcess('5.247/6'), '52476');
+assert.equal(api.paidStatus('paga'), true);
+assert.equal(api.paidStatus('Paga'), true);
+assert.equal(api.paidStatus(''), false);
+assert.equal(api.parseDate('12.11.2026'), '2026-11-12');
+assert.equal(api.detectClassCode('7ª 2026-2027.xlsx'), '7');
+assert.equal(api.detectClassCode('1º Ano EJA C.xlsx'), 'EJA1');
 
 const workbook = {
   SheetNames: ['7ª Classe'],

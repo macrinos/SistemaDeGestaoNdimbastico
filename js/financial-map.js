@@ -28,7 +28,13 @@
     return ['paga', 'pago', 'sim', '1', 'true', '✓'].includes(status);
   }
   function parseDate(value) {
-    if (value instanceof Date && !Number.isNaN(value.getTime())) return value.toISOString().slice(0, 10);
+    if (value instanceof Date && !Number.isNaN(value.getTime())) {
+      return value.getFullYear() + '-' + String(value.getMonth() + 1).padStart(2, '0') + '-' + String(value.getDate()).padStart(2, '0');
+    }
+    if (typeof value === 'number' && window.XLSX && window.XLSX.SSF && typeof window.XLSX.SSF.parse_date_code === 'function') {
+      const parts = window.XLSX.SSF.parse_date_code(value);
+      if (parts && parts.y && parts.m && parts.d) return parts.y + '-' + String(parts.m).padStart(2, '0') + '-' + String(parts.d).padStart(2, '0');
+    }
     const raw = String(value == null ? '' : value).trim();
     if (!raw) return null;
     let match = /^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/.exec(raw);
@@ -152,17 +158,20 @@
     const record = await readRecord(true);
     const students = currentStudents.filter(student =>
       (!cls || String(student.classe) === cls) && (!turma || String(student.turma) === turma));
-    students.sort((a, b) => normalizeName(a.nome).localeCompare(normalizeName(b.nome), 'pt'));
-    const paid = students.filter(student => getPayment(student.id, tri, record).pago).length;
+    const orderedStudents = typeof window.sgeOrdenarAlunosPorLista === 'function'
+      ? window.sgeOrdenarAlunosPorLista(students) : students;
+    const paid = orderedStudents.filter(student => getPayment(student.id, tri, record).pago).length;
     const summary = $('mf-summary');
     if (summary) summary.textContent = students.length + ' aluno(s) · ' + paid + ' pagamento(s) confirmado(s) no ' + tri + 'º trimestre.';
     const target = $('mf-table');
     if (!target) return;
-    target.innerHTML = '<div class="tbl-wrap"><table><thead><tr><th>N.º Processo</th><th>Nome do aluno</th><th>Turma</th><th>1.º Trimestre</th><th>2.º Trimestre</th><th>3.º Trimestre</th></tr></thead><tbody>' +
-      students.map(student => {
+    target.innerHTML = '<div class="tbl-wrap"><table><thead><tr><th>N.º Processo</th><th>Nome do aluno</th><th>Turma</th>' +
+      [1, 2, 3].map(number => '<th' + (number === tri ? ' style="background:#dbeafe;color:#1e40af"' : '') + '>' + number + '.º Trimestre</th>').join('') +
+      '</tr></thead><tbody>' +
+      orderedStudents.map(student => {
         const cells = [1, 2, 3].map(number => {
           const payment = getPayment(student.id, number, record);
-          return '<td style="text-align:center;font-weight:600;color:' + (payment.pago ? '#15803d' : '#b91c1c') + '">' +
+          return '<td style="text-align:center;font-weight:600;color:' + (payment.pago ? '#15803d' : '#b91c1c') + ';' + (number === tri ? 'background:#eff6ff;outline:1px solid #93c5fd' : '') + '">' +
             (payment.pago ? '✓ Pago' : '✕ Por pagar') +
             (payment.pago && payment.data ? '<small style="display:block;font-weight:400">' + escapeHtml(payment.data) + '</small>' : '') +
             '</td>';
@@ -282,7 +291,7 @@
 
   window.SGEFinancialMap = {
     load, render, importFile, extractPaymentRows, matchStudent, normalizeName, normalizeProcess, detectClassCode,
-    getPayment, filterPaidStudents, canExport,
+    getPayment, filterPaidStudents, canExport, parseDate, paidStatus,
     isPaid(studentId, trimestre) { return getPayment(studentId, trimestre).pago === true; }
   };
 })();
