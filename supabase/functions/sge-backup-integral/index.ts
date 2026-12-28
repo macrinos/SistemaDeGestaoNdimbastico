@@ -20,12 +20,6 @@ function bytesToBase64(bytes:Uint8Array):string{
  for(let i=0;i<bytes.length;i+=0x8000)binary+=String.fromCharCode(...bytes.subarray(i,i+0x8000));
  return btoa(binary);
 }
-function base64ToBytes(value:string):Uint8Array{
- const binary=atob(value);
- const bytes=new Uint8Array(binary.length);
- for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
- return bytes;
-}
 async function requireVip(req:Request){
  const token=(req.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"");
  if(!token)throw Object.assign(new Error("Sessão não autenticada."),{status:401});
@@ -108,16 +102,16 @@ Deno.serve(async(req:Request)=>{
     total_assets:objects.length,total_bytes:totalBytes,buckets
    });
   }
-  if(body.action==="restore_storage_asset"){
-   const bucket=String(body.bucket||""),path=String(body.path||""),contentType=String(body.content_type||"application/octet-stream"),encoded=String(body.base64||"");
-   if(!["school-assets","academic-year-archives"].includes(bucket)||!path||path.startsWith("/")||path.split("/").some(part=>part==="."||part==="..")||path.includes(String.fromCharCode(92))||path.split('').some(ch=>ch.charCodeAt(0)<32)||!encoded||encoded.length>70*1024*1024)
+  if(body.action==="create_storage_upload_url"){
+   const bucket=String(body.bucket||""),path=String(body.path||""),size=Number(body.size);
+   if(!["school-assets","academic-year-archives"].includes(bucket)||!path||path.startsWith("/")||
+      path.split("/").some(part=>part==="."||part==="..")||path.includes(String.fromCharCode(92))||
+      path.split('').some(ch=>ch.charCodeAt(0)<32)||!Number.isSafeInteger(size)||size<0||
+      size>(bucket==="school-assets"?5*1024*1024:50*1024*1024))
     return response(400,{error:"Recurso ou destino de armazenamento não autorizado."});
-   const bytes=base64ToBytes(encoded);
-   const maxAssetBytes=bucket==="school-assets"?5*1024*1024:50*1024*1024;
-   if(bytes.length>maxAssetBytes)return response(400,{error:"O recurso excede o limite configurado para o bucket."});
-   const {error}=await admin.storage.from(bucket).upload(path,bytes,{contentType,upsert:true});
-   if(error)throw new Error("Falha ao restaurar recurso "+path+": "+error.message);
-   return response(200,{restored:true,bucket,path,bytes:bytes.length});
+   const {data,error}=await admin.storage.from(bucket).createSignedUploadUrl(path,{upsert:true});
+   if(error||!data?.token)throw new Error("Não foi possível preparar o envio seguro do recurso: "+(error?.message||"token ausente"));
+   return response(200,{path,bucket,token:data.token,size,upsert:true});
   }
   if(body.action==="export_batch"){
    const table=String(body.table||"");
