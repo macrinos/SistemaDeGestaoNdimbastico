@@ -20,7 +20,12 @@ function classSort(a,b){
  if(ia>=0||ib>=0)return (ia<0?99:ia)-(ib<0?99:ib);
  return String(a).localeCompare(String(b),'pt',{numeric:true});
 }
-function gender(a){return String(a.sexo||a.genero||'').trim().toUpperCase().startsWith('F')?'F':'M';}
+function gender(a){
+ const value=String(a&& (a.sexo||a.genero)||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toUpperCase();
+ if(value==='F'||value.startsWith('FEM'))return 'F';
+ if(value==='M'||value.startsWith('MASC'))return 'M';
+ return 'U';
+}
 function getNotesMap(notes){
  if(typeof window._buildNotasMap==='function')return window._buildNotasMap(notes);
  const map=new Map();
@@ -40,61 +45,76 @@ function trimesterMark(note,tri){
  let value=note['mt'+tri];
  if(value===null||value===undefined||value===''){
   const mac=note['mac'+tri],npt=note['npt'+tri];
-  if(mac!==null&&mac!==undefined&&mac!==''&&npt!==null&&npt!==undefined&&npt!==''&&typeof window.calcMT==='function'){
-   value=window.calcMT(mac,npt);
+  if((mac!==null&&mac!==undefined&&mac!=='')||(npt!==null&&npt!==undefined&&npt!=='')){
+   if(typeof window.calcMT==='function')value=window.calcMT(mac,npt);
+   else value=Math.round(((Number(mac)||0)+(Number(npt)||0))/2);
   }
  }
  if(value===null||value===undefined||value==='')return null;
  const n=Number(value);return Number.isFinite(n)?n:null;
 }
-function explicitExit(a){
+function explicitExit(a,tri){
+ const eventTri=Number(a._falecidoTri||a.falecidoTri||a._transferidoTri||a.transferidoTri||a.trimestreSaida||a.trimestre_saida);
  const fields=[a.obs,a.observacao,a['observação'],a.situacao,a['situação'],a.estado,a.status,a.motivoSaida,a.motivo_saida];
- const text=fields.filter(Boolean).join(' ').toLowerCase();
- if(/falec|óbito|obito/.test(text))return 'deceased';
- if(/transfer/.test(text))return 'transferred';
- if(/desist|abandono/.test(text))return 'dropout';
+ const value=fields.filter(Boolean).join(' ').toLowerCase();
+ if(!value)return '';
+ if(Number.isInteger(eventTri)&&eventTri>=1&&eventTri<=3&&tri<eventTri)return '';
+ if(tri!==3&&!(Number.isInteger(eventTri)&&eventTri>=1&&eventTri<=3))return '';
+ if(/falec|óbito|obito/.test(value))return 'deceased';
+ if(/transfer/.test(value))return 'transferred';
+ if(/desist|abandono/.test(value))return 'dropout';
  return '';
 }
-function dropoutStatus(a,notesMap,year,dd){
- if(a._desistidoTri)return true;
- const exam=String(a.classe)==='9'||String(a.classe)==='EJA2';
- if(exam)return false;
- // Replica a regra da aba Estatística existente: cinco ou mais disciplinas
- // sem MT e sem MAC em qualquer trimestre classificam o aluno como desistido.
- for(let tri=1;tri<=3;tri++){
-  let missing=0;
-  dd.forEach(d=>{
-   const note=getNote(notesMap,a,d,year);
-   if(note['mt'+tri]===null||note['mt'+tri]===undefined){
-    if(note['mac'+tri]===null||note['mac'+tri]===undefined)missing++;
-   }
-  });
-  if(missing>=5)return true;
- }
- return false;
+function dropoutStatus(a,notesMap,year,dd,tri){
+ const marked=a._desistidoTri;
+ if(marked===true||String(marked).toLowerCase()==='true')return true;
+ const markedTri=Number(marked);
+ if(Number.isInteger(markedTri)&&markedTri>=1&&markedTri<=3&&tri>=markedTri)return true;
+ if(String(a.classe)==='9'||String(a.classe)==='EJA2')return false;
+ let missing=0;
+ dd.forEach(d=>{if(trimesterMark(getNote(notesMap,a,d,year),tri)===null)missing++;});
+ return missing>=5;
 }
-function statusFor(a,tri,marks,exit,isDropout){
+function statusFor(a,tri,marks,exit,isDropout,notesMap,year){
  if(exit)return exit;
  if(isDropout)return 'dropout';
- return marks.length&&marks.every(v=>v!==null&&v>=10)?'approved':'failed';
+ if(tri===3&&typeof window.calcSit==='function'){
+  const hasAny=disciplines(a).some(d=>{
+   const n=getNote(notesMap,a,d,year);
+   return [1,2,3].some(t=>trimesterMark(n,t)!==null)||n.ne!==null&&n.ne!==undefined&&n.ne!==''||n.rec!==null&&n.rec!==undefined&&n.rec!=='';
+  });
+  if(!hasAny)return 'dropout';
+  const official=String(window.calcSit(a,notesMap,year)||'');
+  if(official==='Transita'||official==='Apto/a')return 'approved';
+  if(official==='Desistido/a')return 'dropout';
+  return 'failed';
+ }
+ const dd=disciplines(a);
+ const negative=marks.map((v,i)=>({v,d:dd[i]})).filter(x=>x.v===null||x.v<10);
+ const norm=value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+ const portuguese=negative.some(x=>/^(lingua portuguesa|portugues|l\. port)$/.test(norm(x.d)));
+ const mathematics=negative.some(x=>/^matematica$/.test(norm(x.d)));
+ return negative.length>=3||(portuguese&&mathematics)?'failed':'approved';
 }
-function blankCounts(){return {approved:{M:0,F:0},failed:{M:0,F:0},dropout:{M:0,F:0},deceased:{M:0,F:0},transferred:{M:0,F:0}};}
+function blankCounts(){return {approved:{M:0,F:0,U:0},failed:{M:0,F:0,U:0},dropout:{M:0,F:0,U:0},deceased:{M:0,F:0,U:0},transferred:{M:0,F:0,U:0}};}
+function classifyStudent(a,tri,notesMap,year){
+ const dd=disciplines(a),exit=explicitExit(a,tri),isDropout=dropoutStatus(a,notesMap,year,dd,tri);
+ const marks=dd.map(d=>trimesterMark(getNote(notesMap,a,d,year),tri));
+ return statusFor(a,tri,marks,exit,isDropout,notesMap,year);
+}
 function buildGroupStats(students,notesMap,year){
- const stats=[1,2,3].map(tri=>({tri,counts:blankCounts(),evaluated:{M:0,F:0},enrolled:{M:0,F:0},rates:{approved:{M:0,F:0},failed:{M:0,F:0},yield:{M:0,F:0},abandonment:{M:0,F:0}}}));
+ const sexes=['M','F','U'];
+ const stats=[1,2,3].map(tri=>({tri,counts:blankCounts(),evaluated:{M:0,F:0,U:0},enrolled:{M:0,F:0,U:0},rates:{approved:{M:0,F:0,U:0},failed:{M:0,F:0,U:0},yield:{M:0,F:0,U:0},abandonment:{M:0,F:0,U:0}}}));
  students.forEach(a=>{
-  const sexCode=gender(a),exit=explicitExit(a),dd=disciplines(a);
-  const isDropout=dropoutStatus(a,notesMap,year,dd);
+  const sexCode=gender(a);
   stats.forEach(row=>{
-   const marks=dd.map(d=>trimesterMark(getNote(notesMap,a,d,year),row.tri));
-   const status=statusFor(a,row.tri,marks,exit,isDropout);
+   const status=classifyStudent(a,row.tri,notesMap,year);
    row.counts[status][sexCode]++;
-   // Transferidos à saída não permanecem no total de matriculados;
-   // desistidos e falecidos mantêm-se no universo de matrícula do período.
    if(status!=='transferred')row.enrolled[sexCode]++;
   });
  });
  stats.forEach(row=>{
-  ['M','F'].forEach(g=>{
+  sexes.forEach(g=>{
    const c=row.counts,ev=c.approved[g]+c.failed[g],en=row.enrolled[g];
    row.evaluated[g]=ev;
    row.rates.approved[g]=ev?c.approved[g]/ev:0;
@@ -169,7 +189,7 @@ async function computeAll(){
  if(!year)throw new Error('Não foi identificado o ano lectivo activo.');
  if(typeof window.dbByIdx!=='function'||typeof window.getAllNotasAno!=='function')throw new Error('A base de dados local ainda não está pronta.');
  const current=window._estDataAtual;
- const useCurrent=!!(current&&Array.isArray(current.alunos)&&Array.isArray(current.notas)&&String(current.ano||year)===year);
+ const useCurrent=!!(current&&current.allYear===true&&Array.isArray(current.alunos)&&Array.isArray(current.notas)&&String(current.ano||year)===year);
  const studentsRef=useCurrent?current.alunos:null,notesRef=useCurrent?current.notas:null;
  if(computedCache&&computedCache.year===year&&computedCache.studentsRef===studentsRef&&computedCache.notesRef===notesRef)return computedCache.result;
  const cacheKey=year+'|'+(useCurrent?'current-data':'indexed-db');
@@ -197,7 +217,7 @@ async function computeAll(){
 
 function countCell(c,key,g){return c[key][g]||0;}
 function fmtPct(v){return Math.round((Number(v)||0)*100)+'%';}
-function both(o){return Number(o&&o.M||0)+Number(o&&o.F||0);}
+function both(o){return Number(o&&o.M||0)+Number(o&&o.F||0)+Number(o&&o.U||0);}
 function rateBoth(row,key,denominator){
  const n=both(row.counts[key]),d=both(row[denominator]);
  return d?n/d:0;
@@ -246,10 +266,10 @@ function renderGroups(data){
   const counts=blankCounts(),evaluated={M:0,F:0},enrolled={M:0,F:0};
   parts.forEach(p=>{
    Object.keys(counts).forEach(k=>['M','F'].forEach(sex=>counts[k][sex]+=p.counts[k][sex]));
-   ['M','F'].forEach(sex=>{evaluated[sex]+=p.evaluated[sex];enrolled[sex]+=p.enrolled[sex];});
+   ['M','F','U'].forEach(sex=>{evaluated[sex]+=p.evaluated[sex];enrolled[sex]+=p.enrolled[sex];});
   });
   const rates={approved:{},failed:{},yield:{},abandonment:{}};
-  ['M','F'].forEach(sex=>{
+  ['M','F','U'].forEach(sex=>{
    const ev=evaluated[sex],en=enrolled[sex];
    rates.approved[sex]=ev?counts.approved[sex]/ev:0;
    rates.failed[sex]=ev?counts.failed[sex]/ev:0;
@@ -333,19 +353,10 @@ async function render(){
  if(renderBusy)return;
  ensureStyles();
  try{await ensureFilterOptions();}catch(error){console.warn('[SGE Estatística] Não foi possível preparar os filtros:',error);}
- const classCode=String($('est-cls')?.value||'').trim();
- const turma=String($('est-trm')?.value||'').trim();
- if(!classCode||!turma){
-  const host=$('est-matricula-aproveitamento-list');
-  if(host)host.innerHTML='<div class="empty"><div class="empty-ico">📊</div><h3>Seleccione a classe e a turma para carregar as estatísticas.</h3></div>';
-  setPersistStatus('As estatísticas serão carregadas apenas após seleccionar classe e turma.',true);
-  lastRenderedKey='';
-  return;
- }
  renderBusy=true;
  try{
-  const data=await computeSelected(classCode,turma);
-  const renderKey=data.year+'|'+classCode+'|'+turma+'|'+JSON.stringify(snapshotPayload(data));
+  const data=await computeAll();
+  const renderKey=data.year+'|geral|'+JSON.stringify(snapshotPayload(data));
   if(renderKey!==lastRenderedKey){renderGroups(data);lastRenderedKey=renderKey;}
   setPersistStatus('📦 Estatísticas da turma disponíveis na cache local IndexedDB.',true);
  }catch(e){
@@ -503,6 +514,6 @@ function init(){
  if($('tab-estatistica')?.classList.contains('active'))setTimeout(render,300);
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
-window.SGEStatistics={render,computeAll,save:async()=>persist(await computeAll()),exportExcel:async()=>exportExcel(await computeAll())};
+window.SGEStatistics={render,computeAll,classifyStudent,save:async()=>persist(await computeAll()),exportExcel:async()=>exportExcel(await computeAll())};
 console.log('[SGE-STATS] Matrícula e aproveitamento por turma carregado.');
 })();
