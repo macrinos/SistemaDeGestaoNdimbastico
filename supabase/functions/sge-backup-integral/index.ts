@@ -62,7 +62,7 @@ Deno.serve(async(req:Request)=>{
        const size=Number(item.metadata?.size||0);
        const maxAssetBytes=bucket==="school-assets"?5*1024*1024:50*1024*1024;
        if(!Number.isSafeInteger(size)||size<0||size>maxAssetBytes)
-        throw new Error("Recurso do Storage excede o limite de 10 MB: "+bucket+"/"+path);
+        throw new Error("Recurso do Storage excede o limite permitido para o bucket "+bucket+": "+bucket+"/"+path);
        totalBytes+=size;
        if(totalBytes>50*1024*1024)throw new Error("Os recursos Storage excedem o limite total de 50 MB.");
        objects.push({bucket,path,content_type:String(item.metadata?.mimetype||"application/octet-stream"),size});
