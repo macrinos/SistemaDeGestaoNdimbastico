@@ -10519,7 +10519,9 @@ async function loadEst(options){
     ['kpi-total','kpi-taxa-ap','kpi-media','kpi-disc-crit'].forEach(id=>{ const el=$(id); if(el) el.textContent='—'; });
     return;
   }
-  const notas = await getAllNotasAno(); // OPT-5
+  const notas = opts.useCachedSource&&window._estDataAtual&&Array.isArray(window._estDataAtual.notas)
+    ?window._estDataAtual.notas
+    :(await Promise.all(alunos.map(a=>dbByIdx('notas','aid',a.id)))).flat();
   const notasMap = _buildNotasMap(notas);
 
   // ── Helper: detectar desistido com heurística IDÊNTICA à Pauta Geral (>=5 disc sem nota num tri) ──
