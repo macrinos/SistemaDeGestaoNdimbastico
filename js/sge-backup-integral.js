@@ -829,7 +829,7 @@
     }
     const assets = parsed['dados/storage-assets.json'] || [];
     if (!Array.isArray(assets) || assets.some(asset => !asset || !['school-assets','academic-year-archives'].includes(asset.bucket) ||
-        typeof asset.path !== 'string' || !asset.path || asset.path.startsWith('/') || asset.path.split('/').some(part=>part==='.'||part==='..') || asset.path.includes('\\') || asset.path.split('').some(ch=>ch.charCodeAt(0)<32) || typeof asset.base64 !== 'string' || !asset.base64 ||
+        typeof asset.path !== 'string' || !asset.path || asset.path.startsWith('/') || asset.path.split('/').some(part=>part==='.'||part==='..') || asset.path.includes('\\') || asset.path.split('').some(ch=>ch.charCodeAt(0)<32) || typeof asset.base64 !== 'string' || (asset.base64.length===0 && Number(asset.size)!==0) ||
         asset.base64.length > 70*1024*1024 || !Number.isSafeInteger(Number(asset.size)) ||
         Number(asset.size) < 0 || Number(asset.size) > (asset.bucket==='school-assets'?5*1024*1024:50*1024*1024)) ||
         assets.reduce((total,asset)=>total+Number(asset&&asset.size||0),0)>50*1024*1024) {
