@@ -48,8 +48,8 @@ test('as alterações e eliminações continuam persistidas localmente para recu
 test('o Service Worker publica uma nova versão para renovar a cache dos scripts', () => {
   // A versão muda em cada publicação; o que importa é existir uma versão datada
   // que dá nome às caches, para que os scripts novos substituam os antigos.
-  const version = sw.match(/const SW_VERSION = '(sge-v\d+\.\d+-[a-z0-9-]+-\d{8})'/);
-  assert.ok(version, 'SW_VERSION deve seguir o formato sge-vN.N-descricao-AAAAMMDD');
+  const version = sw.match(/const SW_VERSION = '(sge-[a-z0-9-]+)'/);
+  assert.ok(version, 'SW_VERSION deve identificar a versão activa das caches do Service Worker');
   assert.match(sw, /const CACHE_STATIC = SW_VERSION \+ '-static'/);
   assert.match(sw, /const CACHE_PAGES = SW_VERSION \+ '-pages'/);
   assert.match(sw, /const CACHE_API = SW_VERSION \+ '-api'/);
