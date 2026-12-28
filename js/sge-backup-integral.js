@@ -29,7 +29,7 @@
   ];
   const SECRET_KEY = /(password|passwd|pwd|senha|hash|verifier|credential|secret|access.?token|refresh.?token|service.?role.?key|anon.?key|api.?key|private.?key|jwt|session|token)/i;
   const OMIT_TABLES = new Set(['sge_system_reset_state']);
-  const EXCLUDED_TABLES = ['sge_system_reset_state','sge_backup_notas_mac4_20261223','academic_year_restore_staging','sge_backup_restore_jobs','sge_backup_restore_chunks','sge_active_database_config','sge_database_connections','sge_database_manager_config','sge_database_oauth_states','sge_managed_projects','sge_manual_installation_marker'];
+  const EXCLUDED_TABLES = ['sge_system_reset_state','sge_backup_notas_mac4_20261223','academic_year_restore_staging','sge_backup_restore_jobs','sge_backup_restore_chunks','sge_active_database_config','sge_database_connections','sge_database_manager_config','sge_database_oauth_states','sge_database_transfer_jobs','sge_managed_projects','sge_manual_installation_marker'];
   const CHUNK = 500;
   const now = () => new Date().toISOString();
   const hex = bytes => Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2,'0')).join('');
@@ -504,6 +504,7 @@
       sge_database_connections:'Contém referências obrigatórias a segredos OAuth guardados no Vault.',
       sge_database_manager_config:'Configuração OAuth com referência obrigatória a segredo no Vault.',
       sge_database_oauth_states:'Estados transitórios OAuth e hashes de validação.',
+      sge_database_transfer_jobs:'Processos de transferência ligados a projectos/conexões que não são exportados por dependerem de segredos do Vault.',
       sge_managed_projects:'Registos ligados a conexões e segredos do Vault; requerem nova autorização.',
       sge_manual_installation_marker:'Marcador técnico de instalação específico do projecto.',
       sge_system_reset_state:'Estado e geração de segurança do reset; nunca restaurar sobre o destino.',
@@ -746,8 +747,8 @@
     }
     const assets = parsed['dados/storage-assets.json'] || [];
     if (!Array.isArray(assets) || assets.some(asset => !asset || !['school-assets','academic-year-archives'].includes(asset.bucket) ||
-        typeof asset.path !== 'string' || !/^[a-zA-Z0-9._/-]+$/.test(asset.path) ||
-        asset.path.includes('..') || typeof asset.base64 !== 'string' || !asset.base64 ||
+        typeof asset.path !== 'string' || !asset.path || asset.path.startsWith('/') || !/^[a-zA-Z0-9._/-]+$/.test(asset.path) ||
+        asset.path.includes('..') || asset.path.includes('\\') || /[\\x00-\\x1f]/.test(asset.path) || typeof asset.base64 !== 'string' || !asset.base64 ||
         asset.base64.length > 14*1024*1024 || !Number.isSafeInteger(Number(asset.size)) ||
         Number(asset.size) < 0 || Number(asset.size) > 10*1024*1024) ||
         assets.reduce((total,asset)=>total+Number(asset&&asset.size||0),0)>50*1024*1024) {
