@@ -15443,9 +15443,13 @@ if (btnAddDt) btnAddDt.addEventListener('click', async ()=>{
   const btnPrintCert = document.getElementById('btn-print-cert');
   if (btnPrintCert) btnPrintCert.addEventListener('click', () => printArea('cert-print-area'));
   const btnExpExcelCert = document.getElementById('btn-exp-excel-cert');
-  if (btnExpExcelCert) btnExpExcelCert.addEventListener('click', () => {
+  if (btnExpExcelCert) btnExpExcelCert.addEventListener('click', async () => {
     const fn = window.exportarCertExcel;
-    if (fn) fn(); else console.error('exportarCertExcel not loaded');
+    if (!fn) { console.error('exportarCertExcel not loaded'); toast('O módulo de certificados ainda não está disponível. Abra novamente a aba Certificados.','error'); return; }
+    btnExpExcelCert.disabled = true;
+    try { await fn(); }
+    catch (error) { console.error('[Certificados] Exportação Excel falhou:',error); toast('Não foi possível exportar o modelo de certificados: '+(error.message||error),'error'); }
+    finally { btnExpExcelCert.disabled = false; }
   });
 }
 
