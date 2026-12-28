@@ -485,7 +485,7 @@ window.SGEProjectRegistry = {
     window._SGE_PROJECTS = next;
     return { projectId: cfg.projectId, label: cfg.label, supabaseUrl: cfg.supabaseUrl, status: cfg.status, validationLevel: cfg.validationLevel, checkedAt: cfg.checkedAt };
   },
-  validate: async projectId => {
+  validate: async (projectId, credentials) => {
     const projects = _readProjectRegistry();
     const cfg = projects.find(item => item.projectId === String(projectId));
     if (!cfg) throw new Error('O projecto seleccionado não está registado neste dispositivo.');
@@ -500,6 +500,19 @@ window.SGEProjectRegistry = {
       global: { headers: { 'x-client-info': 'sge-database-manager/1' } }
     });
     try {
+      if (credentials) {
+        const email = String(credentials.email || '').trim().toLowerCase();
+        const password = String(credentials.password || '');
+        if (email !== 'macrinondimba@gmail.com' || password.length < 6 || password.length > 128) {
+          throw new Error('As credenciais fornecidas não correspondem à configuração do Administrador VIP.');
+        }
+        const signIn = await probe.auth.signInWithPassword({ email, password });
+        if (signIn.error || !signIn.data || !signIn.data.user ||
+            String(signIn.data.user.email || '').trim().toLowerCase() !== 'macrinondimba@gmail.com') {
+          throw new Error('Não foi possível iniciar sessão no projecto de destino com a nova palavra-passe do Administrador VIP.');
+        }
+      }
+
       const generation = await probe.rpc('sge_get_reset_generation');
       if (generation.error) throw new Error('RPC de geração SGE indisponível: ' + generation.error.message);
       const value = generation.data;
