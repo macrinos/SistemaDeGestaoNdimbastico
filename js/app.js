@@ -16811,6 +16811,9 @@ function bindControlTab() {
         (window.toast||function(){})('Apenas o Admin VIP pode activar ou desactivar a vetação financeira.', 'error');
         return;
       }
+      // Recarregar os controlos a partir da configuração local antes de guardar,
+      // para não substituir permissões de professores por checkboxes ainda não preenchidas.
+      if (typeof loadControlTab === 'function') await loadControlTab();
       const anterior = btnVetacao.dataset.active !== 'false';
       btnVetacao.dataset.active = String(!anterior);
       btnVetacao.setAttribute('aria-pressed', String(!anterior));
