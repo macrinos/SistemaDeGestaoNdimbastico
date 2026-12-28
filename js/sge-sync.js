@@ -661,6 +661,8 @@
       if (data.tabsAcesso) localStorage.setItem(window._sgeProjectStorageKey('sge_adm_permissoes_tabs_acesso'), JSON.stringify(data.tabsAcesso));
       if (data.tabsEdicao) localStorage.setItem(window._sgeProjectStorageKey('sge_adm_permissoes_tabs_edicao'), JSON.stringify(data.tabsEdicao));
       if (data.btns)       localStorage.setItem(window._sgeProjectStorageKey('sge_adm_permissoes_btns'),         JSON.stringify(data.btns));
+      if (typeof data.pautasNormaisAtivas === 'boolean') localStorage.setItem(window._sgeProjectStorageKey('sge_adm_pautas_normais'), String(data.pautasNormaisAtivas));
+      if (typeof data.pautasVetadasAtivas === 'boolean') localStorage.setItem(window._sgeProjectStorageKey('sge_adm_pautas_vetadas'), String(data.pautasVetadasAtivas));
     } catch(e) {}
   }
 

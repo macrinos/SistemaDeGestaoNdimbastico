@@ -15781,6 +15781,8 @@ async function salvarControlo() {
       setPermTabsAcesso(permissoes.tabsAcesso);
       setPermTabsEdicao(permissoes.tabsEdicao);
       setPermBtns(permissoes.btns);
+      localStorage.setItem(window._sgeProjectStorageKey('sge_adm_pautas_normais'), String(permissoes.pautasNormaisAtivas));
+      localStorage.setItem(window._sgeProjectStorageKey('sge_adm_pautas_vetadas'), String(permissoes.pautasVetadasAtivas));
       aplicarPermissoesParaProfessor();
       if (!window.__SGE_PERM_AUTO_SAVING) loadControlTab();
       (window.toast||function(){})('✅ Permissões guardadas e verificadas no Supabase.', 'success');
@@ -15794,6 +15796,8 @@ async function salvarControlo() {
       setPermTabsAcesso(permissoes.tabsAcesso);
       setPermTabsEdicao(permissoes.tabsEdicao);
       setPermBtns(permissoes.btns);
+      localStorage.setItem(window._sgeProjectStorageKey('sge_adm_pautas_normais'), String(permissoes.pautasNormaisAtivas));
+      localStorage.setItem(window._sgeProjectStorageKey('sge_adm_pautas_vetadas'), String(permissoes.pautasVetadasAtivas));
       aplicarPermissoesParaProfessor();
       if (!window.__SGE_PERM_AUTO_SAVING) loadControlTab();
       (window.toast||function(){})('💾 Permissões guardadas neste dispositivo. Serão enviadas ao Supabase quando a ligação regressar.', 'warning');
@@ -15937,6 +15941,8 @@ function aplicarPermissoesParaProfessor() {
     const el = document.getElementById(id);
     if (el && !pautasVetadasAtivas) { el.style.display = 'none'; el.disabled = true; el.title = 'Pautas vetadas desactivadas pelo Administrador VIP'; }
   });
+  const triVetada = document.getElementById('pg-vetado-tri');
+  if (triVetada && !pautasVetadasAtivas) triVetada.style.display = 'none';
 
   // 3. Bloquear botões específicos no dashboard
   const btnConcluirAno = document.getElementById('btn-concluir-ano');
@@ -16771,7 +16777,7 @@ function bindControlTab() {
     window._sgePermAutoSaveListener = true;
     document.addEventListener('change', function(event) {
       const alvo = event.target;
-      if (!alvo || !alvo.matches || !alvo.matches('.tab-acesso-cb, .tab-edicao-cb, .btn-cb')) return;
+      if (!alvo || !alvo.matches || !alvo.matches('.tab-acesso-cb, .tab-edicao-cb, .btn-cb, .pauta-export-cb')) return;
       if (!currentUser || currentUser.role !== 'admin') return;
       _sgeAgendarAutoSavePermissoes();
     }, true);
