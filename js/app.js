@@ -472,6 +472,7 @@ async function _sgeInvalidateStatisticsCache(){
       transaction.onerror=()=>reject(transaction.error||new Error('Falha ao invalidar a cache estatística.'));
       transaction.onabort=()=>reject(transaction.error||new Error('Invalidação da cache estatística cancelada.'));
     });
+    window.dispatchEvent(new CustomEvent('sge-statistics-cache-invalidated'));
   }catch(error){console.warn('[SGE Estatística] Não foi possível invalidar a cache IndexedDB:',error);}
 }
 window._sgeInvalidateStatisticsCache=_sgeInvalidateStatisticsCache;
