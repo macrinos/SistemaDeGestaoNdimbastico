@@ -315,7 +315,7 @@
         const details=failed.map(x=>'<li>'+esc(x.name||x.email||x.id||'Conta')+': '+esc(x.reason||x.error||'Não foi possível eliminar.')+'</li>').join('');
         status.innerHTML='<div class="alert '+(failed.length?'a-wa':'a-in')+'"><b>Operação concluída.</b> Contas eliminadas: '+Number(result.deleted||0)+' (professores: '+Number(result.deletedTeachers||0)+'; Direcção/administrativos: '+Number(result.deletedStaff||0)+'). Contas preservadas ou não verificadas: '+Number(result.skipped||0)+'. Falhas: '+failed.length+'.'+(details?'<details style="margin-top:8px" open><summary>Ver contas não eliminadas</summary><ul>'+details+'</ul></details>':'')+'</div>';
       }
-      toast('Contas eliminadas: '+Number(result.deleted||0)+'. Falhas: '+failed.length+'.',failed.length?'warning':'success');
+      toast('Contas eliminadas: '+Number(result.deleted||0)+'. Falhas: '+failed.length+'.',failed.length?'error':'success');
       await loadUsers();
       return result;
     }catch(error){
