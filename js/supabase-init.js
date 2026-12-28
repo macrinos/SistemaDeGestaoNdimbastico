@@ -318,6 +318,13 @@ async function _singleSchoolBoot() {
     if (!mcnProject.checkedAt) mcnProject.checkedAt = Date.now();
   }
 
+  const controlPlaneProject = projects.find(item => item.projectId === _CONTROL_PLANE_PROJECT_ID);
+  if (!controlPlaneProject) projects.unshift(_normalizarProjectConfig(_CONTROL_PLANE_DEFAULT_CFG));
+  else {
+    controlPlaneProject.status = 'ready';
+    if (!controlPlaneProject.checkedAt) controlPlaneProject.checkedAt = Date.now();
+  }
+
   active.status = 'ready';
   _writeProjectRegistry(projects);
   localStorage.setItem(_ACTIVE_PROJECT_KEY, active.projectId);
@@ -555,7 +562,7 @@ window.SGEProjectRegistry = {
   },
   remove: projectId => {
     const id = String(projectId);
-    if (id === _MCN_PROJECT_ID) throw new Error('A ligação principal SGE Escolar não pode ser removida.');
+    if (id === _MCN_PROJECT_ID || id === _CONTROL_PLANE_PROJECT_ID) throw new Error('A ligação principal ou o Control Plane do SGE não pode ser removido.');
     if (id === String(localStorage.getItem(_ACTIVE_PROJECT_KEY) || _MCN_PROJECT_ID)) throw new Error('Não podes remover o projecto que está activo.');
     const next = _readProjectRegistry().filter(item => item.projectId !== id);
     _writeProjectRegistry(next);
