@@ -403,7 +403,7 @@ function templateClassLabel(code){
 }
 function templateTurn(students){
  const categories=new Set((students||[]).map(a=>{
-  const raw=String(a&& (a.turno||a.periodo||a.period)||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').trim().toLowerCase();
+  const raw=String(a&& (a.turno||a.periodo||a.period)||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
   if(!raw)return '';
   if(raw.includes('noct')||raw==='noite')return 'Nocturno';
   if(raw.includes('diurn')||raw==='manha'||raw==='tarde')return 'Diurno';
