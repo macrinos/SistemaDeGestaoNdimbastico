@@ -42,6 +42,13 @@
       '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
     }[ch]));
   }
+  function detectClassCode(value) {
+    const raw = String(value == null ? '' : value);
+    if (/(?:eja\s*1|1\s*[ºo]?\s*ano\s*eja)/i.test(raw)) return 'EJA1';
+    if (/(?:eja\s*2|2\s*[ºo]?\s*ano\s*eja)/i.test(raw)) return 'EJA2';
+    const match = /(?:^|[^\d])(\d{1,2})\s*[ªº]/i.exec(raw);
+    return match ? String(Number(match[1])) : null;
+  }
   function isHeader(row, previous) {
     return normalizeName(previous && previous[2]) === 'nome' &&
       normalizeName(row && row[1]) === 'matricula' &&
@@ -183,6 +190,10 @@
       const students = all.filter(student => String(student.classe) === cls);
       if (!students.length) throw new Error('Não existem alunos oficiais da classe seleccionada no SGE.');
       const workbook = window.XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: true });
+      const detectedClass = detectClassCode(file.name + ' ' + (workbook.SheetNames || []).join(' '));
+      if (detectedClass && detectedClass !== cls) {
+        throw new Error('O ficheiro parece pertencer à classe ' + detectedClass + ', mas foi seleccionada a classe ' + cls + '.');
+      }
       const sourceRows = extractPaymentRows(workbook, tri);
       if (!sourceRows.length) throw new Error('Não foram encontradas listas nominais com os cabeçalhos de matrícula, nome, situação e data.');
       const record = await readRecord(true);
@@ -270,7 +281,7 @@
   else bind();
 
   window.SGEFinancialMap = {
-    load, render, importFile, extractPaymentRows, matchStudent, normalizeName, normalizeProcess,
+    load, render, importFile, extractPaymentRows, matchStudent, normalizeName, normalizeProcess, detectClassCode,
     getPayment, filterPaidStudents, canExport,
     isPaid(studentId, trimestre) { return getPayment(studentId, trimestre).pago === true; }
   };
