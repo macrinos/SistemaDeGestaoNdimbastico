@@ -18665,7 +18665,6 @@ async function _injectResetSenhaSection() {
       // reagendar enquanto chegam notas permite redesenhar a pauta já com o lote completo.
       if(store==='notas'&&(pendingNoteRefresh.has(type)||refreshingNotePautas.has(type))){
         scheduleNoteRefresh(type);
-        continue;
       }
       for(const [key,entry] of caches[type]){
         const meta=entry.meta||{};
