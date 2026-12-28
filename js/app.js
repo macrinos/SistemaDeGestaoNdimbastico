@@ -7888,7 +7888,8 @@ function _sgeAssignmentsForTeacher(t){
    let disciplinaRaw=parts.slice(1).join(' ').trim();
    if(!disciplinaRaw){
     const all=Array.isArray(t&&t.ds)?t.ds.filter(Boolean):String(t&&t.disc||'').split(/[;,]/).map(x=>x.trim()).filter(Boolean);
-    disciplinaRaw=all[0]||'';
+    // Sem disciplina explícita, só é seguro inferir quando o professor tem uma única disciplina.
+    if(all.length===1)disciplinaRaw=all[0];
    }
    add(classeRaw,turma,disciplinaRaw);
   });
