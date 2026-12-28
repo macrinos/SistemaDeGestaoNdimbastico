@@ -15301,11 +15301,8 @@ ${riscoHTML}
   const btnPrintCart = document.getElementById('btn-print-cart');
   if (btnPrintCart) btnPrintCart.addEventListener('click', printCart);
 
-  // Estatística: classe/turma filtram apenas o modelo complementar.
-  // Os restantes indicadores são gerais e não devem recalcular toda a escola
-  // sempre que o utilizador muda a turma seleccionada.
-  const estCls = document.getElementById('est-cls');
-  if (estCls) estCls.addEventListener('change',()=>{ popTurmas('est-trm',true); });
+  // Estatística: os filtros classe/turma e o carregamento selectivo são
+  // geridos pelo módulo statistics-school-report.js sob pedido.
   
   const estTri = document.getElementById('est-tri');
   if (estTri) estTri.addEventListener('change', loadEst);
