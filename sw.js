@@ -115,11 +115,19 @@ self.addEventListener('activate', function(event) {
         return key.startsWith('sge-') && key.endsWith('-pages') && key !== CACHE_PAGES;
       });
 
+      // Migrar sequencialmente da cache mais recente para a mais antiga.
+      // Se o mesmo URL existir em várias versões, prevalece o recurso mais recente.
+      const migrateNewestFirst = async function(names, targetName) {
+        for (let i = names.length - 1; i >= 0; i--) {
+          await _migrateOfflineCache(names[i], targetName);
+        }
+      };
+
       // Só apagar caches antigas depois de copiar com sucesso os recursos estáticos
       // e as páginas. Se a migração falhar, as caches anteriores ficam intactas.
       return Promise.all([
-        ...previousStatic.map(function(key) { return _migrateOfflineCache(key, CACHE_STATIC); }),
-        ...previousPages.map(function(key) { return _migrateOfflineCache(key, CACHE_PAGES); })
+        migrateNewestFirst(previousStatic, CACHE_STATIC),
+        migrateNewestFirst(previousPages, CACHE_PAGES)
       ]).then(function() {
         return Promise.all(
           keys.filter(function(key) {
