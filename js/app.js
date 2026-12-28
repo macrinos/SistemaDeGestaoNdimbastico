@@ -15964,7 +15964,7 @@ function aplicarPermissoesParaProfessor() {
     if (el && (!pautasVetadasAtivas || !vetacaoFinanceiraAtiva)) { el.style.display = 'none'; el.disabled = true; el.title = !vetacaoFinanceiraAtiva ? 'Vetação financeira desactivada pelo Administrador VIP' : 'Pautas vetadas desactivadas pelo Administrador VIP'; }
   });
   const triVetada = document.getElementById('pg-vetado-tri');
-  if (triVetada) triVetada.style.display = pautasVetadasAtivas ? '' : 'none';
+  if (triVetada) triVetada.style.display = pautasVetadasAtivas && vetacaoFinanceiraAtiva ? '' : 'none';
 
   // 3. Bloquear botões específicos no dashboard
   const btnConcluirAno = document.getElementById('btn-concluir-ano');
