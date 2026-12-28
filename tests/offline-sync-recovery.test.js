@@ -87,10 +87,12 @@ test('o módulo de professores não reutiliza nem publica o roster antigo', () =
   assert.match(teachers, /sb-rqmkhnzuovpcgrsbbcdm-auth-token/);
 });
 
-test('o Service Worker disponibiliza o módulo de professores e a navegação exacta offline', () => {
-  assert.match(sw, /Sistema_Gestao_Professores%20\(11\)\.html/);
-  assert.match(sw, /mammoth@1\.6\.0/);
-  assert.ok(sw.includes("caches.match(req, { ignoreSearch: true })"));
+test('o Service Worker guarda páginas e recursos do módulo de professores depois de os carregar', () => {
+  assert.match(teachers, /Sistema_Gestao_Professores \(11\)\.html/);
+  assert.match(teachers, /mammoth@1\.6\.0/);
+  assert.match(sw, /req\.mode === 'navigate'[\s\S]*?caches\.open\(CACHE_PAGES\)\.then\(function\(c\) \{ c\.put\(req, clone\); \}\)/);
+  assert.match(sw, /const isStatic = \/\\.\(js\|css\|woff2\?/);
+  assert.match(sw, /caches\.open\(CACHE_STATIC\)\.then\(function\(c\) \{ c\.put\(req, clone\); \}\)/);
 });
 
 test('os scripts inline do módulo de professores mantêm sintaxe JavaScript válida', () => {
@@ -151,19 +153,21 @@ test('o Service Worker não exclui o domínio Netlify da aplicação do cache of
   assert.equal(sandbox.shouldBypass('https://sge152515unificado.netlify.app/index.html'), false);
   assert.equal(sandbox.shouldBypass('https://rqmkhnzuovpcgrsbbcdm.supabase.co/rest/v1/profiles'), true);
   assert.equal(sandbox.shouldBypass('https://evil-supabase.co/rest/v1/profiles'), false);
+  assert.ok(sw.includes("async function _matchOfflinePage(request)"));
+  assert.ok(sw.includes("const pages = await caches.open(CACHE_PAGES)"));
+  assert.ok(sw.includes("return staticCache.match(request, { ignoreSearch: true })"));
   assert.ok(sw.includes("caches.match(req, { ignoreSearch: true })"));
-  assert.ok(sw.includes("caches.match('/index.html', { ignoreSearch: true })"));
 });
 
-test('as bibliotecas do módulo de professores usam URLs incluídas no pré-cache', () => {
-  const precache = sw.slice(sw.indexOf('const PRECACHE_ASSETS'), sw.indexOf('// Domínios que NUNCA'));
+test('as bibliotecas do módulo de professores são elegíveis para cache após carregamento online', () => {
   for (const url of [
     'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js',
     'https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js'
   ]) {
     assert.ok(teachers.includes(url), 'o módulo declara ' + url);
-    assert.ok(precache.includes(url), 'o Service Worker pré-cacheia ' + url);
   }
+  assert.match(sw, /const isStatic = \/\\.\(js\|css\|woff2\?/);
+  assert.match(sw, /caches\.open\(CACHE_STATIC\)\.then\(function\(c\) \{ c\.put\(req, clone\); \}\)/);
 });
 
 test('Força de Trabalho mantém a sincronização automática permanentemente desligada', () => {
