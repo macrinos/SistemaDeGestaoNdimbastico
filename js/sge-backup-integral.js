@@ -322,7 +322,7 @@
         const localStorageData={};
         for(let index=0;index<localStorage.length;index++) {
           const key=localStorage.key(index);
-          if(!key||!/^sge_/i.test(key)||SECRET_KEY.test(key)) continue;
+          if(!key||!/^sge_/i.test(key)||SECRET_KEY.test(key)||/(auth|oauth|state)/i.test(key)) continue;
           const raw=localStorage.getItem(key);
           if(raw===null) continue;
           try { localStorageData[key]=JSON.stringify(scrub(JSON.parse(raw))); }
@@ -1218,7 +1218,7 @@
       }
       report.localStorageRestored=0;
       for(const [key,value] of Object.entries(local.local_storage||{})) {
-        if(!/^sge_[a-z0-9_:-]+$/i.test(key)||SECRET_KEY.test(key)) continue;
+        if(!/^sge_[a-z0-9_:-]+$/i.test(key)||SECRET_KEY.test(key)||/(auth|oauth|state)/i.test(key)) continue;
         const serialized=typeof value==='string'?value:JSON.stringify(value);
         if(typeof serialized!=='string') continue;
         localStorage.setItem(key,serialized);
