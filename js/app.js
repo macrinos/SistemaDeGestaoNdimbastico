@@ -10745,7 +10745,7 @@ async function loadEst(options){
   });
 
   // ── 6. Estatísticas por disciplina ───────────────────────────────────────
-  const dd = alunos.length>0 ? discs(alunos[0]) : [...DISC_BASE,'Língua Inglesa'];
+  const dd=alunos.length>0?_sgeDiscsResultado(alunos[0]):[...DISC_BASE,'Língua Inglesa'];
   const discStats = dd.map(d=>{
     let valsT1=[],valsT2=[],valsT3=[],valsFin=[];
     let best=null,worst=null,pos=0,neg=0;
