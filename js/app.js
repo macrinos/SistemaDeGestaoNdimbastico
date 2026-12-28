@@ -3881,7 +3881,7 @@ function applyPermissions() {
     const tab = btn.dataset.tab;
 
     // Admins não VIP mantêm as áreas de trabalho e todas as edições, mas não entram nas separadores administrativas.
-    if (isAdmin && !isVip && ['definicoes','users','controlo','historico','log-consumption'].includes(tab)) {
+    if (isAdmin && !isVip && ['definicoes','users','controlo','historico','log-consumption','mapafinanceiro'].includes(tab)) {
       btn.style.display = 'none';
       btn.classList.add('disabled');
       return;
