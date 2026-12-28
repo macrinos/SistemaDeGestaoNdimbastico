@@ -167,9 +167,11 @@ test('preserva a ligação OAuth recém-autorizada e limpa a região ao mudar de
   const managerSource = fs.readFileSync(path.join(__dirname, '..', 'js', 'sge-database-manager.js'), 'utf8');
   const indexSource = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   const swSource = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
-  assert.match(indexSource, /js\/sge-database-manager\.js\?v=control-plane-milca-20261228-v1/,
+  assert.match(indexSource, /js\/supabase-init\.js\?v=control-plane-milca-20261228-v2/,
+    'A alteração do registo multi-projecto deve invalidar a versão anterior em cache.');
+  assert.match(indexSource, /js\/sge-database-manager\.js\?v=control-plane-milca-20261228-v2/,
     'A alteração do gestor deve invalidar a versão anterior em cache.');
-  assert.match(swSource, /const SW_VERSION = '[^']+-control-plane-milca-20261228-v1';/,
+  assert.match(swSource, /const SW_VERSION = '[^']+-control-plane-milca-20261228-v1-vip-target-session-refresh-v1';/,
     'A shell HTML em cache-first exige uma nova versão do Service Worker.');
   const callbackCapture = managerSource.indexOf("const callbackConnection = callbackParams.get('sge_supabase_connection')");
   const callbackCleanup = managerSource.indexOf("cleanUrl.searchParams.delete('sge_supabase_connection')");
@@ -237,4 +239,20 @@ test('a alternância regista automaticamente projectos existentes através de um
   assert.match(managerSource, /provisionerCall\('verify_manual_schema'/);
   assert.match(managerSource, /provisionerCall\('install_functions'/);
   assert.match(managerSource, /O Control Plane MILCA ainda não tem OAuth configurado/);
+});
+
+
+test('substitui uma sessão antiga do destino pela sessão do Administrador VIP fornecida', () => {
+  const registrySource = fs.readFileSync(path.join(__dirname, '..', 'js', 'supabase-init.js'), 'utf8');
+  const managerSource = fs.readFileSync(path.join(__dirname, '..', 'js', 'sge-database-manager.js'), 'utf8');
+  assert.match(registrySource, /validate: async \(projectId, credentials\) =>/);
+  const signInAt = registrySource.indexOf('probe.auth.signInWithPassword({ email, password })');
+  const sessionAt = registrySource.indexOf('const sessionResult = await probe.auth.getSession();', signInAt);
+  assert.ok(signInAt >= 0 && sessionAt > signInAt,
+    'A autenticação VIP nova deve substituir a sessão guardada antes da validação de identidade.');
+  assert.match(registrySource, /email !== 'macrinondimba@gmail\.com'/);
+  assert.match(managerSource, /SGEProjectRegistry\.validate\(project\.projectId, credentials \|\| null\)/);
+  assert.ok(managerSource.indexOf('SGEProjectRegistry.validate(project.projectId, credentials || null)') <
+    managerSource.indexOf("if (credentials) credentials.password = '';"),
+    'A palavra-passe só deve ser limpa depois da autenticação no projecto de destino.');
 });
