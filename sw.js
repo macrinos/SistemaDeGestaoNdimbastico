@@ -7,7 +7,7 @@
  * ══════════════════════════════════════════════════════════════════
  */
 
-const SW_VERSION = 'sge-vip-log-control-auto-20261225-log-ingest-20261224-multi-project-db-manager-v1-integral-backup-restore-20261225-v8-log-ingest-reduction-20261226-v1-resume-pending-restore-20261226-v1-brand-icon-20261227-v1-png-icons-20261227-v1-desktop-ico-v1-global-db-switch-20261227-v1-notes-rpc-v1-20261227-access-watch-20261227-v1-access-quarantine-20261227-v1-teacher-note-cache-rebootstrap-v3-20261227';
+const SW_VERSION = 'sge-vip-log-control-auto-20261225-log-ingest-20261224-multi-project-db-manager-v1-integral-backup-restore-20261225-v8-log-ingest-reduction-20261226-v1-resume-pending-restore-20261226-v1-brand-icon-20261227-v1-png-icons-20261227-v1-desktop-ico-v1-global-db-switch-20261227-v1-notes-rpc-v1-20261227-access-watch-20261227-v1-access-quarantine-20261227-v1-teacher-note-cache-rebootstrap-v3-20261227-offline-cache-migration-v1-20261228';
 const CACHE_STATIC = SW_VERSION + '-static';
 const CACHE_PAGES = SW_VERSION + '-pages';
 const CACHE_API = SW_VERSION + '-api';
@@ -88,26 +88,73 @@ self.addEventListener('message', function(event) {
   if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
 });
 
+// Copiar os recursos Offline antes de remover caches de versões anteriores.
+// Uma actualização do SW não pode apagar módulos que o dispositivo já descarregou.
+async function _migrateOfflineCache(sourceName, targetName) {
+  const source = await caches.open(sourceName);
+  const target = await caches.open(targetName);
+  const requests = await source.keys();
+  await Promise.all(requests.map(async function(request) {
+    if (await target.match(request)) return;
+    const response = await source.match(request);
+    if (response) {
+      await target.put(request, typeof response.clone === 'function' ? response.clone() : response);
+    }
+  }));
+}
+
 // ── ACTIVATE ─────────────────────────────────────────────────────────────
 self.addEventListener('activate', function(event) {
   console.log('[SGE-SW] Activate — versão:', SW_VERSION);
   event.waitUntil(
     caches.keys().then(function(keys) {
-      return Promise.all(
-        keys.filter(function(key) {
-          // Apagar caches de versões antigas
-          return key.startsWith('sge-') && key !== CACHE_STATIC && key !== CACHE_PAGES && key !== CACHE_API;
-        }).map(function(key) {
-          console.log('[SGE-SW] A apagar cache antiga:', key);
-          return caches.delete(key);
-        })
-      );
+      const previousStatic = keys.filter(function(key) {
+        return key.startsWith('sge-') && key.endsWith('-static') && key !== CACHE_STATIC;
+      });
+      const previousPages = keys.filter(function(key) {
+        return key.startsWith('sge-') && key.endsWith('-pages') && key !== CACHE_PAGES;
+      });
+
+      // Migrar sequencialmente da cache mais recente para a mais antiga.
+      // Se o mesmo URL existir em várias versões, prevalece o recurso mais recente.
+      const migrateNewestFirst = async function(names, targetName) {
+        for (let i = names.length - 1; i >= 0; i--) {
+          await _migrateOfflineCache(names[i], targetName);
+        }
+      };
+
+      // Só apagar caches antigas depois de copiar com sucesso os recursos estáticos
+      // e as páginas. Se a migração falhar, as caches anteriores ficam intactas.
+      return Promise.all([
+        migrateNewestFirst(previousStatic, CACHE_STATIC),
+        migrateNewestFirst(previousPages, CACHE_PAGES)
+      ]).then(function() {
+        return Promise.all(
+          keys.filter(function(key) {
+            return key.startsWith('sge-') &&
+              key !== CACHE_STATIC && key !== CACHE_PAGES && key !== CACHE_API;
+          }).map(function(key) {
+            console.log('[SGE-SW] A apagar cache antiga após migração:', key);
+            return caches.delete(key);
+          })
+        );
+      });
     }).then(function() {
       // Reivindicar clientes imediatamente
       return self.clients.claim();
     })
   );
 });
+
+// Preferir a página guardada da versão anterior: o HTML e os scripts
+// têm de permanecer alinhados para que a aplicação continue Offline após update.
+async function _matchOfflinePage(request) {
+  const pages = await caches.open(CACHE_PAGES);
+  const cachedPage = await pages.match(request, { ignoreSearch: true });
+  if (cachedPage) return cachedPage;
+  const staticCache = await caches.open(CACHE_STATIC);
+  return staticCache.match(request, { ignoreSearch: true });
+}
 
 // ── FETCH ─────────────────────────────────────────────────────────────────
 self.addEventListener('fetch', function(event) {
@@ -139,24 +186,21 @@ self.addEventListener('fetch', function(event) {
         return resp;
       });
     };
+    const offlineFallback = function() {
+      return _matchOfflinePage(new Request(new URL('/index.html', self.location.origin))).then(function(cached) {
+        if (cached) return cached;
+        return _matchOfflinePage(new Request(new URL('/', self.location.origin))).then(function(root) {
+          return root || new Response('Aplicação ainda não disponível offline. Abra-a uma vez com ligação à internet.', {
+            status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' }
+          });
+        });
+      });
+    };
     event.respondWith(
-      (forceNetwork ? fetchAndCache().catch(function() { return caches.match(req, { ignoreSearch: true }); })
-        : caches.match(req, { ignoreSearch: true }).then(function(cachedPage) { return cachedPage || fetchAndCache(); }))
-        .then(function(response) {
-          return response || caches.match('/index.html', { ignoreSearch: true }).then(function(cached) {
-            return cached || caches.match('/', { ignoreSearch: true }) ||
-              new Response('Aplicação ainda não disponível offline. Abra-a uma vez com ligação à internet.', {
-                status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' }
-              });
-          });
-        }).catch(function() {
-          return caches.match('/index.html', { ignoreSearch: true }).then(function(cached) {
-            return cached || caches.match('/', { ignoreSearch: true }) ||
-              new Response('Aplicação ainda não disponível offline. Abra-a uma vez com ligação à internet.', {
-                status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' }
-              });
-          });
-        })
+      (forceNetwork ? fetchAndCache().catch(function() { return _matchOfflinePage(req); })
+        : _matchOfflinePage(req).then(function(cachedPage) { return cachedPage || fetchAndCache(); }))
+        .then(function(response) { return response || offlineFallback(); })
+        .catch(offlineFallback)
     );
     return;
   }
