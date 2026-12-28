@@ -98,6 +98,7 @@ function statusFor(a,tri,marks,exit,isDropout,notesMap,year){
 }
 function blankCounts(){return {approved:{M:0,F:0,U:0},failed:{M:0,F:0,U:0},dropout:{M:0,F:0,U:0},deceased:{M:0,F:0,U:0},transferred:{M:0,F:0,U:0}};}
 function classifyStudent(a,tri,notesMap,year){
+ if(!(notesMap instanceof Map))notesMap=getNotesMap(notesMap||[]);
  const dd=disciplines(a),exit=explicitExit(a,tri),isDropout=dropoutStatus(a,notesMap,year,dd,tri);
  const marks=dd.map(d=>trimesterMark(getNote(notesMap,a,d,year),tri));
  return statusFor(a,tri,marks,exit,isDropout,notesMap,year);
