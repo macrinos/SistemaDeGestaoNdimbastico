@@ -17,7 +17,7 @@ function makeStudents(){
   {id:'s7f2',classe:'7',turma:'A',sexo:'F'},
   {id:'s7b',classe:'7',turma:'B',sexo:'M'},
   {id:'s9m',classe:'9',turma:'B',sexo:'M',obs:'TRANSFERIDA'},
-  {id:'eja1f',classe:'EJA1',turma:'C',sexo:'F'}
+  {id:'eja1f',classe:'EJA1',turma:'C',sexo:'F',periodo:'Noite'}
  ];
 }
 function makeNotes(){
@@ -198,6 +198,7 @@ test('exporta o modelo XLSM original, preenche Dados e preserva fórmulas e VBA'
  assert.equal(h.template.Sheets.Dados.B4.v,'7ª Classe');
  assert.equal(h.template.Sheets.Dados.C4.v,'A');
  assert.equal(h.template.Sheets.Dados.D4.v,'Diurno','Manhã deve ser convertida para o turno Diurno do modelo.');
+ assert.equal(h.template.Sheets.Dados.D7.v,'Nocturno','Noite deve ser convertida para o turno Nocturno do modelo.');
  assert.equal(h.template.Sheets.Dados.H4.v,3,'MF inclui Masculino, Feminino e sexo não identificado.');
  assert.equal(h.template.Sheets.Dados.I4.v,2,'F conta apenas Feminino.');
  assert.equal(h.template.Sheets.Dados.B8.v,'','As linhas sem turma devem ficar limpas.');
