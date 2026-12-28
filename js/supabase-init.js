@@ -138,6 +138,19 @@ const _MCN_DEFAULT_CFG = {
   checkedAt: Date.now()
 };
 
+// O Control Plane do gestor foi transferido para a MILCA.
+// A configuração legada MCN mantém-se apenas para preservar o armazenamento local antigo.
+const _CONTROL_PLANE_PROJECT_ID = 'tdqjtzimvnusdopnmjrs';
+const _CONTROL_PLANE_DEFAULT_CFG = {
+  supabaseUrl: 'https://tdqjtzimvnusdopnmjrs.supabase.co',
+  supabaseAnonKey: 'sb_publishable_HrA12avcv8_7cLN60U77fg_MKqpADaJ',
+  label: 'MILCA — Control Plane',
+  projectId: _CONTROL_PLANE_PROJECT_ID,
+  status: 'ready',
+  validationLevel: 'authenticated',
+  checkedAt: Date.now()
+};
+
 function _normalizarProjectConfig(raw) {
   if (!raw || typeof raw !== 'object') throw new Error('Configuração de projecto inválida.');
   const supabaseUrl = String(raw.supabaseUrl || raw.url || '').trim().replace(/\/$/, '');
@@ -211,7 +224,7 @@ function _writeProjectRegistry(items) {
 }
 
 async function _fetchGlobalActiveConfig() {
-  const endpoint = _MCN_DEFAULT_CFG.supabaseUrl + '/functions/v1/sge-active-database';
+  const endpoint = _CONTROL_PLANE_DEFAULT_CFG.supabaseUrl + '/functions/v1/sge-active-database';
   const controller = typeof AbortController === 'function' ? new AbortController() : null;
   let timeoutId = null;
   const timeoutPromise = new Promise((_, reject) => {
@@ -226,7 +239,7 @@ async function _fetchGlobalActiveConfig() {
     const response = await Promise.race([
       fetch(endpoint, {
         method: 'GET',
-        headers: { apikey: _MCN_DEFAULT_CFG.supabaseAnonKey },
+        headers: { apikey: _CONTROL_PLANE_DEFAULT_CFG.supabaseAnonKey },
         cache: 'no-store',
         credentials: 'omit',
         ...(controller ? { signal: controller.signal } : {})
@@ -388,7 +401,7 @@ window._writeCfgAllLayers = function(cfgObj) {
 };
 
 window.SGEProjectRegistry = {
-  getControlPlaneConfig: () => ({ ..._MCN_DEFAULT_CFG }),
+  getControlPlaneConfig: () => ({ ..._CONTROL_PLANE_DEFAULT_CFG }),
   list: () => _readProjectRegistry().map(item => ({ projectId: item.projectId, label: item.label, supabaseUrl: item.supabaseUrl, status: item.status, validationLevel: item.validationLevel, checkedAt: item.checkedAt })),
   getConfig: projectId => {
     const cfg = _readProjectRegistry().find(item => item.projectId === String(projectId));
@@ -410,23 +423,23 @@ window.SGEProjectRegistry = {
   setGlobalActive: async projectId => {
     const target = String(projectId || '');
     if (!/^[a-z0-9-]{8,}$/i.test(target)) throw new Error('Identificador da base de destino inválido.');
-    const cfg = _MCN_DEFAULT_CFG;
+    const cfg = _CONTROL_PLANE_DEFAULT_CFG;
     const client = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, {
       auth: {
         persistSession: true,
         autoRefreshToken: false,
         detectSessionInUrl: false,
-        storageKey: 'sb-' + _MCN_PROJECT_ID + '-auth-token'
+        storageKey: 'sb-' + _CONTROL_PLANE_PROJECT_ID + '-auth-token'
       }
     });
     try {
       const sessionResult = await client.auth.getSession();
       let session = sessionResult.data && sessionResult.data.session;
-      if (sessionResult.error || !session) throw new Error('Inicia sessão como Administrador VIP na base central MCN.');
+      if (sessionResult.error || !session) throw new Error('Inicia sessão como Administrador VIP na base central MILCA.');
       if (session.expires_at && Number(session.expires_at) * 1000 <= Date.now() + 60000) {
         const refreshed = await client.auth.refreshSession();
         if (refreshed.error || !refreshed.data || !refreshed.data.session) {
-          throw new Error('A sessão VIP da MCN expirou. Inicia sessão novamente na base central.');
+          throw new Error('A sessão VIP da MILCA expirou. Inicia sessão novamente na base central.');
         }
         session = refreshed.data.session;
       }
@@ -570,8 +583,8 @@ async function _refreshGlobalActiveDatabase(reloadIfChanged = true) {
 
 async function _broadcastGlobalDatabaseChange() {
   const client = window.supabase.createClient(
-    _MCN_DEFAULT_CFG.supabaseUrl,
-    _MCN_DEFAULT_CFG.supabaseAnonKey,
+    _CONTROL_PLANE_DEFAULT_CFG.supabaseUrl,
+    _CONTROL_PLANE_DEFAULT_CFG.supabaseAnonKey,
     { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'sge-global-db-broadcast' } }
   );
   let channel = null;
@@ -600,8 +613,8 @@ function _startGlobalDatabaseWatch() {
   window._SGE_GLOBAL_DB_WATCH_STARTED = true;
   try {
     const client = window.supabase.createClient(
-      _MCN_DEFAULT_CFG.supabaseUrl,
-      _MCN_DEFAULT_CFG.supabaseAnonKey,
+      _CONTROL_PLANE_DEFAULT_CFG.supabaseUrl,
+      _CONTROL_PLANE_DEFAULT_CFG.supabaseAnonKey,
       { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'sge-global-db-watch' } }
     );
     const channel = client.channel('sge-global-active-database', { config: { broadcast: { self: false } } });
