@@ -81,7 +81,7 @@
     certificados: [...DOCS, ...CERTIFICATES, ...HISTORY],
     estatistica: [...XLSX_LIB, 'js/statistics-school-report.js?v=turma-indexeddb-cache-v1-20261228', 'js/statistics-model-78.js'],
     definicoes: [...DOCS, ...CERTIFICATE_MODULES],
-    users: [...JSZIP_LIB, 'js/utils.js', 'js/sge-user-admin.js?v=credentials-docx-readonly-users-v1-20261228']
+    users: [...JSZIP_LIB, 'js/utils.js', 'js/sge-user-admin.js?v=credentials-docx-session-recovery-v2-20261228']
   };
 
   function loadTab(name) {
