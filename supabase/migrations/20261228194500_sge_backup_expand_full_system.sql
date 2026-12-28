@@ -47,7 +47,6 @@ as $$
     'sge_log_control_audit',
     'sge_log_control_rules',
     'sge_sync_changes',
-    'sge_system_reset_state',
     'teacher_permissions',
     'teachers',
     'typing_indicators',
