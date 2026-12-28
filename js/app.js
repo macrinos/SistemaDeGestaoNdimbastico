@@ -447,9 +447,34 @@ const dbPutInternal = async (store, obj, remote = false) => {
   if (typeof window._sgeInvalidarPautasPorRegisto === 'function') {
     window._sgeInvalidarPautasPorRegisto(store, preparado);
   }
+  if(store==='alunos'||store==='notas')_sgeInvalidateStatisticsCache();
   return result;
 };
 const dbPutRemote = (store, obj) => dbPutInternal(store, obj, true);
+// As estatísticas por turma são uma cache derivada: qualquer alteração local ou
+// remota em alunos/notas invalida os snapshots para que a próxima consulta recalcule.
+async function _sgeInvalidateStatisticsCache(){
+  try{
+    await ensureDB();
+    if(!DB||!DB.objectStoreNames.contains('cfg'))return;
+    await new Promise((resolve,reject)=>{
+      const transaction=DB.transaction('cfg','readwrite');
+      const store=transaction.objectStore('cfg');
+      const request=store.openCursor();
+      request.onsuccess=()=>{
+        const cursor=request.result;
+        if(!cursor)return;
+        if(String(cursor.key||'').startsWith('sge_stats_turma_v1|'))cursor.delete();
+        cursor.continue();
+      };
+      request.onerror=()=>reject(request.error||new Error('Falha ao percorrer a cache estatística.'));
+      transaction.oncomplete=resolve;
+      transaction.onerror=()=>reject(transaction.error||new Error('Falha ao invalidar a cache estatística.'));
+      transaction.onabort=()=>reject(transaction.error||new Error('Invalidação da cache estatística cancelada.'));
+    });
+  }catch(error){console.warn('[SGE Estatística] Não foi possível invalidar a cache IndexedDB:',error);}
+}
+window._sgeInvalidateStatisticsCache=_sgeInvalidateStatisticsCache;
 // Compare-and-set atómica para confirmações de sincronização: só substitui
 // a nota se nenhuma gravação local tiver mudado o identificador de mutação.
 const dbPutIfMutationMatches = async (store, key, expectedMutationId, expectedUpdatedAt, obj) => {
@@ -496,6 +521,7 @@ const dbDel = async (store, key) => {
   if (typeof window._sgeInvalidarPautasPorRegisto === 'function') {
     window._sgeInvalidarPautasPorRegisto(store, anterior || { id: key });
   }
+  if(store==='alunos'||store==='notas')_sgeInvalidateStatisticsCache();
   const syncApi = window.SGESync;
   if (!window.__SGE_SUPPRESS_REMOTE_APPLY && syncApi && typeof syncApi.registarEliminacao === 'function') {
     syncApi.registarEliminacao(store, key);
