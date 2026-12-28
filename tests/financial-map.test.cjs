@@ -134,6 +134,37 @@ activeWorkbook = {
 await api.importFile({ name: '7ª 2026-2027.xlsx', arrayBuffer: async () => new ArrayBuffer(1) });
 assert.equal(persisted.mapa_financeiro_2026_2027.pagamentos.a['1'].pago, false);
 
+// A importação do T2 não pode apagar o estado já guardado no T1.
+elements['mf-tri'].value = '2';
+workbookRows[2][3] = 'Paga';
+workbookRows[2][4] = '15.12.2026';
+activeWorkbook = {
+  SheetNames: ['7ª 2026-27'],
+  Sheets: { '7ª 2026-27': { rows: workbookRows } }
+};
+await api.importFile({ name: 'Mapa 2º Trimestre - 7ª Classe.xlsx', arrayBuffer: async () => new ArrayBuffer(1) });
+assert.equal(persisted.mapa_financeiro_2026_2027.pagamentos.a['1'].pago, false);
+assert.equal(persisted.mapa_financeiro_2026_2027.pagamentos.a['2'].pago, true);
+assert.equal(persisted.mapa_financeiro_2026_2027.pagamentos.a['2'].data, '2026-12-15');
+
+// Uma matrícula divergente impede a actualização desse aluno.
+workbookRows[2][1] = '999';
+activeWorkbook = {
+  SheetNames: ['7ª 2026-27'],
+  Sheets: { '7ª 2026-27': { rows: workbookRows } }
+};
+const mismatchResult = await api.importFile({ name: '7ª 2026-2027.xlsx', arrayBuffer: async () => new ArrayBuffer(1) });
+assert.equal(mismatchResult.updated, 1);
+assert.equal(mismatchResult.unmatched.length, 1);
+assert.equal(persisted.mapa_financeiro_2026_2027.pagamentos.a['2'].pago, true);
+
+// Um ficheiro identificado como outra classe é rejeitado antes de gravar.
+elements['mf-tri'].value = '1';
+await assert.rejects(
+  api.importFile({ name: '8ª Classe.xlsx', arrayBuffer: async () => new ArrayBuffer(1) }),
+  /pertencer à classe 8/
+);
+
 context.window.currentUser = { role: 'teacher' };
 assert.equal(api.canExport('normal'), false);
 assert.equal(api.canExport('vetada'), true);
