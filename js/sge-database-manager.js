@@ -14,10 +14,15 @@
       String(user.email || '').trim().toLowerCase() === VIP_EMAIL;
   }
 
+  function controlPlaneProjectId() {
+    const config = window.SGEProjectRegistry && window.SGEProjectRegistry.getControlPlaneConfig
+      ? window.SGEProjectRegistry.getControlPlaneConfig()
+      : null;
+    return String(config && config.projectId || 'tdqjtzimvnusdopnmjrs');
+  }
+
   function isVipSetupComplete(project, managedProject) {
-    // A MCN é a base principal preexistente; o Control Plane não consegue
-    // inferir o seu provisionamento pelo marcador usado nas bases novas.
-    return project.projectId === 'rqmkhnzuovpcgrsbbcdm' ||
+    return project.projectId === controlPlaneProjectId() ||
       managedProject?.health?.provisioning_status === 'ready';
   }
 
@@ -249,7 +254,7 @@
     try {
       // A MCN é o próprio Control Plane e não precisa de existir na lista
       // de projectos provisionados para poder ser destino da alternância.
-      if (project.projectId === 'rqmkhnzuovpcgrsbbcdm') {
+      if (project.projectId === controlPlaneProjectId()) {
         await switchProject(project, root);
         return;
       }
@@ -295,7 +300,7 @@
 
     let managedProject = null;
     let connection = null;
-    if (project.projectId !== 'rqmkhnzuovpcgrsbbcdm') {
+    if (project.projectId !== controlPlaneProjectId()) {
       const controlPlane = await provisionerCall('status');
       managedProject = (controlPlane.projects || []).find(item => item.project_ref === project.projectId);
       if (!managedProject) {
@@ -372,11 +377,11 @@
     try {
       const sessionResult = await client.auth.getSession();
       let session = sessionResult.data && sessionResult.data.session;
-      if (sessionResult.error || !session) throw new Error('Inicia sessão como Administrador VIP na base central MCN.');
+      if (sessionResult.error || !session) throw new Error('Inicia sessão como Administrador VIP na base central MILCA.');
       if (session.expires_at && Number(session.expires_at) * 1000 <= Date.now() + 60_000) {
         const refreshed = await client.auth.refreshSession();
         if (refreshed.error || !refreshed.data || !refreshed.data.session) {
-          throw new Error('A sessão VIP da MCN expirou. Inicia sessão novamente na base central.');
+          throw new Error('A sessão VIP da MILCA expirou. Inicia sessão novamente na base central.');
         }
         session = refreshed.data.session;
       }
