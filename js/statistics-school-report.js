@@ -467,6 +467,7 @@ async function handleExport(e){
  }finally{btn.disabled=false;btn.textContent=old;}
 }
 function init(){
+ window.addEventListener('sge-statistics-cache-invalidated',()=>{rosterCache=null;rosterCacheYear='';computedCache=null;lastRenderedKey='';});
  const tbody=$('est-tbody');
  if(tbody&&window.MutationObserver){
   const mo=new MutationObserver(()=>{if($('tab-estatistica')?.classList.contains('active'))setTimeout(render,250);});
