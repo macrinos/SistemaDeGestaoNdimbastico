@@ -5500,7 +5500,7 @@ function showTab(name){
   const isTeacher = currentUser.role === 'teacher';
 
   // O Controlo de Consumo de Logs e as Definições da Escola continuam VIP-only.
-  if (name === 'log-consumption' && (!isAdmin || !isVip)) {
+  if (name === 'log-consumption' && !isAdmin) {
     toast('Acesso reservado ao Administrador VIP.','warning');
     return;
   }
@@ -5551,7 +5551,7 @@ function onLoad(n) {
     window.SGELogControls.load();
   }
   const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
-  if (n === 'log-consumption' && (!isAdmin || !isVip)) return;
+  if (n === 'log-consumption' && !isAdmin) return;
   if (isAdmin && !isVip && n === 'definicoes') return;
   if (n === 'certificados' && !isAdmin) return;
   if (n === 'professores' && !isAdmin) return;
@@ -5666,7 +5666,7 @@ window.addEventListener('storage',event=>{
 });
 function _carregarTab(n) {
   const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
-  if (n === 'log-consumption' && (!isAdmin || !isVip)) return;
+  if (n === 'log-consumption' && !isAdmin) return;
   if (isAdmin && !isVip && n === 'definicoes') return;
   const isTeacher = currentUser.role === 'teacher';
   
@@ -16846,7 +16846,7 @@ function atualizarVisibilidadeSecoesNav() {
     const body = section.querySelector('.nav-section-body');
     const botoes = body ? Array.from(body.querySelectorAll(':scope > .nav-btn[data-tab]')) : [];
     const temAbaVisivel = botoes.some(btn => btn.style.display !== 'none' && getComputedStyle(btn).display !== 'none');
-    const eAdministracaoSemPermissao = section.classList.contains('admin-only') && !(currentUser && currentUser.role === 'admin');
+    const eAdministracaoSemPermissao = section.classList.contains('admin-only') && !(currentUser && [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin'));
     section.style.display = temAbaVisivel && !eAdministracaoSemPermissao ? '' : 'none';
   });
 
