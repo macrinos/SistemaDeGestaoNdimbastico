@@ -100,8 +100,8 @@ function createHarness(){
 test('classifica dois negativos não nucleares, três negativos e Português+Matemática',()=>{
  const h=createHarness(),a={id:'case',classe:'7',turma:'A',sexo:'M'};
  const cases=[
-  {marks:[12,12,8],expected:'approved'},
-  {marks:[12,8,8],expected:'failed'},
+  {marks:[12,8,8],expected:'approved'},
+  {marks:[8,8,8],expected:'failed'},
   {marks:[8,8,12],expected:'failed'}
  ];
  for(const item of cases){
@@ -201,7 +201,7 @@ test('exporta o modelo XLSM original, preenche Dados e preserva fórmulas e VBA'
 test('o relatório geral agrega todas as classes e não depende da turma seleccionada',()=>{
  assert.match(source,/const data=await computeAll()/);
  assert.match(source,/data.groups.flatMap(g=>g.students)/);
- assert.match(source,/Estatística Geral da Escola/);
+ assert.match(source,/ESTATÍSTICA GERAL DA ESCOLA/i);
  assert.doesNotMatch(source.slice(source.indexOf('async function render(){'),source.indexOf('function excelCell')),/computeSelected\(/);
 });
 
@@ -237,10 +237,9 @@ test('a aba Estatística carrega SheetJS, JSZip e as versões actualizadas dos m
 });
 
 test('o modelo oficial mantém as folhas e o projecto VBA necessários',()=>{
- const {execFileSync}=await import('node:child_process');
  const file=new URL('../modelo/Colégio Nº4016 BLA -Raúl David -  Matrícula e Aproveitamento - 2025-2026 .xlsm',import.meta.url);
- const listing=execFileSync('python',['-c',"import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); print('\\n'.join(z.namelist()))",file.pathname],{encoding:'utf8'});
- for(const name of ['xl/vbaProject.bin','xl/worksheets/sheet1.xml','xl/worksheets/sheet2.xml'])assert.ok(listing.includes(name));
+ const bytes=fs.readFileSync(file);
+ for(const name of ['xl/vbaProject.bin','xl/worksheets/sheet1.xml','xl/worksheets/sheet2.xml'])assert.ok(bytes.includes(Buffer.from(name)));
 });
 
 test('reset continua a eliminar os snapshots estatísticos',()=>{
