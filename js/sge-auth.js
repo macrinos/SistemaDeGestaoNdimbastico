@@ -708,7 +708,8 @@
 
   function install() {
     if (booted || (!clientReady() && !window._SB_CONFIG_MISSING)) return;
-    if (!clientReady() && window._SB_INIT_ERROR && navigator.onLine !== false) {
+    if (!clientReady() && window._SB_INIT_ERROR && navigator.onLine !== false &&
+        !window._SGE_GLOBAL_DB_UNVERIFIED) {
       revealLoginIfAuthUnavailable();
       return;
     }
@@ -837,6 +838,7 @@
   const supabaseBootWatchdog = setTimeout(() => {
     if (booted || clientReady() || window._SB_CONFIG_MISSING) return;
     window._SB_CONFIG_MISSING = true;
+    window._SGE_GLOBAL_DB_UNVERIFIED = true;
     window._SB_INIT_ERROR = 'O arranque remoto excedeu o tempo limite; a autenticação local será disponibilizada.';
     install();
   }, 12000);
