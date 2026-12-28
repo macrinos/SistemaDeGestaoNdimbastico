@@ -10568,10 +10568,8 @@ async function loadEst(options){
       const status=api.classifyStudent(a,triNum,notasMap,S.ano);
       return ({approved:'Apto/a',review:'Recurso',failed:'Não Apto/a',dropout:'Desistido/a',deceased:'Falecido/a',transferred:'Transferido/a'})[status]||'Por Apurar';
     }
-    if(a._desistidoTri){
-      const marked=Number(a._desistidoTri);
-      if(a._desistidoTri===true||!Number.isFinite(marked)||marked<=triNum)return 'Desistido/a';
-    }
+    const markedRaw=a._desistidoTri,markedText=String(markedRaw).toLowerCase(),marked=Number(markedRaw);
+    if(markedRaw===true||markedText==='true'||(Number.isInteger(marked)&&marked>=1&&marked<=3&&marked<=triNum))return 'Desistido/a';
     return '';
   }
   function _isDesistidoEst(a) {
