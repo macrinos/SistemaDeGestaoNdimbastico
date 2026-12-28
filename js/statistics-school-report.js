@@ -20,7 +20,12 @@ function classSort(a,b){
  if(ia>=0||ib>=0)return (ia<0?99:ia)-(ib<0?99:ib);
  return String(a).localeCompare(String(b),'pt',{numeric:true});
 }
-function gender(a){return String(a.sexo||a.genero||'').trim().toUpperCase().startsWith('F')?'F':'M';}
+function gender(a){
+ const value=String(a&& (a.sexo||a.genero)||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toUpperCase();
+ if(value==='F'||value.startsWith('FEM'))return 'F';
+ if(value==='M'||value.startsWith('MASC'))return 'M';
+ return 'U';
+}
 function getNotesMap(notes){
  if(typeof window._buildNotasMap==='function')return window._buildNotasMap(notes);
  const map=new Map();
@@ -40,61 +45,95 @@ function trimesterMark(note,tri){
  let value=note['mt'+tri];
  if(value===null||value===undefined||value===''){
   const mac=note['mac'+tri],npt=note['npt'+tri];
-  if(mac!==null&&mac!==undefined&&mac!==''&&npt!==null&&npt!==undefined&&npt!==''&&typeof window.calcMT==='function'){
-   value=window.calcMT(mac,npt);
+  if((mac!==null&&mac!==undefined&&mac!=='')||(npt!==null&&npt!==undefined&&npt!=='')){
+   if(typeof window.calcMT==='function')value=window.calcMT(mac,npt);
+   else value=Math.round(((Number(mac)||0)+(Number(npt)||0))/2);
   }
  }
  if(value===null||value===undefined||value==='')return null;
  const n=Number(value);return Number.isFinite(n)?n:null;
 }
-function explicitExit(a){
+function explicitExit(a,tri){
+ const eventTri=Number(a._falecidoTri||a.falecidoTri||a._transferidoTri||a.transferidoTri||a.trimestreSaida||a.trimestre_saida);
  const fields=[a.obs,a.observacao,a['observação'],a.situacao,a['situação'],a.estado,a.status,a.motivoSaida,a.motivo_saida];
- const text=fields.filter(Boolean).join(' ').toLowerCase();
- if(/falec|óbito|obito/.test(text))return 'deceased';
- if(/transfer/.test(text))return 'transferred';
- if(/desist|abandono/.test(text))return 'dropout';
+ const value=fields.filter(Boolean).join(' ').toLowerCase();
+ if(!value)return '';
+ if(Number.isInteger(eventTri)&&eventTri>=1&&eventTri<=3&&tri<eventTri)return '';
+ if(tri!==3&&!(Number.isInteger(eventTri)&&eventTri>=1&&eventTri<=3))return '';
+ if(/falec|óbito|obito/.test(value))return 'deceased';
+ if(/transfer/.test(value))return 'transferred';
+ if(/desist|abandono/.test(value))return 'dropout';
  return '';
 }
-function dropoutStatus(a,notesMap,year,dd){
- if(a._desistidoTri)return true;
- const exam=String(a.classe)==='9'||String(a.classe)==='EJA2';
- if(exam)return false;
- // Replica a regra da aba Estatística existente: cinco ou mais disciplinas
- // sem MT e sem MAC em qualquer trimestre classificam o aluno como desistido.
- for(let tri=1;tri<=3;tri++){
-  let missing=0;
-  dd.forEach(d=>{
-   const note=getNote(notesMap,a,d,year);
-   if(note['mt'+tri]===null||note['mt'+tri]===undefined){
-    if(note['mac'+tri]===null||note['mac'+tri]===undefined)missing++;
-   }
-  });
-  if(missing>=5)return true;
- }
- return false;
+function dropoutStatus(a,notesMap,year,dd,tri){
+ const marked=a._desistidoTri;
+ if(marked===true||String(marked).toLowerCase()==='true')return true;
+ const markedTri=Number(marked);
+ if(Number.isInteger(markedTri)&&markedTri>=1&&markedTri<=3&&tri>=markedTri)return true;
+ if(String(a.classe)==='9'||String(a.classe)==='EJA2')return false;
+ let missing=0;
+ dd.forEach(d=>{if(trimesterMark(getNote(notesMap,a,d,year),tri)===null)missing++;});
+ return missing>=5;
 }
-function statusFor(a,tri,marks,exit,isDropout){
+function officialNotesMap(a,notesMap,year){
+ const enriched=new Map(notesMap);
+ const suffix=String(year||'').replace(/\//g,'_');
+ disciplines(a).forEach(d=>{
+  const note={...getNote(notesMap,a,d,year)};
+  for(let tri=1;tri<=3;tri++){
+   const field='mt'+tri,mac=note['mac'+tri],npt=note['npt'+tri];
+   if((note[field]===null||note[field]===undefined||note[field]==='')&&
+      ((mac!==null&&mac!==undefined&&mac!=='')||(npt!==null&&npt!==undefined&&npt!==''))){
+    note[field]=typeof window.calcMT==='function'?window.calcMT(mac,npt):Math.round(((Number(mac)||0)+(Number(npt)||0))/2);
+   }
+  }
+  const key=String(a.id)+'__'+String(d)+'__'+suffix;
+  if(note.id)enriched.set(String(note.id),note);
+  enriched.set(key,note);
+ });
+ return enriched;
+}
+function statusFor(a,tri,marks,exit,isDropout,notesMap,year){
  if(exit)return exit;
  if(isDropout)return 'dropout';
- return marks.length&&marks.every(v=>v!==null&&v>=10)?'approved':'failed';
+ if(tri===3&&typeof window.calcSit==='function'){
+  const hasAny=disciplines(a).some(d=>{
+   const n=getNote(notesMap,a,d,year);
+   return [1,2,3].some(t=>trimesterMark(n,t)!==null)||n.ne!==null&&n.ne!==undefined&&n.ne!==''||n.rec!==null&&n.rec!==undefined&&n.rec!=='';
+  });
+  if(!hasAny)return 'failed';
+  const official=String(window.calcSit(a,officialNotesMap(a,notesMap,year),year)||'');
+  if(official==='Transita'||official==='Apto/a')return 'approved';
+  if(official==='Desistido/a')return 'dropout';
+  return 'failed';
+ }
+ const dd=disciplines(a);
+ const negative=marks.map((v,i)=>({v,d:dd[i]})).filter(x=>x.v===null||x.v<10);
+ const norm=value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+ const portuguese=negative.some(x=>/^(lingua portuguesa|portugues|l\. port)$/.test(norm(x.d)));
+ const mathematics=negative.some(x=>/^matematica$/.test(norm(x.d)));
+ return negative.length>=3||(portuguese&&mathematics)?'failed':'approved';
 }
-function blankCounts(){return {approved:{M:0,F:0},failed:{M:0,F:0},dropout:{M:0,F:0},deceased:{M:0,F:0},transferred:{M:0,F:0}};}
+function blankCounts(){return {approved:{M:0,F:0,U:0},failed:{M:0,F:0,U:0},dropout:{M:0,F:0,U:0},deceased:{M:0,F:0,U:0},transferred:{M:0,F:0,U:0}};}
+function classifyStudent(a,tri,notesMap,year){
+ if(!(notesMap instanceof Map))notesMap=getNotesMap(notesMap||[]);
+ const dd=disciplines(a),exit=explicitExit(a,tri),isDropout=dropoutStatus(a,notesMap,year,dd,tri);
+ const marks=dd.map(d=>trimesterMark(getNote(notesMap,a,d,year),tri));
+ return statusFor(a,tri,marks,exit,isDropout,notesMap,year);
+}
 function buildGroupStats(students,notesMap,year){
- const stats=[1,2,3].map(tri=>({tri,counts:blankCounts(),evaluated:{M:0,F:0},enrolled:{M:0,F:0},rates:{approved:{M:0,F:0},failed:{M:0,F:0},yield:{M:0,F:0},abandonment:{M:0,F:0}}}));
+ const sexes=['M','F','U'];
+ const stats=[1,2,3].map(tri=>({tri,counts:blankCounts(),evaluated:{M:0,F:0,U:0},enrolled:{M:0,F:0,U:0},rates:{approved:{M:0,F:0,U:0},failed:{M:0,F:0,U:0},yield:{M:0,F:0,U:0},abandonment:{M:0,F:0,U:0}}}));
  students.forEach(a=>{
-  const sexCode=gender(a),exit=explicitExit(a),dd=disciplines(a);
-  const isDropout=dropoutStatus(a,notesMap,year,dd);
+  const sexCode=gender(a);
   stats.forEach(row=>{
-   const marks=dd.map(d=>trimesterMark(getNote(notesMap,a,d,year),row.tri));
-   const status=statusFor(a,row.tri,marks,exit,isDropout);
+   const status=classifyStudent(a,row.tri,notesMap,year);
    row.counts[status][sexCode]++;
-   // Transferidos à saída não permanecem no total de matriculados;
-   // desistidos e falecidos mantêm-se no universo de matrícula do período.
    if(status!=='transferred')row.enrolled[sexCode]++;
   });
  });
  stats.forEach(row=>{
-  ['M','F'].forEach(g=>{
+  sexes.forEach(g=>{
    const c=row.counts,ev=c.approved[g]+c.failed[g],en=row.enrolled[g];
    row.evaluated[g]=ev;
    row.rates.approved[g]=ev?c.approved[g]/ev:0;
@@ -169,7 +208,7 @@ async function computeAll(){
  if(!year)throw new Error('Não foi identificado o ano lectivo activo.');
  if(typeof window.dbByIdx!=='function'||typeof window.getAllNotasAno!=='function')throw new Error('A base de dados local ainda não está pronta.');
  const current=window._estDataAtual;
- const useCurrent=!!(current&&Array.isArray(current.alunos)&&Array.isArray(current.notas)&&String(current.ano||year)===year);
+ const useCurrent=!!(current&&current.allYear===true&&Array.isArray(current.alunos)&&Array.isArray(current.notas)&&String(current.ano||year)===year);
  const studentsRef=useCurrent?current.alunos:null,notesRef=useCurrent?current.notas:null;
  if(computedCache&&computedCache.year===year&&computedCache.studentsRef===studentsRef&&computedCache.notesRef===notesRef)return computedCache.result;
  const cacheKey=year+'|'+(useCurrent?'current-data':'indexed-db');
@@ -197,7 +236,7 @@ async function computeAll(){
 
 function countCell(c,key,g){return c[key][g]||0;}
 function fmtPct(v){return Math.round((Number(v)||0)*100)+'%';}
-function both(o){return Number(o&&o.M||0)+Number(o&&o.F||0);}
+function both(o){return Number(o&&o.M||0)+Number(o&&o.F||0)+Number(o&&o.U||0);}
 function rateBoth(row,key,denominator){
  const n=both(row.counts[key]),d=both(row[denominator]);
  return d?n/d:0;
@@ -243,13 +282,13 @@ function renderGroups(data){
  const allStudents=data.groups.flatMap(g=>g.students);
  const statistics=[1,2,3].map(tri=>{
   const parts=data.groups.map(g=>g.statistics.find(x=>x.tri===tri)).filter(Boolean);
-  const counts=blankCounts(),evaluated={M:0,F:0},enrolled={M:0,F:0};
+  const counts=blankCounts(),evaluated={M:0,F:0,U:0},enrolled={M:0,F:0,U:0};
   parts.forEach(p=>{
-   Object.keys(counts).forEach(k=>['M','F'].forEach(sex=>counts[k][sex]+=p.counts[k][sex]));
-   ['M','F'].forEach(sex=>{evaluated[sex]+=p.evaluated[sex];enrolled[sex]+=p.enrolled[sex];});
+   Object.keys(counts).forEach(k=>['M','F','U'].forEach(sex=>counts[k][sex]+=p.counts[k][sex]));
+   ['M','F','U'].forEach(sex=>{evaluated[sex]+=p.evaluated[sex];enrolled[sex]+=p.enrolled[sex];});
   });
   const rates={approved:{},failed:{},yield:{},abandonment:{}};
-  ['M','F'].forEach(sex=>{
+  ['M','F','U'].forEach(sex=>{
    const ev=evaluated[sex],en=enrolled[sex];
    rates.approved[sex]=ev?counts.approved[sex]/ev:0;
    rates.failed[sex]=ev?counts.failed[sex]/ev:0;
@@ -269,7 +308,7 @@ function snapshotPayload(data){
  const mf=o=>({MF:both(o),F:Number(o&&o.F||0)});
  return data.groups.map(g=>({
   classe:g.classCode,turma:g.turma,periodo:g.periodo,
-  matriculados:mf({M:g.students.filter(a=>gender(a)==='M').length,F:g.students.filter(a=>gender(a)==='F').length}),
+  matriculados:mf(g.statistics[2].enrolled),
   trimestres:g.statistics.map(r=>({
    trimestre:r.tri,aprovados:mf(r.counts.approved),reprovados:mf(r.counts.failed),
    desistidos:mf(r.counts.dropout),falecidos:mf(r.counts.deceased),transferidos:mf(r.counts.transferred),
@@ -333,127 +372,111 @@ async function render(){
  if(renderBusy)return;
  ensureStyles();
  try{await ensureFilterOptions();}catch(error){console.warn('[SGE Estatística] Não foi possível preparar os filtros:',error);}
- const classCode=String($('est-cls')?.value||'').trim();
- const turma=String($('est-trm')?.value||'').trim();
- if(!classCode||!turma){
-  const host=$('est-matricula-aproveitamento-list');
-  if(host)host.innerHTML='<div class="empty"><div class="empty-ico">📊</div><h3>Seleccione a classe e a turma para carregar as estatísticas.</h3></div>';
-  setPersistStatus('As estatísticas serão carregadas apenas após seleccionar classe e turma.',true);
-  lastRenderedKey='';
-  return;
- }
  renderBusy=true;
  try{
-  const data=await computeSelected(classCode,turma);
-  const renderKey=data.year+'|'+classCode+'|'+turma+'|'+JSON.stringify(snapshotPayload(data));
+  const data=await computeAll();
+  const renderKey=data.year+'|geral|'+JSON.stringify(snapshotPayload(data));
   if(renderKey!==lastRenderedKey){renderGroups(data);lastRenderedKey=renderKey;}
-  setPersistStatus('📦 Estatísticas da turma disponíveis na cache local IndexedDB.',true);
+  setPersistStatus('📦 Estatísticas gerais disponíveis na cache local IndexedDB.',true);
  }catch(e){
   console.error('[SGE Estatística] Falha ao calcular:',e);
   setPersistStatus('⚠️ '+(e.message||e),false);
  }finally{renderBusy=false;}
 }
-function borderSide(style){return {style,color:{argb:'FF000000'}};}
-function styleExcelCell(cell,fill,bold,fontSize,border){
- const argb='FF'+String(fill||'FFFFFF').replace(/^FF/i,'');
- cell.fill={type:'pattern',pattern:'solid',fgColor:{argb}};
- cell.font={name:'Times New Roman',size:fontSize||10,bold:!!bold,color:{argb:'FF000000'}};
- cell.alignment={horizontal:'center',vertical:'middle',wrapText:true};
- cell.border=border||{top:borderSide('thin'),bottom:borderSide('thin'),left:borderSide('thin'),right:borderSide('thin')};
+function excelCell(ws,address,value){
+ const previous=ws[address]||{},style=previous.s;
+ const cell={...previous};
+ delete cell.f;
+ if(value===null||value===undefined||value===''){cell.t='s';cell.v='';}
+ else if(typeof value==='number'&&Number.isFinite(value)){cell.t='n';cell.v=value;}
+ else{cell.t='s';cell.v=String(value);}
+ if(style!==undefined)cell.s=style;
+ ws[address]=cell;
 }
-function addExcelJsClassSheet(workbook,classCode,groups){
- const ws=workbook.addWorksheet(classLabel(classCode).replace(/ª|º/g,'').slice(0,31),{views:[{showGridLines:false}]});
- ws.columns=[{width:18},...Array.from({length:22},()=>({width:8.4}))];
- let row=1;
+function excelColumn(index){
+ let value=index+1,out='';
+ while(value){const rem=(value-1)%26;out=String.fromCharCode(65+rem)+out;value=Math.floor((value-1)/26);}
+ return out;
+}
+function templateClassLabel(code){
+ return ({'7':'7ª Classe','8':'8ª Classe','9':'9ª Classe',EJA1:'1º Ano',EJA2:'2º Ano'})[String(code)]||String(code||'');
+}
+function templateTurn(students){
+ const categories=new Set((students||[]).map(a=>{
+  const raw=String(a&& (a.turno||a.periodo||a.period)||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
+  if(!raw)return '';
+  if(raw.includes('noct')||raw==='noite')return 'Nocturno';
+  if(raw.includes('diurn')||raw==='manha'||raw==='tarde')return 'Diurno';
+  return '';
+ }).filter(Boolean));
+ return categories.size===1?[...categories][0]:categories.size>1?'Misto':'';
+}
+function firstGroupValue(students,keys){
+ const values=[...new Set((students||[]).map(a=>{
+  for(const key of keys){const value=a&&a[key];if(value!==null&&value!==undefined&&String(value).trim()!=='')return String(value).trim();}
+  return '';
+ }).filter(Boolean))];
+ return values.length===1?values[0]:values.length>1?'Vários':'';
+}
+function templatePeriodValues(row){
+ const counts=row.counts;
+ const total=key=>both(counts[key]);
+ const female=key=>Number(counts[key]&&counts[key].F||0);
+ return [
+  total('approved'),female('approved'),total('failed'),female('failed'),
+  total('dropout'),female('dropout'),total('deceased'),female('deceased'),
+  total('transferred'),female('transferred')
+ ];
+}
+function prepareTemplateWorkbook(workbook,data){
+ const XLSX=window.XLSX;
+ const ws=workbook.Sheets&&workbook.Sheets.Dados;
+ if(!ws||!workbook.Sheets['I Trimestre']||!workbook.Sheets['II Trimestre']||!workbook.Sheets['III Trimestre']||!workbook.Sheets['Análise']||!workbook.Sheets.Fonte)throw new Error('O modelo XLSM não contém todas as folhas esperadas.');
+ const groups=data.groups.slice().sort((a,b)=>classSort(a.classCode,b.classCode)||String(a.turma).localeCompare(String(b.turma),'pt',{numeric:true}));
+ const firstRow=4,lastRow=229,capacity=lastRow-firstRow+1;
+ if(groups.length>capacity)throw new Error('O modelo suporta '+capacity+' turmas, mas foram encontradas '+groups.length+'. A exportação foi cancelada para não perder dados.');
+ const inputColumns=[2,3,4,5,6,7,...Array.from({length:10},(_,i)=>8+i),...Array.from({length:10},(_,i)=>24+i),...Array.from({length:10},(_,i)=>40+i)];
+ for(let row=firstRow;row<=lastRow;row++)inputColumns.forEach(col=>excelCell(ws,excelColumn(col-1)+row,''));
  groups.forEach((group,index)=>{
-  const title=ws.getRow(row);title.getCell(1).value='TURMA '+group.turma+(group.periodo?' · PERÍODO '+group.periodo:'');
-  title.height=20;ws.mergeCells(row,1,row,23);
-  styleExcelCell(title.getCell(1),'D9EAD3',true,11);
-  const base=row+1;
-  const rows=[
-   ['MATRÍCULA E APROVEITAMENTO',...Array(22).fill('')],
-   ['TRIMESTRE',...GROUPS_TOP.flatMap(g=>[g,''])],
-   ['',...GROUPS_TOP.flatMap(()=>['MF','F'])],
-   ['I TRIMESTRE',...excelValuesForRow(group.statistics[0],false)],
-   ['II TRIMESTRE',...excelValuesForRow(group.statistics[1],false)],
-   Array(23).fill(''),
-   ['TRIMESTRE',...GROUPS_BOTTOM.flatMap(g=>[g,''])],
-   ['',...GROUPS_BOTTOM.flatMap(()=>['MF','F'])],
-   ['III TRIMESTRE',...excelValuesForRow(group.statistics[2],true)]
-  ];
-  const heights=[25,34,20,22,22,9,36,20,22];
-  rows.forEach((values,r)=>{
-   const target=base+r;ws.getRow(target).height=heights[r];
-   for(let c=0;c<23;c++){
-    const cell=ws.getCell(target,c+1);cell.value=values[c]??'';
-    if(r===5){cell.border={};continue;}
-    const fill=r===0?'8CCB4E':(r===1||r===2||r===6||r===7||c===0?'E5E1EF':'FFFFFF');
-    const bold=r===0||r===1||r===2||r===6||r===7||c===0;
-    const top=(r===0||r===1||r===6)?'medium':'thin';
-    const bottom=(r===0||r===2||r===4||r===7||r===8)?'medium':'thin';
-    const left=c===0?'medium':'thin';
-    const right=(c===22||(c>=2&&c%2===0))?'medium':'thin';
-    styleExcelCell(cell,fill,bold,r===0?14:10,{
-     top:borderSide(top),bottom:borderSide(bottom),left:borderSide(left),right:borderSide(right)
-    });
-    if((r===3||r===4||r===8)&&c>=15)cell.numFmt='0%';
-   }
+  const row=firstRow+index,students=group.students||[];
+  const turn=templateTurn(students);
+  const room=firstGroupValue(students,['tipoSala','tipo_sala','tipoSalaAula','tipoSalaDeAula','tipo_de_sala']);
+  const formation=firstGroupValue(students,['formacao','formação','formacaoCurso','formacao_curso']);
+  const course=firstGroupValue(students,['curso','especialidade','cursoEspecialidade','curso_especialidade']);
+  [templateClassLabel(group.classCode),group.turma,turn,room,formation,course].forEach((v,i)=>excelCell(ws,excelColumn(i+1)+row,v));
+  const cols=[8,24,40];
+  [0,1,2].forEach((triIndex)=>{
+   const values=templatePeriodValues(group.statistics[triIndex]);
+   values.forEach((v,i)=>excelCell(ws,excelColumn(cols[triIndex]-1+i)+row,v));
   });
-  ws.mergeCells(base,1,base,23);
-  ws.mergeCells(base+1,1,base+2,1);
-  ws.mergeCells(base+6,1,base+7,1);
-  for(let i=0;i<11;i++){
-   const col=2+i*2,endCol=col+1;
-   ws.mergeCells(base+1,col,base+1,endCol);
-   ws.mergeCells(base+6,col,base+6,endCol);
-   const top=ws.getCell(base+1,col),bottom=ws.getCell(base+6,col);
-   top.border={top:borderSide('medium'),bottom:borderSide('thin'),left:borderSide(col===2?'medium':'thin'),right:borderSide('medium')};
-   bottom.border={top:borderSide('medium'),bottom:borderSide('thin'),left:borderSide(col===2?'medium':'thin'),right:borderSide('medium')};
-  }
-  ws.getCell(base,1).alignment={horizontal:'center',vertical:'middle',wrapText:true};
-  ws.getCell(base+1,1).border.bottom=borderSide('medium');
-  ws.getCell(base+6,1).border.bottom=borderSide('medium');
-  row=base+9;
-  if(index<groups.length-1)row++;
  });
- ws.pageSetup={paperSize:8,orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:0,margins:{left:0.18,right:0.18,top:0.25,bottom:0.25,header:0.1,footer:0.1}};
- ws.pageSetup.printArea='A1:W'+(row-1);
- return ws;
-}
-
-const EXCELJS_URL='https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';
-let excelJsLoadPromise=null;
-function ensureExcelJS(){
- if(window.ExcelJS)return Promise.resolve(window.ExcelJS);
- if(excelJsLoadPromise)return excelJsLoadPromise;
- excelJsLoadPromise=new Promise((resolve,reject)=>{
-  const script=document.createElement('script');
-  script.src=EXCELJS_URL;
-  script.onload=()=>{if(window.ExcelJS)resolve(window.ExcelJS);else{excelJsLoadPromise=null;reject(new Error('ExcelJS não ficou disponível após o carregamento.'));}};
-  script.onerror=()=>{excelJsLoadPromise=null;reject(new Error('Não foi possível carregar a biblioteca ExcelJS. Verifique a ligação e tente novamente.'));};
-  document.head.appendChild(script);
- });
- return excelJsLoadPromise;
+ excelCell(workbook.Sheets.Fonte,'I1',data.year);
+ workbook.Workbook=workbook.Workbook||{};
+ workbook.Workbook.CalcPr={...(workbook.Workbook.CalcPr||{}),calcMode:'auto',fullCalcOnLoad:true,forceFullCalc:true};
+ return {groups:groups.length,capacity};
 }
 async function exportExcel(data){
- const ExcelJS=await ensureExcelJS();
- if(!ExcelJS||typeof ExcelJS.Workbook!=='function')throw new Error('Biblioteca de geração Excel não está disponível.');
+ const XLSX=window.XLSX;
+ if(!XLSX||typeof XLSX.read!=='function'||typeof XLSX.write!=='function')throw new Error('Biblioteca XLSX não está disponível.');
+ if(!window.JSZip||typeof window.JSZip.loadAsync!=='function')throw new Error('Biblioteca ZIP necessária para preservar o modelo XLSM não está disponível.');
  if(!data.groups.length)throw new Error('Não existem turmas para exportar no ano lectivo activo.');
- const wb=new ExcelJS.Workbook();
- wb.creator='SGE Escolar';wb.subject='Estatística escolar por turma';wb.title='Matrícula e Aproveitamento — '+data.year;wb.created=new Date();
- const byClass=new Map();
- data.groups.forEach(g=>{if(!byClass.has(g.classCode))byClass.set(g.classCode,[]);byClass.get(g.classCode).push(g);});
- [...byClass.entries()].sort((a,b)=>classSort(a[0],b[0])).forEach(([classCode,groups])=>{
-  addExcelJsClassSheet(wb,classCode,groups);
- });
- const buffer=await wb.xlsx.writeBuffer();
- const blob=new Blob([buffer],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
- const file='estatistica_matricula_aproveitamento_'+String(data.year).split('/').join('_').split(' ').join('_')+'.xlsx';
+ const templateUrl='/modelo/Col%C3%A9gio%20N%C2%BA4016%20BLA%20-Ra%C3%BAl%20David%20-%20%20Matr%C3%ADcula%20e%20Aproveitamento%20-%202025-2026%20.xlsm';
+ const response=await fetch(templateUrl,{cache:'no-store'});
+ if(!response.ok)throw new Error('Não foi possível carregar o modelo oficial XLSM ('+response.status+').');
+ const templateBuffer=await response.arrayBuffer();
+ const wb=XLSX.read(templateBuffer,{type:'array',bookVBA:true,cellStyles:true,cellFormula:true});
+ if(!wb.vbaraw)throw new Error('O modelo XLSM foi carregado sem o projecto VBA. A exportação foi cancelada para não remover macros.');
+ const prepared=prepareTemplateWorkbook(wb,data);
+ const output=XLSX.write(wb,{bookType:'xlsm',type:'array',bookVBA:true,cellStyles:true,compression:true});
+ const zip=await window.JSZip.loadAsync(output);
+ if(!zip.file('xl/vbaProject.bin'))throw new Error('O ficheiro exportado não preservou o projecto VBA do modelo.');
+ const blob=new Blob([output],{type:'application/vnd.ms-excel.sheet.macroEnabled.12'});
+ const file='matricula_aproveitamento_'+String(data.year).replace(/[^0-9A-Za-z_-]+/g,'_')+'.xlsm';
  const url=window.URL.createObjectURL(blob),anchor=document.createElement('a');
  anchor.href=url;anchor.download=file;anchor.style.display='none';
  document.body.appendChild(anchor);anchor.click();anchor.remove();
  setTimeout(()=>window.URL.revokeObjectURL(url),1000);
- if(typeof window.toast==='function')window.toast('Excel criado com '+byClass.size+' classe(s), com as turmas em sequência em cada folha.','success');
+ if(typeof window.toast==='function')window.toast('Modelo oficial XLSM preenchido com '+prepared.groups+' turma(s), preservando fórmulas e macros.','success');
 }
 async function handleExport(e){
  const btn=e.target&&e.target.closest?e.target.closest('#btn-exp-excel-est'):null;
@@ -503,6 +526,6 @@ function init(){
  if($('tab-estatistica')?.classList.contains('active'))setTimeout(render,300);
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
-window.SGEStatistics={render,computeAll,save:async()=>persist(await computeAll()),exportExcel:async()=>exportExcel(await computeAll())};
+window.SGEStatistics={render,computeAll,classifyStudent,save:async()=>persist(await computeAll()),exportExcel:async()=>exportExcel(await computeAll())};
 console.log('[SGE-STATS] Matrícula e aproveitamento por turma carregado.');
 })();
