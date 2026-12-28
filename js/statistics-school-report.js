@@ -416,7 +416,7 @@ function firstGroupValue(students,keys){
   for(const key of keys){const value=a&&a[key];if(value!==null&&value!==undefined&&String(value).trim()!=='')return String(value).trim();}
   return '';
  }).filter(Boolean))];
- return values.length===1?values[0]:values.length>1?'Vários':'';
+ return values.length===1?values[0]:'';
 }
 function templatePeriodValues(row){
  const counts=row.counts;
@@ -439,7 +439,9 @@ function prepareTemplateWorkbook(workbook,data){
  for(let row=firstRow;row<=lastRow;row++)inputColumns.forEach(col=>excelCell(ws,excelColumn(col-1)+row,''));
  groups.forEach((group,index)=>{
   const row=firstRow+index,students=group.students||[];
+  if(!ORDER.includes(String(group.classCode)))throw new Error('A classe '+String(group.classCode)+' não existe no modelo XLSM oficial.');
   const turn=templateTurn(students);
+  if(turn==='Misto')throw new Error('A turma '+String(group.classCode)+' / '+String(group.turma)+' contém alunos dos turnos Diurno e Nocturno. Separe ou corrija os períodos antes de exportar.');
   const room=firstGroupValue(students,['tipoSala','tipo_sala','tipoSalaAula','tipoSalaDeAula','tipo_de_sala']);
   const formation=firstGroupValue(students,['formacao','formação','formacaoCurso','formacao_curso']);
   const course=firstGroupValue(students,['curso','especialidade','cursoEspecialidade','curso_especialidade']);
