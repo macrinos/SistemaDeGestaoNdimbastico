@@ -60,7 +60,7 @@ test('estatísticas são calculadas por turma, guardadas em IndexedDB e invalida
   assert.match(app, /dbGet\('cfg',statsCacheKey\)/);
   assert.match(app, /async function _sgeInvalidateStatisticsCache\(\)/);
   assert.match(report, /async function computeSelected\(classCode,turma\)/);
-  assert.match(report, /sge_stats_turma_v1\|/);
+  assert.match(report, /sge_stats_turma_v2\|/);
   assert.match(report, /window\.dbPutRemote\('cfg',\{k:key,v:data\}\)/);
   assert.match(report, /sge-statistics-cache-invalidated/);
 });
