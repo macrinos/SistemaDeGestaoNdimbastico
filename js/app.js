@@ -464,7 +464,7 @@ async function _sgeInvalidateStatisticsCache(){
       request.onsuccess=()=>{
         const cursor=request.result;
         if(!cursor)return;
-        if(String(cursor.key||'').startsWith('sge_stats_turma_v1|'))cursor.delete();
+        if(String(cursor.key||'').startsWith('sge_stats_turma_v2|'))cursor.delete();
         cursor.continue();
       };
       request.onerror=()=>reject(request.error||new Error('Falha ao percorrer a cache estatística.'));
@@ -9873,7 +9873,9 @@ async function loadBol(){
   alunos = alunos.filter(a=>a.classe===c && a.turma===t);
   alunos = window.sgeOrdenarAlunosPorLista(alunos);
   if(!alunos.length){ cont.innerHTML='<div class="empty"><div class="empty-ico">📄</div><h3>Nenhum aluno</h3></div>'; return; }
-  const notas = (await Promise.all(alunos.map(a=>dbByIdx('notas','aid',a.id)))).flat();
+  const notas = opts.useCachedSource&&window._estDataAtual&&Array.isArray(window._estDataAtual.notas)
+    ?window._estDataAtual.notas
+    :(await Promise.all(alunos.map(a=>dbByIdx('notas','aid',a.id)))).flat();
   const notasMap = _buildNotasMap(notas);
   const dt=(S.directores||[]).find(x=>x.classe===c && x.turma===t);
   const dtN=dt?dt.nome:'';
@@ -10478,7 +10480,8 @@ function anoAnt_str(ano) {
 }
 
 // ========== ESTATÍSTICA ==========
-async function loadEst(){
+async function loadEst(options){
+  const opts=options||{};
   const c=gv('est-cls'), t=gv('est-trm'), tri=gv('est-tri');
   const clearStats=message=>{
     window._estDataAtual=null;
@@ -10489,19 +10492,25 @@ async function loadEst(){
     const host=$('est-matricula-aproveitamento-list');if(host)host.innerHTML='<div class="empty"><div class="empty-ico">📊</div><h3>'+message+'</h3></div>';
   };
   if(!c||!t){clearStats('Seleccione a classe e a turma para carregar as estatísticas.');return;}
-  const statsCacheKey='sge_stats_turma_v1|'+String(S.ano||'')+'|'+String(c)+'|'+String(t);
-  const statsCache=await dbGet('cfg',statsCacheKey);
-  if(statsCache&&statsCache.v&&statsCache.v.year===String(S.ano||'')){
-    window._estDataAtual=null;
-    if(window.SGEStatistics&&typeof window.SGEStatistics.render==='function')await window.SGEStatistics.render();
-    return;
+  if(!opts.skipStatsCache){
+    const statsCacheKey='sge_stats_turma_v2|'+String(S.ano||'')+'|'+String(c)+'|'+String(t);
+    const statsCache=await dbGet('cfg',statsCacheKey);
+    if(statsCache&&statsCache.v&&statsCache.v.year===String(S.ano||'')&&statsCache.v.source&&
+       Array.isArray(statsCache.v.source.students)&&Array.isArray(statsCache.v.source.notes)){
+      window._estDataAtual={ano:S.ano,classe:c,turma:t,alunos:statsCache.v.source.students,notas:statsCache.v.source.notes};
+      await loadEst({skipStatsCache:true,useCachedSource:true});
+      if(window.SGEStatistics&&typeof window.SGEStatistics.render==='function')await window.SGEStatistics.render();
+      return;
+    }
   }
   const loadCharts = window.SGELazy && window.SGELazy.loadCharts;
   if (typeof Chart !== 'function' && typeof loadCharts === 'function') {
     try { await loadCharts(); }
     catch (error) { console.warn('[SGE] Gráficos da Estatística indisponíveis:', error && error.message || error); }
   }
-  let alunos = (await getAllAlunosAno()).filter(a=>String(a.classe||'')===String(c)&&String(a.turma||'')===String(t));
+  let alunos = opts.useCachedSource&&window._estDataAtual&&Array.isArray(window._estDataAtual.alunos)
+    ?window._estDataAtual.alunos
+    :(await getAllAlunosAno()).filter(a=>String(a.classe||'')===String(c)&&String(a.turma||'')===String(t));
   if(!alunos.length){
     window._estDataAtual=null;
     ['est-tbody','est-dis-tbody','est-risco-lista','est-progress-bars','honra-container'].forEach(id=>{
