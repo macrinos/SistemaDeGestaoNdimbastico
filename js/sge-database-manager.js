@@ -250,6 +250,54 @@
     email.focus();
   }
 
+  async function ensureManagedProject(project, controlPlane) {
+    let managedProject = (controlPlane.projects || []).find(item => item.project_ref === project.projectId);
+    if (managedProject) {
+      const connection = (controlPlane.connections || []).find(item =>
+        item.id === managedProject.connection_id && !item.revoked_at
+      );
+      if (!connection) throw new Error('A ligação OAuth que gere este projecto não está disponível. Volta a ligar a conta Supabase.');
+      return { controlPlane, managedProject, connection };
+    }
+
+    if (!controlPlane.configured) {
+      throw new Error('O Control Plane MILCA ainda não tem OAuth configurado. Configura a OAuth App no painel de provisionamento antes de alternar.');
+    }
+    const connections = (controlPlane.connections || []).filter(item => !item.revoked_at);
+    if (!connections.length) {
+      throw new Error('Ainda não existe uma ligação OAuth activa na MILCA. Liga primeiro a conta Supabase que tem acesso ao projecto de destino.');
+    }
+
+    let lastError = null;
+    for (const candidate of connections) {
+      try {
+        const available = await provisionerCall('list_existing_projects', { connection_id: candidate.id });
+        if (!(available.projects || []).some(item => item.ref === project.projectId)) continue;
+
+        await provisionerCall('register_existing_project', {
+          connection_id: candidate.id,
+          project_ref: project.projectId
+        });
+        const refreshed = await provisionerCall('status');
+        managedProject = (refreshed.projects || []).find(item => item.project_ref === project.projectId);
+        const connection = managedProject && (refreshed.connections || []).find(item =>
+          item.id === managedProject.connection_id && !item.revoked_at
+        );
+        if (!managedProject || !connection) {
+          throw new Error('O projecto foi registado, mas o Control Plane não devolveu a associação esperada. Actualiza o estado e tenta novamente.');
+        }
+        return { controlPlane: refreshed, managedProject, connection };
+      } catch (error) {
+        lastError = error;
+      }
+    }
+
+    if (lastError) {
+      throw new Error('Não foi possível registar automaticamente o projecto no Control Plane MILCA: ' + (lastError.message || lastError));
+    }
+    throw new Error('O projecto ' + project.projectId + ' não aparece em nenhuma ligação OAuth autorizada na MILCA. Confirma que a conta ligada tem acesso a este projecto.');
+  }
+
   async function beginSwitch(project, root) {
     try {
       // A MILCA é o próprio Control Plane e não precisa de existir na lista
@@ -259,17 +307,13 @@
         return;
       }
 
-      const controlPlane = await provisionerCall('status');
-      const managedProject = (controlPlane.projects || []).find(item => item.project_ref === project.projectId);
-      if (!managedProject) {
-        throw new Error('Este projecto não está associado ao Control Plane do gestor. Regista-o e conclui o provisionamento antes de alternar.');
-      }
-      const connection = (controlPlane.connections || []).find(item =>
-        item.id === managedProject.connection_id && !item.revoked_at
-      );
-      if (!connection) throw new Error('A ligação OAuth que gere este projecto não está disponível. Volta a ligar a conta Supabase.');
+      let controlPlane = await provisionerCall('status');
+      const resolved = await ensureManagedProject(project, controlPlane);
+      controlPlane = resolved.controlPlane;
+      const managedProject = resolved.managedProject;
+      const connection = resolved.connection;
       if (managedProject.status !== 'active' || !isSgeSchemaInstalled(managedProject)) {
-        throw new Error('Antes de configurar o Administrador VIP, conclui e valida a instalação do esquema SGE neste projecto.');
+        throw new Error('O projecto foi associado ao Control Plane, mas o esquema SGE ainda não está validado. Usa «Verificar SQL manual» ou conclui a instalação antes de alternar.');
       }
 
       const functionsReady = areSgeFunctionsInstalled(managedProject);
