@@ -1,0 +1,90 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+const sw = fs.readFileSync(require.resolve('../sw.js'), 'utf8');
+
+function createCacheStorage(initial) {
+  const stores = new Map(Object.entries(initial).map(([name, entries]) => [name, new Map(Object.entries(entries))]));
+  const cacheApi = {
+    async keys() { return [...stores.keys()]; },
+    async open(name) {
+      if (!stores.has(name)) stores.set(name, new Map());
+      const entries = stores.get(name);
+      return {
+        async keys() { return [...entries.keys()]; },
+        async match(request) { return entries.get(typeof request === 'string' ? request : request.url); },
+        async put(request, response) {
+          entries.set(typeof request === 'string' ? request : request.url, response);
+        }
+      };
+    },
+    async delete(name) { return stores.delete(name); }
+  };
+  return { api: cacheApi, stores };
+}
+
+async function activateWorker(cacheStorage) {
+  const listeners = {};
+  const self = {
+    addEventListener(type, callback) { listeners[type] = callback; },
+    registration: { active: {} },
+    clients: { async claim() {} },
+    async skipWaiting() {}
+  };
+  vm.runInNewContext(sw, { self, caches: cacheStorage.api, console });
+  let activation;
+  listeners.activate({ waitUntil(promise) { activation = promise; } });
+  await activation;
+}
+
+test('a activação migra páginas e recursos estáticos antes de apagar caches antigas', async () => {
+  const oldStatic = 'sge-old-static';
+  const oldPages = 'sge-old-pages';
+  const oldApi = 'sge-old-api';
+  const storage = createCacheStorage({
+    [oldStatic]: { '/js/app.js?v=old': 'app-js', '/css/styles.css': 'styles-css' },
+    [oldPages]: { '/index.html': 'offline-index' },
+    [oldApi]: { '/api/temporary': 'temporary-api' }
+  });
+  await activateWorker(storage);
+
+  const version = sw.match(/const SW_VERSION = '([^']+)'/)[1];
+  const newStatic = storage.stores.get(version + '-static');
+  const newPages = storage.stores.get(version + '-pages');
+  assert.equal(newStatic.get('/js/app.js?v=old'), 'app-js');
+  assert.equal(newStatic.get('/css/styles.css'), 'styles-css');
+  assert.equal(newPages.get('/index.html'), 'offline-index');
+  assert.equal(storage.stores.has(oldStatic), false);
+  assert.equal(storage.stores.has(oldPages), false);
+  assert.equal(storage.stores.has(oldApi), false);
+});
+
+test('se a migração de recursos falhar, as caches antigas não são apagadas', async () => {
+  const listeners = {};
+  const self = {
+    addEventListener(type, callback) { listeners[type] = callback; },
+    registration: { active: {} },
+    clients: { async claim() {} },
+    async skipWaiting() {}
+  };
+  const caches = {
+    async keys() { return ['sge-old-static']; },
+    async open(name) {
+      if (name === 'sge-old-static') return {
+        async keys() { return ['/js/app.js']; },
+        async match() { return 'old-app'; }
+      };
+      return {
+        async match() { return undefined; },
+        async put() { throw new Error('quota'); }
+      };
+    },
+    async delete() { throw new Error('cache antiga não deve ser apagada'); }
+  };
+  vm.runInNewContext(sw, { self, caches, console });
+  let activation;
+  listeners.activate({ waitUntil(promise) { activation = promise; } });
+  await assert.rejects(activation, /quota/);
+});
