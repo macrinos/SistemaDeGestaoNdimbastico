@@ -88,7 +88,7 @@ function officialNotesMap(a,notesMap,year){
    }
   }
   const key=String(a.id)+'__'+String(d)+'__'+suffix;
-  note.id=key;
+  if(note.id)enriched.set(String(note.id),note);
   enriched.set(key,note);
  });
  return enriched;
