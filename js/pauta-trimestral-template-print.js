@@ -221,6 +221,7 @@
   function groupOverrides(group, tri, notes, offset, includeSignatures, school, blockedStudentIds) {
     const out=headerOverrides(group,tri,window.S?.ano||'',school);
     const disciplines=group.disciplinas.slice(0,12);
+    const divisor=['EJA1','EJA2'].includes(group.classe)?Math.max(1,disciplines.length):12;
     for(let i=0;i<60;i++)for(let c=1;c<=17;c++)out[colLetters(c)+(18+i)]='';
     group.alunos.slice(offset,offset+60).forEach((student,i)=>{
       const row=18+i,isDrop=typeof window._sgeAlunoDesistidoPorNotas==='function'&&window._sgeAlunoDesistidoPorNotas(student,disciplines,notes,window.S.ano,false);
@@ -243,7 +244,7 @@
       const status=blocked?'Contactar a Secretaria':(isDrop?'Desistido/a':quarterlyStatusFromNegatives(negativeCount,negativePortuguese,negativeMathematics));
       out['O'+row]=status;
       out['P'+row]=student.genero||student.sexo||student.sex||'';
-      out['Q'+row]=!blocked&&hasMark?new Intl.NumberFormat('pt-PT',{minimumFractionDigits:2,maximumFractionDigits:2}).format(sum/12):'';
+      out['Q'+row]=!blocked&&hasMark?new Intl.NumberFormat('pt-PT',{minimumFractionDigits:2,maximumFractionDigits:2}).format(sum/divisor):'';
     });
     if(!includeSignatures){out.A80='';out.K80='';}
     return out;
@@ -252,6 +253,7 @@
     const extraRows=Math.max(0,group.alunos.length-60),footerRow=80+extraRows;
     const out=headerOverrides(group,tri,window.S?.ano||'',school,footerRow);
     const disciplines=group.disciplinas.slice(0,12);
+    const divisor=['EJA1','EJA2'].includes(group.classe)?Math.max(1,disciplines.length):12;
     for(let i=0;i<group.alunos.length;i++)for(let c=1;c<=17;c++)out[colLetters(c)+(18+i)]='';
     group.alunos.forEach((student,i)=>{
       const row=18+i,isDrop=typeof window._sgeAlunoDesistidoPorNotas==='function'&&window._sgeAlunoDesistidoPorNotas(student,disciplines,notes,window.S.ano,false);
@@ -276,7 +278,7 @@
       const status=blocked?'Contactar a Secretaria':(isDrop?'Desistido/a':quarterlyStatusFromNegatives(negativeCount,negativePortuguese,negativeMathematics));
       out['O'+row]=status;if(!isDrop)(status==='Não Apto/a'?statusRedRefs:statusBlueRefs)?.push('O'+row);
       out['P'+row]=student.genero||student.sexo||student.sex||'';
-      const roundedMft=hasMark?Math.round(sum/12):null;out['Q'+row]=!blocked&&hasMark?String(roundedMft):'';if(!blocked&&hasMark)(roundedMft<10?mftRedRefs:mftBlueRefs)?.push('Q'+row);
+      const roundedMft=hasMark?Math.round(sum/divisor):null;out['Q'+row]=!blocked&&hasMark?String(roundedMft):'';if(!blocked&&hasMark)(roundedMft<10?mftRedRefs:mftBlueRefs)?.push('Q'+row);
     });
     if(!includeSignatures){out['A'+footerRow]='';out['K'+footerRow]='';}
     return out;
@@ -334,6 +336,9 @@
     return Array.from(map.values()).map(g=>{
       g.alunos=window.sgeOrdenarAlunosPorLista(g.alunos);
       g.disciplinas=window.discs(g.alunos[0]) || [];
+      if (['EJA1','EJA2'].includes(g.classe)) {
+        g.disciplinas=g.disciplinas.filter(d=>!/^(?:ed\.?\s*f[ií]sica|educ\.?\s*f[ií]sica|educa[cç][aã]o\s*f[ií]sica)$/i.test(String(d||'').trim()));
+      }
       return g;
     }).sort((a,b)=>collator.compare(a.classe,b.classe)||collator.compare(a.turma,b.turma));
   }
