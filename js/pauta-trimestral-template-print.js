@@ -673,7 +673,7 @@
       if(sheetDoc.querySelector('parsererror'))throw new Error('A folha original do modelo Excel contém XML inválido.');
       const extraRows=expandWorksheetRows(sheetDoc,sheetTemplate,group.alunos.length);
       updateWorkbookPrintArea(workbookDoc,sheetIndex-1,sheetName,80+extraRows);
-      const negativeRefs=[],positiveRefs=[],statusBlueRefs=[],statusRedRefs=[],mftBlueRefs=[],mftRedRefs=[],overrides=groupOverridesExport(group,tri,notes,true,schoolInfo(),negativeRefs,positiveRefs,statusBlueRefs,statusRedRefs,mftBlueRefs,mftRedRefs,blockedStudentIds);
+      const negativeRefs=[],positiveRefs=[],statusBlueRefs=[],statusRedRefs=[],mftBlueRefs=[],mftRedRefs=[],overrides=groupOverridesExport(group,tri,notes,true,schoolInfo(),negativeRefs,positiveRefs,statusBlueRefs,statusRedRefs,mftBlueRefs,mftRedRefs);
       Object.entries(overrides).forEach(([ref,value])=>setXlsxCell(sheetDoc,ref,value,sheetTemplate));
       stripConditionalFormatting(sheetDoc);
       applyNoteCellStyles(sheetDoc,template.stylesDoc,negativeRefs,sheetTemplate,styleCache,'FFFF0000',true);
