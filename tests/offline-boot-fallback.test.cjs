@@ -58,6 +58,15 @@ test('HTML e Service Worker publicam a correcção de arranque Offline', () => {
   assert.match(sw, /offline-boot-fallback-v1-20261228/);
 });
 
+test('HTML publica versões coerentes para IndexedDB init e app', () => {
+  const html = fs.readFileSync(require.resolve('../index.html'), 'utf8');
+  const init = html.indexOf('js/supabase-init.js?v=indexeddb-name-api-v1-20261228');
+  const app = html.indexOf('js/app.js?v=indexeddb-name-api-v1-20261228');
+  assert.ok(init >= 0, 'supabase-init.js deve usar a versão cache-bust');
+  assert.ok(app > init, 'app.js deve carregar depois do init e usar a mesma versão de correcção');
+  assert.match(fs.readFileSync(require.resolve('../sw.js'), 'utf8'), /indexeddb-name-api-v1-20261228/);
+});
+
 test('login usa credenciais offline quando a configuração global não foi confirmada', () => {
   const auth = fs.readFileSync(require.resolve('../js/sge-auth.js'), 'utf8');
   const start = auth.indexOf('async function signIn()');
