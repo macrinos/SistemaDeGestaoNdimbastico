@@ -260,7 +260,18 @@
   }
   async function exportCredentialsDocx(){
     if(!credentialMap.length)throw new Error('Não existem credenciais recém-geradas para exportar. Gere as contas primeiro.');
-    if(!window.JSZip)throw new Error('A biblioteca DOCX não está disponível. Actualize a página e tente novamente.');
+    if(!window.JSZip){
+      await new Promise((resolve,reject)=>{
+        const existing=document.querySelector('script[data-sge-jszip-fallback="1"]');
+        if(existing){existing.addEventListener('load',resolve,{once:true});existing.addEventListener('error',()=>reject(new Error('Não foi possível carregar a biblioteca DOCX.')),{once:true});return;}
+        const script=document.createElement('script');
+        script.src='https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
+        script.async=true;script.dataset.sgeJszipFallback='1';
+        script.onload=resolve;script.onerror=()=>{script.remove();reject(new Error('Não foi possível carregar a biblioteca DOCX. Verifique a ligação e tente novamente.'));};
+        document.head.appendChild(script);
+      });
+    }
+    if(!window.JSZip)throw new Error('A biblioteca DOCX não ficou disponível. Actualize a página e tente novamente.');
     const xml=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
     const para=(value,bold)=>'<w:p><w:r>'+(bold?'<w:rPr><w:b/></w:rPr>':'')+'<w:t xml:space="preserve">'+xml(value)+'</w:t></w:r></w:p>';
     const cell=value=>'<w:tc><w:tcPr><w:tcW w:w="2400" w:type="dxa"/></w:tcPr>'+para(value,false)+'</w:tc>';
