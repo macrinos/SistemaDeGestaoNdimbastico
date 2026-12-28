@@ -249,7 +249,7 @@ async function _fetchGlobalActiveConfig() {
     cfg.globalRevision = revision;
     return cfg;
   } finally {
-    clearTimeout(timeout);
+    clearTimeout(timeoutId);
   }
 }
 async function _singleSchoolBoot() {
