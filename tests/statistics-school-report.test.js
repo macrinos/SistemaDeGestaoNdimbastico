@@ -12,7 +12,7 @@ const disciplines=['Português','Matemática','Biologia'];
 
 function makeStudents(){
  return [
-  {id:'s7m',classe:'7',turma:'A',sexo:'M'},
+  {id:'s7m',classe:'7',turma:'A',sexo:'M',periodo:'Manhã'},
   {id:'s7f',classe:'7',turma:'A',sexo:'F',_desistidoTri:2},
   {id:'s7f2',classe:'7',turma:'A',sexo:'F'},
   {id:'s7b',classe:'7',turma:'B',sexo:'M'},
@@ -191,6 +191,7 @@ test('exporta o modelo XLSM original, preenche Dados e preserva fórmulas e VBA'
  assert.ok(h.template.vbaraw,'O projecto VBA original deve permanecer no livro.');
  assert.equal(h.template.Sheets.Dados.B4.v,'7ª Classe');
  assert.equal(h.template.Sheets.Dados.C4.v,'A');
+ assert.equal(h.template.Sheets.Dados.D4.v,'Diurno','Manhã deve ser convertida para o turno Diurno do modelo.');
  assert.equal(h.template.Sheets.Dados.H4.v,3,'MF inclui Masculino, Feminino e sexo não identificado.');
  assert.equal(h.template.Sheets.Dados.I4.v,2,'F conta apenas Feminino.');
  assert.equal(h.template.Sheets.Dados.R4.f,'H4+J4','A fórmula original deve ser preservada.');
