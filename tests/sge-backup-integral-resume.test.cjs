@@ -222,3 +222,12 @@ test('o cancelamento remoto valida o UUID e usa a RPC autenticada sem expor oper
   assert.match(source, /response\.data\.status !== 'aborted'/);
   assert.match(source, /abortRemoteRestore,listRecoveryArchives/);
 });
+
+
+test('a interface liga o cancelamento remoto a uma acção com validação e confirmação', () => {
+  assert.match(html, /id="btn-abort-restore"/);
+  assert.match(app, /getElementById\('btn-abort-restore'\)/);
+  assert.match(app, /addEventListener\('click',cancelarPreparacaoRemota\)/);
+  assert.match(app, /async function cancelarPreparacaoRemota\(\)/);
+  assert.match(app, /api\.abortRemoteRestore\(restoreId\)/);
+});
