@@ -10566,7 +10566,7 @@ async function loadEst(options){
     const api=window.SGEStatistics;
     if(api&&typeof api.classifyStudent==='function'){
       const status=api.classifyStudent(a,triNum,notasMap,S.ano);
-      return ({approved:'Apto/a',failed:'Não Apto/a',dropout:'Desistido/a',deceased:'Falecido/a',transferred:'Transferido/a'})[status]||'Por Apurar';
+      return ({approved:'Apto/a',review:'Recurso',failed:'Não Apto/a',dropout:'Desistido/a',deceased:'Falecido/a',transferred:'Transferido/a'})[status]||'Por Apurar';
     }
     if(a._desistidoTri){
       const marked=Number(a._desistidoTri);
@@ -10597,7 +10597,7 @@ async function loadEst(options){
   }
 
   // ── 1. Situações — Pauta Trimestral (se filtro activo) ou Pauta Geral ──────
-  const count={approved:{M:0,F:0,U:0},failed:{M:0,F:0,U:0},dropout:{M:0,F:0,U:0},deceased:{M:0,F:0,U:0},transferred:{M:0,F:0,U:0}};
+  const count={approved:{M:0,F:0,U:0},review:{M:0,F:0,U:0},failed:{M:0,F:0,U:0},dropout:{M:0,F:0,U:0},deceased:{M:0,F:0,U:0},transferred:{M:0,F:0,U:0}};
   const situacoes={};
   const sexOf=a=>{
     const value=String(a.sexo||a.genero||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toUpperCase();
@@ -10614,22 +10614,24 @@ async function loadEst(options){
     const sex=sexOf(a);
     if(sit==='Apto/a'||sit==='Transita')count.approved[sex]++;
     else if(sit==='Desistido/a')count.dropout[sex]++;
+    else if(sit==='Recurso')count.review[sex]++;
     else if(sit==='Falecido/a')count.deceased[sex]++;
     else if(sit==='Transferido/a')count.transferred[sex]++;
     else count.failed[sex]++;
   }
   const sum=o=>o.M+o.F+o.U;
   const mat={M:0,F:0,U:0};
-  ['M','F','U'].forEach(sex=>mat[sex]=count.approved[sex]+count.failed[sex]+count.dropout[sex]+count.deceased[sex]);
+  ['M','F','U'].forEach(sex=>mat[sex]=count.approved[sex]+count.review[sex]+count.failed[sex]+count.dropout[sex]+count.deceased[sex]);
   const matM=mat.M,matF=mat.F,matU=mat.U,total=sum(mat);
   const apM=count.approved.M,apF=count.approved.F,apU=count.approved.U;
   const repM=count.failed.M,repF=count.failed.F,repU=count.failed.U;
+  const reviewM=count.review.M,reviewF=count.review.F,reviewU=count.review.U;
   const desM=count.dropout.M,desF=count.dropout.F,desU=count.dropout.U;
   const deadM=count.deceased.M,deadF=count.deceased.F,deadU=count.deceased.U;
   const transferM=count.transferred.M,transferF=count.transferred.F,transferU=count.transferred.U;
-  const apTot=sum(count.approved),repTot=sum(count.failed),desTot=sum(count.dropout);
+  const apTot=sum(count.approved),repTot=sum(count.failed),reviewTot=sum(count.review),desTot=sum(count.dropout);
   const deadTot=sum(count.deceased),transferTot=sum(count.transferred);
-  const avalM=apM+repM,avalF=apF+repF,avalU=apU+repU,avalTot=avalM+avalF+avalU;
+  const avalM=apM+repM+reviewM,avalF=apF+repF+reviewF,avalU=apU+repU+reviewU,avalTot=avalM+avalF+avalU;
   const taxaAp = avalTot>0 ? Math.round(apTot/avalTot*100) : 0;
 
   // ── 2. KPI Cards ──────────────────────────────────────────────────────────
@@ -10657,7 +10659,8 @@ async function loadEst(options){
     ['Matriculados',matM,matF,total,'100%','#2563eb'],
     ['Avaliados',avalM,avalF,avalTot,pct(avalTot,total),'#7c3aed'],
     ['Aprovados',apM,apF,apTot,pct(apTot,avalTot),'#16a34a'],
-    ['Reprovados',repM,repF,repTot,pct(repTot,avalTot),'#dc2626'],
+    ['Em Recurso',reviewM,reviewF,reviewTot,pct(reviewTot,avalTot),'#d97706'],
+    ['Reprovados',repM,repF,repTot,pct(repTot,avalTot),'#dc2626'], 
     ['Desistidos',desM,desF,desTot,pct(desTot,total),'#d97706'],
     ['Falecidos',deadM,deadF,deadTot,pct(deadTot,total),'#6b7280'],
     ['Transferidos',transferM,transferF,transferTot,pct(transferTot,total+transferTot),'#0f766e'],
@@ -10689,14 +10692,14 @@ async function loadEst(options){
 
   // ── 4. Gráfico aprovação ──────────────────────────────────────────────────
   destroyChart('est-ch-ap');
-  const rawAp=[[apM,repM,desM,deadM,transferM],[apF,repF,desF,deadF,transferF],[apU,repU,desU,deadU,transferU]];
+  const rawAp=[[apM,reviewM,repM,desM,deadM,transferM],[apF,reviewF,repF,desF,deadF,transferF],[apU,reviewU,repU,desU,deadU,transferU]];
   window._estChApRaw=rawAp;
   const ct1=$('est-ch-ap');
   if(typeof Chart === 'function' && ct1){
     const ch=new Chart(ct1,{
       type:'bar',
       data:{
-        labels:['Aprovados','Reprovados','Desistidos','Falecidos','Transferidos'],
+        labels:['Aprovados','Em Recurso','Reprovados','Desistidos','Falecidos','Transferidos'], 
         datasets:[
           {label:'Masc.',data:rawAp[0],backgroundColor:'rgba(59,130,246,.75)',borderRadius:5},
           {label:'Fem.',data:rawAp[1],backgroundColor:'rgba(236,72,153,.75)',borderRadius:5},
@@ -10720,7 +10723,7 @@ async function loadEst(options){
     alunos.forEach(a=>{
       const status=_calcSitTriEst(a,tri_i);
       if(status==='Apto/a')ap_i++;
-      if(status==='Apto/a'||status==='Não Apto/a')eval_i++;
+      if(status==='Apto/a'||status==='Não Apto/a'||status==='Recurso')eval_i++;
     });
     evolData.push(eval_i?Math.round(ap_i/eval_i*100):0);
   }
