@@ -15509,9 +15509,9 @@ async function loadControlTab() {
   const pautaVetadaCb = document.getElementById('controlo-pautas-vetadas');
   if (pautaNormalCb) pautaNormalCb.checked = localStorage.getItem(window._sgeProjectStorageKey('sge_adm_pautas_normais')) !== 'false';
   if (pautaVetadaCb) pautaVetadaCb.checked = localStorage.getItem(window._sgeProjectStorageKey('sge_adm_pautas_vetadas')) === 'true';
-  const vetacaoBtn = document.getElementById('btn-toggle-vetacao-financeira');
+  const vetacaoBtns = ['btn-toggle-vetacao-financeira','btn-toggle-vetacao-financeira-def'].map(id => document.getElementById(id)).filter(Boolean);
   const vetacaoAtiva = localStorage.getItem(window._sgeProjectStorageKey('sge_adm_vetacao_financeira')) !== 'false';
-  if (vetacaoBtn) { vetacaoBtn.dataset.active = String(vetacaoAtiva); vetacaoBtn.setAttribute('aria-pressed', String(vetacaoAtiva)); vetacaoBtn.textContent = vetacaoAtiva ? '🔒 Vetar: Activado' : '🔓 Vetar: Desactivado'; vetacaoBtn.style.background = vetacaoAtiva ? '#b45309' : '#64748b'; }
+  vetacaoBtns.forEach(vetacaoBtn => { vetacaoBtn.dataset.active = String(vetacaoAtiva); vetacaoBtn.setAttribute('aria-pressed', String(vetacaoAtiva)); vetacaoBtn.textContent = vetacaoAtiva ? '🔒 Vetar: Activado' : '🔓 Vetar: Desactivado'; vetacaoBtn.style.background = vetacaoAtiva ? '#b45309' : '#64748b'; });
   const vetacaoStatus = document.getElementById('vetacao-financeira-status');
   if (vetacaoStatus) { vetacaoStatus.textContent = vetacaoAtiva ? 'Vetação activa' : 'Vetação desactivada'; vetacaoStatus.style.background = vetacaoAtiva ? '#dcfce7' : '#f1f5f9'; vetacaoStatus.style.color = vetacaoAtiva ? '#166534' : '#475569'; }
   
@@ -16815,6 +16815,16 @@ function bindControlTab() {
         btnVetacao.textContent = anterior ? '🔒 Vetar: Activado' : '🔓 Vetar: Desactivado';
         btnVetacao.style.background = anterior ? '#b45309' : '#64748b';
       }
+    });
+  }
+
+  const btnVetacaoDef = document.getElementById('btn-toggle-vetacao-financeira-def');
+  const btnVetacaoControlo = document.getElementById('btn-toggle-vetacao-financeira');
+  if (btnVetacaoDef && btnVetacaoDef.dataset.sgeBound !== '1' && btnVetacaoControlo) {
+    btnVetacaoDef.dataset.sgeBound = '1';
+    btnVetacaoDef.addEventListener('click', event => {
+      event.preventDefault();
+      btnVetacaoControlo.click();
     });
   }
 
