@@ -213,19 +213,28 @@ function _writeProjectRegistry(items) {
 async function _fetchGlobalActiveConfig() {
   const endpoint = _MCN_DEFAULT_CFG.supabaseUrl + '/functions/v1/sge-active-database';
   const controller = typeof AbortController === 'function' ? new AbortController() : null;
-  const timeout = setTimeout(() => {
-    if (controller) controller.abort();
-  }, 4500);
+  let timeoutId = null;
+  const timeoutPromise = new Promise((_, reject) => {
+    timeoutId = setTimeout(() => {
+      if (controller) controller.abort();
+      const error = new Error('Tempo limite ao confirmar a base de dados global.');
+      error.name = 'TimeoutError';
+      reject(error);
+    }, 4500);
+  });
   try {
-    const response = await fetch(endpoint, {
-      method: 'GET',
-      headers: { apikey: _MCN_DEFAULT_CFG.supabaseAnonKey },
-      cache: 'no-store',
-      credentials: 'omit',
-      ...(controller ? { signal: controller.signal } : {})
-    });
+    const response = await Promise.race([
+      fetch(endpoint, {
+        method: 'GET',
+        headers: { apikey: _MCN_DEFAULT_CFG.supabaseAnonKey },
+        cache: 'no-store',
+        credentials: 'omit',
+        ...(controller ? { signal: controller.signal } : {})
+      }),
+      timeoutPromise
+    ]);
     if (!response.ok) throw new Error('O servidor central não confirmou a base de dados activa (HTTP ' + response.status + ').');
-    const payload = await response.json();
+    const payload = await Promise.race([response.json(), timeoutPromise]);
     const cfg = _normalizarProjectConfig({
       projectId: payload.projectId,
       supabaseUrl: payload.supabaseUrl,
