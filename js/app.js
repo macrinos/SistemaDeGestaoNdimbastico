@@ -10561,83 +10561,88 @@ async function loadEst(options){
     :(await Promise.all(alunos.map(a=>dbByIdx('notas','aid',a.id)))).flat();
   const notasMap = _buildNotasMap(notas);
 
-  // ── Helper: detectar desistido com heurística IDÊNTICA à Pauta Geral (>=5 disc sem nota num tri) ──
-  function _isDesistidoEst(a) {
-    if (a._desistidoTri) return true;
-    // Nas classes de exame, notas em falta são negativas, não desistência automática.
-    if (a.classe==='9' || a.classe==='EJA2') return false;
-    const dd2 = _sgeDiscsResultado(a);
-    for (let t2=1; t2<=3; t2++) {
-      let sem2=0;
-      dd2.forEach(d2=>{
-        const n2=getN_map(notasMap,a.id,d2,S.ano);
-        if((n2['mt'+t2]===null || n2['mt'+t2]===undefined) && (n2['mac'+t2]===null || n2['mac'+t2]===undefined)) sem2++;
-      });
-      if(sem2>=5) return true;
+  // A classificação estatística usa o mesmo motor da tabela Matrícula e Aproveitamento.
+  function _sgeStatisticsStatus(a, triNum) {
+    const api=window.SGEStatistics;
+    if(api&&typeof api.classifyStudent==='function'){
+      const status=api.classifyStudent(a,triNum,notasMap,S.ano);
+      return ({approved:'Apto/a',review:'Recurso',failed:'Não Apto/a',dropout:'Desistido/a',deceased:'Falecido/a',transferred:'Transferido/a'})[status]||'Por Apurar';
     }
-    return false;
+    const markedRaw=a._desistidoTri,markedText=String(markedRaw).toLowerCase(),marked=Number(markedRaw);
+    if(markedRaw===true||markedText==='true'||(Number.isInteger(marked)&&marked>=1&&marked<=3&&marked<=triNum))return 'Desistido/a';
+    return '';
   }
-
-  // Situação de um trimestre: Educação Física não entra nos dois anos EJA.
+  function _isDesistidoEst(a) {
+    return _sgeStatisticsStatus(a,3)==='Desistido/a';
+  }
   function _calcSitTriEst(a, triNum) {
-    if (_isDesistidoEst(a)) return 'Desistido/a';
-    const dd2 = _sgeDiscsResultado(a);
-    let neg2=0, semNota=0, negativaPortugues=false, negativaMatematica=false;
+    const shared=_sgeStatisticsStatus(a,triNum);
+    if(shared)return shared;
+    const dd2=_sgeDiscsResultado(a);
+    let neg2=0,semNota=0,negativaPortugues=false,negativaMatematica=false;
     dd2.forEach(d2=>{
       const n2=getN_map(notasMap,a.id,d2,S.ano);
-      const raw=n2['mt'+triNum];
-      const v=raw===null || raw===undefined || raw==='' ? null : Number(raw);
-      const negativa=v===null || !Number.isFinite(v) || v<10;
-      if(negativa){neg2++;if(v===null || !Number.isFinite(v))semNota++;}
-      if(negativa && _normDisc(d2)==='Língua Portuguesa') negativaPortugues=true;
-      if(negativa && _normDisc(d2)==='Matemática') negativaMatematica=true;
+      let raw=n2['mt'+triNum];
+      if((raw===null||raw===undefined||raw==='')&&(n2['mac'+triNum]!==null&&n2['mac'+triNum]!==undefined&&n2['mac'+triNum]!==''||n2['npt'+triNum]!==null&&n2['npt'+triNum]!==undefined&&n2['npt'+triNum]!==''))raw=calcMT(n2['mac'+triNum],n2['npt'+triNum]);
+      const v=raw===null||raw===undefined||raw===''?null:Number(raw);
+      const negativa=v===null||!Number.isFinite(v)||v<10;
+      if(negativa){neg2++;if(v===null||!Number.isFinite(v))semNota++;}
+      if(negativa&&_normDisc(d2)==='Língua Portuguesa')negativaPortugues=true;
+      if(negativa&&_normDisc(d2)==='Matemática')negativaMatematica=true;
     });
-    if(a.classe!=='9' && a.classe!=='EJA2' && semNota>=5) return 'Desistido/a';
-    return neg2>=3 || (negativaPortugues && negativaMatematica) ? 'Não Apto/a' : 'Apto/a';
+    if(a.classe!=='9'&&a.classe!=='EJA2'&&dd2.length>0&&semNota>=Math.min(5,dd2.length))return 'Desistido/a';
+    return neg2>=3||(negativaPortugues&&negativaMatematica)?'Não Apto/a':'Apto/a';
   }
 
   // ── 1. Situações — Pauta Trimestral (se filtro activo) ou Pauta Geral ──────
-  let apM=0,apF=0,repM=0,repF=0,desM=0,desF=0;
-  const situacoes = {};
+  const count={approved:{M:0,F:0,U:0},review:{M:0,F:0,U:0},failed:{M:0,F:0,U:0},dropout:{M:0,F:0,U:0},deceased:{M:0,F:0,U:0},transferred:{M:0,F:0,U:0}};
+  const situacoes={};
+  const sexOf=a=>{
+    const value=String(a.sexo||a.genero||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toUpperCase();
+    return value==='F'||value.startsWith('FEM')?'F':value==='M'||value.startsWith('MASC')?'M':'U';
+  };
   for(const a of alunos){
     let sit;
-    if(tri){
-      sit = _calcSitTriEst(a, parseInt(tri));
-    } else {
-      // Pauta Geral: usar heurística idêntica à loadPG
-      if(_isDesistidoEst(a)){
-        sit='Desistido/a';
-      } else {
-        sit = await calcSit(a,notas,S.ano);
-        // calcSit pode ainda não detectar via heurística >= 5 — garantir consistência
-        if(sit!=='Desistido/a' && _isDesistidoEst(a)) sit='Desistido/a';
-      }
+    if(tri)sit=_calcSitTriEst(a,parseInt(tri));
+    else{
+      const shared=_sgeStatisticsStatus(a,3);
+      sit=shared||await calcSit(a,notas,S.ano);
     }
-    situacoes[a.id] = sit;
-    const f=a.sexo==='F';
-    if(sit==='Apto/a'){ f?apF++:apM++; }
-    else if(sit==='Desistido/a'){ f?desF++:desM++; }
-    else{ f?repF++:repM++; }
+    situacoes[a.id]=sit;
+    const sex=sexOf(a);
+    if(sit==='Apto/a'||sit==='Transita')count.approved[sex]++;
+    else if(sit==='Desistido/a')count.dropout[sex]++;
+    else if(sit==='Recurso')count.review[sex]++;
+    else if(sit==='Falecido/a')count.deceased[sex]++;
+    else if(sit==='Transferido/a')count.transferred[sex]++;
+    else count.failed[sex]++;
   }
-  const matM=alunos.filter(a=>a.sexo==='M').length, matF=alunos.filter(a=>a.sexo==='F').length;
-  const total=alunos.length, apTot=apM+apF, repTot=repM+repF, desTot=desM+desF;
-  // Avaliados = Matriculados - Desistidos
-  const avalM=matM-(alunos.filter(a=>a.sexo==='M'&&situacoes[a.id]==='Desistido/a').length);
-  const avalF=matF-(alunos.filter(a=>a.sexo==='F'&&situacoes[a.id]==='Desistido/a').length);
-  const avalTot=avalM+avalF;
+  const sum=o=>o.M+o.F+o.U;
+  const mat={M:0,F:0,U:0};
+  ['M','F','U'].forEach(sex=>mat[sex]=count.approved[sex]+count.review[sex]+count.failed[sex]+count.dropout[sex]+count.deceased[sex]);
+  const matM=mat.M,matF=mat.F,matU=mat.U,total=sum(mat);
+  const apM=count.approved.M,apF=count.approved.F,apU=count.approved.U;
+  const repM=count.failed.M,repF=count.failed.F,repU=count.failed.U;
+  const reviewM=count.review.M,reviewF=count.review.F,reviewU=count.review.U;
+  const desM=count.dropout.M,desF=count.dropout.F,desU=count.dropout.U;
+  const deadM=count.deceased.M,deadF=count.deceased.F,deadU=count.deceased.U;
+  const transferM=count.transferred.M,transferF=count.transferred.F,transferU=count.transferred.U;
+  const apTot=sum(count.approved),repTot=sum(count.failed),reviewTot=sum(count.review),desTot=sum(count.dropout);
+  const deadTot=sum(count.deceased),transferTot=sum(count.transferred);
+  const avalM=apM+repM+reviewM,avalF=apF+repF+reviewF,avalU=apU+repU+reviewU,avalTot=avalM+avalF+avalU;
   const taxaAp = avalTot>0 ? Math.round(apTot/avalTot*100) : 0;
 
   // ── 2. KPI Cards ──────────────────────────────────────────────────────────
   const _sv=(id,v)=>{ const el=$(id); if(el) el.textContent=v; };
   _sv('kpi-total', total);
-  _sv('kpi-genero', 'M: '+matM+' · F: '+matF);
+  _sv('kpi-genero', 'M: '+matM+' · F: '+matF+' · S/sexo: '+matU);
   _sv('kpi-taxa-ap', taxaAp+'%');
   _sv('kpi-ap-n', apTot+' aprovados de '+avalTot+' avaliados'+(tri?' ('+tri+'º Trim.)':''));
 
   // Média geral da escola
   let somaMedias=0, nComMedia=0;
   alunos.forEach(a=>{
-    if(situacoes[a.id]==='Desistido/a') return;
+    if(['Desistido/a','Falecido/a','Transferido/a'].includes(situacoes[a.id])) return;
     const mg=calcMediaGeral(a,notasMap,S.ano);
     if(mg>0){ somaMedias+=mg; nComMedia++; }
   });
@@ -10649,11 +10654,15 @@ async function loadEst(options){
   const pct = (n,d) => d>0 ? Math.round(n/d*100)+'%' : '--';
   const tbody=$('est-tbody');
   if(tbody) tbody.innerHTML=[
-    ['Matriculados', matM,  matF,  total,    '100%',              '#2563eb'],
-    ['Avaliados',    avalM, avalF, avalTot,  pct(avalTot,total),  '#7c3aed'],
-    ['Aprovados',    apM,   apF,   apTot,    pct(apTot,avalTot),  '#16a34a'],
-    ['Reprovados',   repM,  repF,  repTot,   pct(repTot,avalTot), '#dc2626'],
-    ['Desistidos',   desM,  desF,  desTot,   pct(desTot,total),   '#d97706'],
+    ['Matriculados',matM,matF,total,'100%','#2563eb'],
+    ['Avaliados',avalM,avalF,avalTot,pct(avalTot,total),'#7c3aed'],
+    ['Aprovados',apM,apF,apTot,pct(apTot,avalTot),'#16a34a'],
+    ['Em Recurso',reviewM,reviewF,reviewTot,pct(reviewTot,avalTot),'#d97706'],
+    ['Reprovados',repM,repF,repTot,pct(repTot,avalTot),'#dc2626'], 
+    ['Desistidos',desM,desF,desTot,pct(desTot,total),'#d97706'],
+    ['Falecidos',deadM,deadF,deadTot,pct(deadTot,total),'#6b7280'],
+    ['Transferidos',transferM,transferF,transferTot,pct(transferTot,total+transferTot),'#0f766e'],
+    ['Sexo não identificado',matU,0,matU,pct(matU,total),'#64748b'],
   ].map(([l,m,f,tot,p,cor])=>`<tr>
     <td><strong style="color:${cor}">${l}</strong></td>
     <td class="tc">${m}</td><td class="tc">${f}</td>
@@ -10676,22 +10685,23 @@ async function loadEst(options){
         </div>
       </div>`;
     };
-    pbEl.innerHTML=barHtml('Masculino',apM,matM,'#3b82f6')+barHtml('Feminino',apF,matF,'#ec4899')+barHtml('Geral',apTot,total,'#22c55e');
+    pbEl.innerHTML=barHtml('Masculino',apM,avalM,'#3b82f6')+barHtml('Feminino',apF,avalF,'#ec4899')+barHtml('Geral',apTot,avalTot,'#22c55e');
   }
 
   // ── 4. Gráfico aprovação ──────────────────────────────────────────────────
   destroyChart('est-ch-ap');
-  const rawAp=[[apM,repM,desM],[apF,repF,desF]];
+  const rawAp=[[apM,reviewM,repM,desM,deadM,transferM],[apF,reviewF,repF,desF,deadF,transferF],[apU,reviewU,repU,desU,deadU,transferU]];
   window._estChApRaw=rawAp;
   const ct1=$('est-ch-ap');
   if(typeof Chart === 'function' && ct1){
     const ch=new Chart(ct1,{
       type:'bar',
       data:{
-        labels:['Aprovados','Reprovados','Desistidos'],
+        labels:['Aprovados','Em Recurso','Reprovados','Desistidos','Falecidos','Transferidos'], 
         datasets:[
           {label:'Masc.',data:rawAp[0],backgroundColor:'rgba(59,130,246,.75)',borderRadius:5},
-          {label:'Fem.', data:rawAp[1],backgroundColor:'rgba(236,72,153,.75)',borderRadius:5}
+          {label:'Fem.',data:rawAp[1],backgroundColor:'rgba(236,72,153,.75)',borderRadius:5},
+          {label:'Sexo n/d',data:rawAp[2],backgroundColor:'rgba(100,116,139,.75)',borderRadius:5}
         ]
       },
       options:{
@@ -10707,19 +10717,13 @@ async function loadEst(options){
   destroyChart('est-ch-evolucao');
   const evolData=[];
   for(let tri_i=1;tri_i<=3;tri_i++){
-    let ap_i=0;
+    let ap_i=0,eval_i=0;
     alunos.forEach(a=>{
-      const dd2=discs(a); let neg=0,sem=0;
-      dd2.forEach(d=>{
-        const n=getN_map(notasMap,a.id,d,S.ano);
-        const v=n['mt'+tri_i];
-        if(v===null){sem++;return;}
-        if(v<10) neg++;
-      });
-      if(sem>=dd2.length) return; // desistido
-      if(neg===0) ap_i++;
+      const status=_calcSitTriEst(a,tri_i);
+      if(status==='Apto/a')ap_i++;
+      if(status==='Apto/a'||status==='Não Apto/a'||status==='Recurso')eval_i++;
     });
-    evolData.push(alunos.length>0?Math.round(ap_i/alunos.length*100):0);
+    evolData.push(eval_i?Math.round(ap_i/eval_i*100):0);
   }
   const ctEv=$('est-ch-evolucao');
   if(typeof Chart === 'function' && ctEv) charts['est-ch-evolucao']=new Chart(ctEv,{
@@ -10742,18 +10746,28 @@ async function loadEst(options){
   });
 
   // ── 6. Estatísticas por disciplina ───────────────────────────────────────
-  const dd = alunos.length>0 ? discs(alunos[0]) : [...DISC_BASE,'Língua Inglesa'];
+  const dd=alunos.length>0?_sgeDiscsResultado(alunos[0]):[...DISC_BASE,'Língua Inglesa'];
   const discStats = dd.map(d=>{
     let valsT1=[],valsT2=[],valsT3=[],valsFin=[];
     let best=null,worst=null,pos=0,neg=0;
     alunos.forEach(a=>{
-      if(situacoes[a.id]==='Desistido/a') return;
+      if(['Desistido/a','Falecido/a','Transferido/a'].includes(situacoes[a.id])) return;
       const n=getN_map(notasMap,a.id,d,S.ano);
-      if(n.mt1!==null) valsT1.push(n.mt1);
-      if(n.mt2!==null) valsT2.push(n.mt2);
-      if(n.mt3!==null) valsT3.push(n.mt3);
-      const mfdFinal=calcMFD(n.mt1,n.mt2,n.mt3);
-      let v = tri ? n['mt'+tri] : _sgeNotaFinalOficial(a,d,n,S.ano,mfdFinal,a.classe==='9'||a.classe==='EJA2');
+      const markFor=triNum=>{
+        let raw=n['mt'+triNum];
+        if(raw===null||raw===undefined||raw===''){
+          const mac=n['mac'+triNum],npt=n['npt'+triNum];
+          if((mac!==null&&mac!==undefined&&mac!=='')||(npt!==null&&npt!==undefined&&npt!==''))raw=calcMT(mac,npt);
+        }
+        if(raw===null||raw===undefined||raw==='')return null;
+        const number=Number(raw);return Number.isFinite(number)?number:null;
+      };
+      const mt1=markFor(1),mt2=markFor(2),mt3=markFor(3);
+      if(mt1!==null)valsT1.push(mt1);
+      if(mt2!==null)valsT2.push(mt2);
+      if(mt3!==null)valsT3.push(mt3);
+      const mfdFinal=calcMFD(mt1,mt2,mt3);
+      let v=tri?markFor(Number(tri)):_sgeNotaFinalOficial(a,d,n,S.ano,mfdFinal,a.classe==='9'||a.classe==='EJA2');
       if(v!==null){
         valsFin.push(v);
         if(v>=10) pos++; else neg++;
@@ -10821,7 +10835,7 @@ async function loadEst(options){
   const riscoCount=$('est-risco-count');
   const riscoAlunos=[];
   alunos.forEach(a=>{
-    if(situacoes[a.id]==='Desistido/a') return;
+    if(['Desistido/a','Falecido/a','Transferido/a'].includes(situacoes[a.id])) return;
     const dd2=discs(a); let neg=0;
     dd2.forEach(d=>{
       const n=getN_map(notasMap,a.id,d,S.ano);
