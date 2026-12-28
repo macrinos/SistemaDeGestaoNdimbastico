@@ -218,18 +218,18 @@
   function quarterlyStatusFromNegatives(count, negativePortuguese, negativeMathematics) {
     return count >= 3 || (negativePortuguese && negativeMathematics) ? 'Não Apto/a' : 'Apto/a';
   }
-  function groupOverrides(group, tri, notes, offset, includeSignatures, school) {
+  function groupOverrides(group, tri, notes, offset, includeSignatures, school, blockedStudentIds) {
     const out=headerOverrides(group,tri,window.S?.ano||'',school);
     const disciplines=group.disciplinas.slice(0,12);
     for(let i=0;i<60;i++)for(let c=1;c<=17;c++)out[colLetters(c)+(18+i)]='';
     group.alunos.slice(offset,offset+60).forEach((student,i)=>{
       const row=18+i,isDrop=typeof window._sgeAlunoDesistidoPorNotas==='function'&&window._sgeAlunoDesistidoPorNotas(student,disciplines,notes,window.S.ano,false);
       const showDrop=window._sgeMostrarNotasDesistidos===true;
-      out['A'+row]=offset+i+1;out['B'+row]=student.nome||'';
+      const blocked=blockedStudentIds&&blockedStudentIds.has(String(student.id));out['A'+row]=offset+i+1;out['B'+row]=(student.nome||'')+(blocked?' — Contactar a Secretaria':'');
       let sum=0,hasMark=false,negativeCount=0,negativePortuguese=false,negativeMathematics=false;
       for(let d=0;d<12;d++){
         const col=colLetters(3+d),disc=disciplines[d];let value='';
-        if(disc&&(!isDrop||showDrop)){
+        if(!blocked&&disc&&(!isDrop||showDrop)){
           const note=window.getN(notes,student.id,disc,window.S.ano)||{},raw=note['mt'+tri];
           const hasRaw=raw!==null&&raw!==undefined&&raw!=='';
           const n=hasRaw?Number(raw):NaN;
@@ -240,7 +240,7 @@
         }else if(disc){negativeCount++;if(disc==='Língua Portuguesa')negativePortuguese=true;if(disc==='Matemática')negativeMathematics=true;}
         out[col+row]=value;
       }
-      const status=isDrop?'Desistido/a':quarterlyStatusFromNegatives(negativeCount,negativePortuguese,negativeMathematics);
+      const status=blocked?'Contactar a Secretaria':(isDrop?'Desistido/a':quarterlyStatusFromNegatives(negativeCount,negativePortuguese,negativeMathematics));
       out['O'+row]=status;
       out['P'+row]=student.genero||student.sexo||student.sex||'';
       out['Q'+row]=hasMark?new Intl.NumberFormat('pt-PT',{minimumFractionDigits:2,maximumFractionDigits:2}).format(sum/12):'';
@@ -248,7 +248,7 @@
     if(!includeSignatures){out.A80='';out.K80='';}
     return out;
   }
-  function groupOverridesExport(group, tri, notes, includeSignatures, school, negativeRefs, positiveRefs, statusBlueRefs, statusRedRefs, mftBlueRefs, mftRedRefs) {
+  function groupOverridesExport(group, tri, notes, includeSignatures, school, negativeRefs, positiveRefs, statusBlueRefs, statusRedRefs, mftBlueRefs, mftRedRefs, blockedStudentIds) {
     const extraRows=Math.max(0,group.alunos.length-60),footerRow=80+extraRows;
     const out=headerOverrides(group,tri,window.S?.ano||'',school,footerRow);
     const disciplines=group.disciplinas.slice(0,12);
@@ -256,7 +256,7 @@
     group.alunos.forEach((student,i)=>{
       const row=18+i,isDrop=typeof window._sgeAlunoDesistidoPorNotas==='function'&&window._sgeAlunoDesistidoPorNotas(student,disciplines,notes,window.S.ano,false);
       const showDrop=window._sgeMostrarNotasDesistidos===true;
-      out['A'+row]=i+1;out['B'+row]=student.nome||'';
+      const blocked=blockedStudentIds&&blockedStudentIds.has(String(student.id));out['A'+row]=i+1;out['B'+row]=(student.nome||'')+(blocked?' — Contactar a Secretaria':'');
       let sum=0,hasMark=false,negativeCount=0,negativePortuguese=false,negativeMathematics=false;
       for(let d=0;d<12;d++){
         const col=colLetters(3+d),disc=disciplines[d];let value='';
@@ -287,8 +287,8 @@
     if(images['image2.png']) html+='<img class="model-img img-two" src="'+images['image2.png']+'" alt="">';
     return html;
   }
-  function renderPage(template, group, tri, notes, school, offset, last) {
-    const overrides=groupOverrides(group,tri,notes,offset,last,school);
+  function renderPage(template, group, tri, notes, school, offset, last, blockedStudentIds) {
+    const overrides=groupOverrides(group,tri,notes,offset,last,school,blockedStudentIds);
     const rows=buildRows(template,1,17,overrides,['A7'])+buildRows(template,18,77,overrides)+(last?buildRows(template,78,80,overrides,['B80']):'');
     const totalWidth=Array.from({length:17},(_,i)=>colWidth(template,i+1)).reduce((a,b)=>a+b,0);
     const cols=Array.from({length:17},(_,i)=>{
@@ -337,7 +337,7 @@
       return g;
     }).sort((a,b)=>collator.compare(a.classe,b.classe)||collator.compare(a.turma,b.turma));
   }
-  async function printGroups(win, groups, tri, notes) {
+  async function printGroups(win, groups, tri, notes, blockedStudentIds) {
     if(!groups.length) throw new Error('Não existem turmas com alunos para imprimir.');
     const template=await loadTemplate(), school=schoolInfo();
     const pages=[];
@@ -345,7 +345,7 @@
       if(!group.disciplinas.length) throw new Error('A turma '+group.classe+' / '+group.turma+' não tem disciplinas configuradas.');
       if(group.disciplinas.length>12) throw new Error('A turma '+group.classe+' / '+group.turma+' tem mais de 12 disciplinas; o modelo oficial só comporta 12.');
       const pageCount=Math.ceil(group.alunos.length/60);
-      for(let page=0;page<pageCount;page++) pages.push(renderPage(template,group,tri,notes,school,page*60,page===pageCount-1));
+      for(let page=0;page<pageCount;page++) pages.push(renderPage(template,group,tri,notes,school,page*60,page===pageCount-1,blockedStudentIds));
     }
     const html='<!doctype html><html lang="pt"><head><meta charset="utf-8"><title>Pautas Trimestrais</title><style>'+css()+'</style></head><body>'+pages.join('')+
       '<script>window.addEventListener("load",function(){setTimeout(function(){window.focus();window.print();},350);});window.onafterprint=function(){window.close();};<\/script></body></html>';
@@ -562,11 +562,12 @@
     if (!classe || !turma) throw new Error('Seleccione a classe e a turma antes de exportar.');
     const group = groups.find(g => g.classe === classe && g.turma === turma);
     if (!group) throw new Error('Não existem alunos nesta classe e turma.');
+    let blockedStudentIds = new Set();
     if (paidOnly) {
       if (!window.SGEFinancialMap) throw new Error('O Mapa Financeiro não está disponível neste dispositivo.');
-      group.alunos = await window.SGEFinancialMap.filterPaidStudents(group.alunos, tri);
-      if (!group.alunos.length) throw new Error('Nenhum aluno desta turma tem pagamento confirmado no ' + tri + 'º trimestre.');
-      group.disciplinas = window.discs(group.alunos[0]) || [];
+      const paidStudents = await window.SGEFinancialMap.filterPaidStudents(group.alunos, tri);
+      const paidIds = new Set(paidStudents.map(student => String(student.id)));
+      blockedStudentIds = new Set(group.alunos.filter(student => !paidIds.has(String(student.id))).map(student => String(student.id)));
     }
     if (!group.disciplinas.length) throw new Error('A turma seleccionada não tem disciplinas configuradas.');
     if (group.disciplinas.length > 12) throw new Error('A turma seleccionada tem mais de 12 disciplinas; o modelo oficial só comporta 12.');
@@ -583,7 +584,7 @@
     template.zip.file('xl/_rels/workbook.xml.rels',new XMLSerializer().serializeToString(relsDoc));
     template.zip.file('[Content_Types].xml',new XMLSerializer().serializeToString(typesDoc));
     const negativeRefs=[],positiveRefs=[],statusBlueRefs=[],statusRedRefs=[],mftBlueRefs=[],mftRedRefs=[];
-    const overrides=groupOverridesExport(group,tri,notes,true,schoolInfo(),negativeRefs,positiveRefs,statusBlueRefs,statusRedRefs,mftBlueRefs,mftRedRefs);
+    const overrides=groupOverridesExport(group,tri,notes,true,schoolInfo(),negativeRefs,positiveRefs,statusBlueRefs,statusRedRefs,mftBlueRefs,mftRedRefs,blockedStudentIds);
     const styleCache={fonts:new Map(),styles:new Map()};
     Object.entries(overrides).forEach(([ref,value])=>setXlsxCell(template.sheetDoc,ref,value,template));
     stripConditionalFormatting(template.sheetDoc);
@@ -768,7 +769,7 @@
         if(!c||!t) throw new Error('Seleccione a classe e a turma antes de imprimir.');
         const group=groups.find(g=>g.classe===c&&g.turma===t);
         if(!group) throw new Error('Não existem alunos nesta classe e turma.');
-        await printGroups(win,[group],tri,notes);
+        await printGroups(win,[group],tri,notes,blockedStudentIds);
       }else{
         await printGroups(win,groups,tri,notes);
       }
