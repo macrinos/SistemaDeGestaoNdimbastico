@@ -2428,6 +2428,7 @@
     const trimestre = Number(opts.trimestre || 1);
     const user = window.currentUser || null;
     const kind = paidOnly ? 'vetada' : 'normal';
+    if (paidOnly && localStorage.getItem(window._sgeProjectStorageKey('sge_adm_vetacao_financeira')) === 'false') { toast('A vetação financeira está desactivada. Active-a nas Definições antes de gerar uma pauta vetada.', 'warning'); return; }
     if (!user || (user.role !== 'admin' && !(user.role === 'teacher' && window.SGEFinancialMap && window.SGEFinancialMap.canExport(kind)))) {
       toast('A exportação desta pauta não está autorizada pelo Administrador VIP.', 'error');
       return;
