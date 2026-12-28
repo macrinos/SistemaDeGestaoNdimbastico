@@ -335,7 +335,7 @@
       g.alunos=window.sgeOrdenarAlunosPorLista(g.alunos);
       g.disciplinas=window.discs(g.alunos[0]) || [];
       if (['EJA1','EJA2'].includes(g.classe)) {
-        g.disciplinas=g.disciplinas.filter(d=>!/^(?:ed\\.?\\s*f[ií]sica|educa[cç][aã]o\\s*f[ií]sica)$/i.test(String(d||'').trim()));
+        g.disciplinas=g.disciplinas.filter(d=>!/^(?:ed\.?\s*f[ií]sica|educ\.?\s*f[ií]sica|educa[cç][aã]o\s*f[ií]sica)$/i.test(String(d||'').trim()));
       }
       return g;
     }).sort((a,b)=>collator.compare(a.classe,b.classe)||collator.compare(a.turma,b.turma));
