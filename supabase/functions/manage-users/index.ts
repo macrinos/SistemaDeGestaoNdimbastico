@@ -702,50 +702,59 @@ Deno.serve(async(req:Request)=>{
    const {data:row,error:rosterError}=await db.from("teachers").select("data").eq("id","main").maybeSingle();
    if(rosterError)throw rosterError;
    const roster=row?.data;
-   if(!roster||!Array.isArray(roster.profs)||!Array.isArray(roster.forcaTrabalho))
-    return response(400,{error:"A lista da Força de Trabalho não está disponível ou tem uma estrutura inválida. Nenhuma conta foi eliminada."});
+   const resolved=resolveGeneratedAccountRoster(roster);
+   if(!resolved)return response(400,{error:"A Força de Trabalho está incompleta ou inconsistente. Actualize os vínculos dos professores e os nomes dos funcionários antes de eliminar contas. Nenhuma conta foi eliminada."});
    const candidates:any[]=[];
-   for(const teacher of roster.profs){
-    if(!teacher|| (teacher.func&&teacher.func!=="Professor"))continue;
-    const id=str(teacher.authUserId,80);
-    if(id)candidates.push({id,kind:"teacher",name:str(teacher.nome,160),expectedRole:"teacher",teacherId:String(teacher.id)});
+   for(const teacher of resolved.teachers){
+    const teacherId=str(teacher.id,80),name=str(teacher.nome,160);
+    if(!teacherId||!name)return response(400,{error:"Foi encontrado um professor sem identificador ou nome válido. Nenhuma conta foi eliminada."});
+    candidates.push({kind:"teacher",name,expectedRole:"teacher",teacherId});
    }
-   for(const staff of roster.forcaTrabalho){
-    if(!staff||!["Direcção do Colégio","Pessoal administrativo"].includes(String(staff.grupo||"")))continue;
-    const id=str(staff.authUserId,80);
+   const staffKeys=new Set<string>();
+   for(const staff of resolved.staff){
+    const name=str(staff.nome,160);
     const expectedRole=staff.grupo==="Direcção do Colégio"?"director":"admin";
-    if(id)candidates.push({id,kind:"staff",name:str(staff.nome,160),expectedRole,teacherId:""});
+    const key=expectedRole+"|"+normalizedPersonName(name);
+    if(!name||staffKeys.has(key))return response(409,{error:"Existem funcionários com nomes repetidos ou inválidos na Força de Trabalho. Nenhuma conta foi eliminada."});
+    staffKeys.add(key);
+    candidates.push({kind:"staff",name,expectedRole,teacherId:""});
    }
-   const byId=new Map<string,any>();
+   const {data:profiles,error:profilesError}=await db.from("profiles").select("id,email,role,teacher_id,full_name,status").in("role",["teacher","director","admin"]);
+   if(profilesError)throw profilesError;
+   const matched:any[]=[],claimedIds=new Set<string>();
+   let skipped=0;
    for(const candidate of candidates){
-    const previous=byId.get(candidate.id);
-    if(previous&&(previous.kind!==candidate.kind||previous.expectedRole!==candidate.expectedRole||previous.teacherId!==candidate.teacherId||normalizedPersonName(previous.name)!==normalizedPersonName(candidate.name)))
-     return response(409,{error:"O mesmo identificador de conta está associado a mais de um registo operacional ou a nomes diferentes. Nenhuma conta foi eliminada."});
-    byId.set(candidate.id,candidate);
+    const matches=(Array.isArray(profiles)?profiles:[]).filter((profile:any)=>candidate.kind==="teacher"
+     ?profile.role==="teacher"&&String(profile.teacher_id||"")===candidate.teacherId
+     :profile.role===candidate.expectedRole&&(profile.teacher_id===null||profile.teacher_id===undefined)&&normalizedPersonName(profile.full_name)===normalizedPersonName(candidate.name));
+    if(matches.length>1)return response(409,{error:"Foi encontrada mais de uma conta para um registo da Força de Trabalho ("+candidate.name+"). Nenhuma conta foi eliminada."});
+    if(!matches.length){skipped++;continue;}
+    const profile=matches[0],id=String(profile.id||"");
+    if(!id||claimedIds.has(id))return response(409,{error:"Uma conta está associada a mais de um registo operacional. Nenhuma conta foi eliminada."});
+    claimedIds.add(id);
+    matched.push({candidate,profile});
    }
    const authUsers=await listAllAuthUsers(db.auth.admin,1000);
    const authById=new Map<string,any>(authUsers.map((user:any):[string,any]=>[String(user.id),user]));
-   let deletedTeachers=0,deletedStaff=0,skipped=0;
+   let deletedTeachers=0,deletedStaff=0;
    const failed:any[]=[];
-   for(const candidate of byId.values()){
-    const id=candidate.id;
+   for(const item of matched){
+    const candidate=item.candidate,profile=item.profile,id=String(profile.id);
     try{
      const authUser=authById.get(id);
-     const {data:profile,error:profileError}=await db.from("profiles").select("id,email,role,teacher_id,full_name,status").eq("id",id).maybeSingle();
-     if(profileError)throw profileError;
-     if(!authUser||!profile){skipped++;continue;}
+     if(!authUser){skipped++;continue;}
      if(id===String(actor.id)||isActiveVipProfile(profile,id,authUser.email)){skipped++;continue;}
      const roleMatches=profile.role===candidate.expectedRole;
      const teacherMatches=candidate.kind==="teacher"
       ?String(profile.teacher_id||"")===candidate.teacherId
       :profile.teacher_id===null||profile.teacher_id===undefined;
-     const nameMatches=normalizedPersonName(profile.full_name)===normalizedPersonName(candidate.name);
+     const staffNameMatches=candidate.kind!=="staff"||normalizedPersonName(profile.full_name)===normalizedPersonName(candidate.name);
      const emailMatches=str(profile.email,254).toLowerCase()===str(authUser.email,254).toLowerCase();
-     if(!roleMatches||!teacherMatches||!nameMatches||!emailMatches){skipped++;continue;}
+     if(!roleMatches||!teacherMatches||!staffNameMatches||!emailMatches){skipped++;continue;}
      const snapshots=await readAccountSnapshots(db,id);
      try{
-      for(const item of [snapshots[1],snapshots[0],snapshots[2]]){
-       const result=await db.from(item.table).delete().eq(item.key,id);
+      for(const snapshot of [snapshots[1],snapshots[0],snapshots[2]]){
+       const result=await db.from(snapshot.table).delete().eq(snapshot.key,id);
        if(result.error)throw result.error;
       }
      }catch(error){
