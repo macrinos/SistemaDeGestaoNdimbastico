@@ -16778,6 +16778,15 @@ function _sgeAgendarAutoSavePermissoes() {
 }
 
 function bindControlTab() {
+  const vetacaoInicial = localStorage.getItem(window._sgeProjectStorageKey('sge_adm_vetacao_financeira')) !== 'false';
+  ['btn-toggle-vetacao-financeira','btn-toggle-vetacao-financeira-def'].forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.dataset.active = String(vetacaoInicial);
+    el.setAttribute('aria-pressed', String(vetacaoInicial));
+    el.textContent = vetacaoInicial ? '🔒 Vetar: Activado' : '🔓 Vetar: Desactivado';
+    el.style.background = vetacaoInicial ? '#b45309' : '#64748b';
+  });
   const btnSalvarCtrl = document.getElementById('btn-salvar-controlo');
   if (btnSalvarCtrl) {
     // O botão fica como alternativa manual; a gravação normal é automática.
