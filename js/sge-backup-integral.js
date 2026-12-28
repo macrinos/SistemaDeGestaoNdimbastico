@@ -504,7 +504,7 @@
     };
     for (const [path,content] of Object.entries(files)) {
       const value = JSON.parse(content);
-      const records = Array.isArray(value) ? value.length : Object.values(value || {}).reduce((n,rows)=>n+(Array.isArray(rows)?rows.length:0),0);
+      const records = Array.isArray(value) ? value.length : Object.entries(value || {}).reduce((n,[name,rows])=>n+(Array.isArray(rows)?rows.length:(name==='local_storage'&&rows&&typeof rows==='object'?Object.keys(rows).length:0)),0);
       manifest.files[path]={records,sha256:await sha(content)};
     }
     manifest.excluded_tables = EXCLUDED_TABLES;
@@ -1003,7 +1003,7 @@
       const content=await entry.async('string');
       if(await sha(content)!==meta.sha256) throw new Error('Falha SHA-256: '+path);
       const value=JSON.parse(content);
-      const actualRecords=Array.isArray(value)?value.length:Object.values(value||{}).reduce((n,rows)=>n+(Array.isArray(rows)?rows.length:0),0);
+      const actualRecords=Array.isArray(value)?value.length:Object.entries(value||{}).reduce((n,[name,rows])=>n+(Array.isArray(rows)?rows.length:(name==='local_storage'&&rows&&typeof rows==='object'?Object.keys(rows).length:0)),0);
       if(Number.isFinite(Number(meta.records))&&actualRecords!==Number(meta.records)) throw new Error('Contagem divergente no manifesto: '+path+' ('+actualRecords+'/'+meta.records+').');
       if(containsSecretKeys(value)) throw new Error('O ZIP contém campos de credenciais ou segredos em '+path+'. Importação cancelada para proteger as contas.');
       parsed[path]=value;
@@ -1044,13 +1044,15 @@
         const saved=await recoveryCount(recovery,'chunks',archiveId);
         if(saved!==chunks.length) throw new Error('A validação da área local de recuperação falhou ('+saved+'/'+chunks.length+' blocos).');
         const supportedRemoteTables=new Set(TABLES.filter(([name])=>!OMIT_TABLES.has(name)).map(([name])=>name));
-        const unknownRemoteTables=(Array.isArray(manifest.remote_tables)?manifest.remote_tables:[])
-          .map(item=>item&&item.name).filter(name=>typeof name==='string'&&!supportedRemoteTables.has(name));
+        const declaredRemoteTables=new Set((Array.isArray(manifest.remote_tables)?manifest.remote_tables:[]).map(item=>item&&item.name).filter(name=>typeof name==='string'));
+        const unknownRemoteTables=Array.from(declaredRemoteTables).filter(name=>!supportedRemoteTables.has(name));
+        const missingRemoteTables=manifest.schema_version==='3.0.0'
+          ? Array.from(supportedRemoteTables).filter(name=>!declaredRemoteTables.has(name)) : [];
         const knownArchivePaths=new Set(['dados/indexeddb-local.json','dados/storage-assets.json',
           ...Array.from(supportedRemoteTables,name=>'dados/'+name+'.json')]);
         const unmappedArchiveFiles=Object.keys(parsed).filter(path=>!knownArchivePaths.has(path));
         report={
-          archiveId,createdAt:now(),manifest,unknownRemoteTables,unmappedArchiveFiles,
+          archiveId,createdAt:now(),manifest,unknownRemoteTables,missingRemoteTables,unmappedArchiveFiles,
           localImport:'complete_recovery_archive',operationalRestore:'in_progress',
           remoteRestore:'not_performed',
           remoteRestoreReason:'O restauro remoto requer diagnóstico de esquema, permissões RLS, dependências e confirmação transaccional; não foi executada qualquer escrita remota.',
@@ -1224,10 +1226,10 @@
       for(const store of coreStores.concat(['cfg','sync_queue','sync_deletions'])) {
         try { report.operationalStoresRestored[store]=(await window.dbAllStrict(store)).length; } catch(_) { report.operationalStoresRestored[store]=null; }
       }
-      report.operationalRestore=(report.localAdditionalStoresUnavailable.length||report.unknownRemoteTables.length||report.unmappedArchiveFiles.length)?'completed_with_unrestored_archive_content':'completed';
+      report.operationalRestore=(report.localAdditionalStoresUnavailable.length||report.unknownRemoteTables.length||report.missingRemoteTables.length||report.unmappedArchiveFiles.length)?'completed_with_unrestored_archive_content':'completed';
       await recoveryPut(recovery,'imports',{id:archiveId,...report});
-      toast('ZIP validado e guardado integralmente na área local de recuperação. A reposição operacional local foi aplicada.'+((report.localAdditionalStoresUnavailable.length||report.unknownRemoteTables.length||report.unmappedArchiveFiles.length)?' Há conteúdo sem mapeamento operacional (stores: '+report.localAdditionalStoresUnavailable.length+', tabelas: '+report.unknownRemoteTables.length+', ficheiros: '+report.unmappedArchiveFiles.length+'); permanece preservado no arquivo de recuperação.':'')+(userEmailConflicts.length?' Foram ignorados '+userEmailConflicts.length+' registo(s) de utilizador com emails duplicados; as contas existentes foram preservadas. Consulte o relatório.':''),'success');
-      if (manifest.schema_version === '3.0.0' && manifest.schema_snapshot) {
+      toast('ZIP validado e guardado integralmente na área local de recuperação. A reposição operacional local foi aplicada.'+((report.localAdditionalStoresUnavailable.length||report.unknownRemoteTables.length||report.missingRemoteTables.length||report.unmappedArchiveFiles.length)?' Há conteúdo sem mapeamento operacional (stores: '+report.localAdditionalStoresUnavailable.length+', tabelas desconhecidas: '+report.unknownRemoteTables.length+', tabelas em falta: '+report.missingRemoteTables.length+', ficheiros: '+report.unmappedArchiveFiles.length+'); permanece preservado no arquivo de recuperação.':'')+(userEmailConflicts.length?' Foram ignorados '+userEmailConflicts.length+' registo(s) de utilizador com emails duplicados; as contas existentes foram preservadas. Consulte o relatório.':''),'success');
+      if (manifest.schema_version === '3.0.0' && manifest.schema_snapshot && !report.missingRemoteTables.length && !report.unknownRemoteTables.length) {
         try {
           updateProgress('A preparar restauro remoto','A verificar estado, permissões e tabelas',66);
           const remote = await restoreRemote(manifest,parsed,{archiveId});
@@ -1272,6 +1274,12 @@
           }).catch(()=>{});
           toast('A recuperação local foi concluída, mas ocorreu uma falha durante o restauro remoto. Consulte o estado do processo antes de repetir: ' + report.remoteRestoreReason,'warning');
         }
+      }
+      if (manifest.schema_version === '3.0.0' && manifest.schema_snapshot && (report.missingRemoteTables.length || report.unknownRemoteTables.length)) {
+        report.remoteRestore='blocked_incomplete_table_set';
+        report.remoteRestoreReason='O ZIP não contém exactamente o conjunto de tabelas compatível com esta versão. Nenhuma escrita remota foi iniciada; todo o conteúdo continua preservado na área de recuperação.';
+        await recoveryPut(recovery,'imports',{id:archiveId,...report});
+        toast('Restauro remoto bloqueado: o ZIP tem tabelas em falta ou desconhecidas. Os dados permanecem preservados na área de recuperação.','warning');
       }
       const remoteCommitted=report.remoteRestore==='committed'||report.remoteRestore==='committed_with_asset_errors';
       if(!remoteCommitted&&restoredNotesForSync.length) {
