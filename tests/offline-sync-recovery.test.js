@@ -88,7 +88,7 @@ test('o módulo de professores não reutiliza nem publica o roster antigo', () =
 });
 
 test('o Service Worker guarda páginas e recursos do módulo de professores depois de os carregar', () => {
-  assert.match(teachers, /Sistema_Gestao_Professores \(11\)\.html/);
+  assert.match(app, /encodeURIComponent\('Sistema_Gestao_Professores \(11\)\.html'\)/);
   assert.match(teachers, /mammoth@1\.6\.0/);
   assert.match(sw, /req\.mode === 'navigate'[\s\S]*?caches\.open\(CACHE_PAGES\)\.then\(function\(c\) \{ c\.put\(req, clone\); \}\)/);
   assert.ok(sw.includes('const isStatic = /\\.(js|css|woff2?'));
