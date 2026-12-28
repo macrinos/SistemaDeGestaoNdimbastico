@@ -378,15 +378,84 @@
         (schemaResponse.data && schemaResponse.data.error || schemaResponse.error && schemaResponse.error.message || 'resposta inválida'));
     }
     const schemaSnapshot = schemaResponse.data.schema_snapshot;
-    const assetResponse = await sb.functions.invoke('sge-backup-integral', {body:{action:'export_storage_assets'}});
-    if (assetResponse.error || !assetResponse.data || !Array.isArray(assetResponse.data.assets)) {
-      throw new Error('Não foi possível exportar os recursos escolares do Storage: ' +
-        (assetResponse.data && assetResponse.data.error || assetResponse.error && assetResponse.error.message || 'resposta inválida'));
+    const storageAssets=[];
+    let storageCursor={asset_index:0,byte_offset:0};
+    let currentAsset=null;
+    let storageComplete=false;
+    let storageTotalAssets=null,storageTotalBytes=null;
+    let storageChunks=0;
+    while(!storageComplete){
+      const storageResponse=await sb.functions.invoke('sge-backup-integral',{
+        body:{action:'export_storage_assets',cursor:storageCursor}
+      });
+      if(storageResponse.error||!storageResponse.data||!storageResponse.data.chunk&&storageResponse.data.complete!==true){
+        throw new Error('Não foi possível exportar os recursos Storage: '+
+          (storageResponse.data&&storageResponse.data.error||storageResponse.error&&storageResponse.error.message||'resposta inválida'));
+      }
+      const data=storageResponse.data;
+      if(!Number.isSafeInteger(Number(data.total_assets))||Number(data.total_assets)<0||
+         !Number.isSafeInteger(Number(data.total_bytes))||Number(data.total_bytes)<0||Number(data.total_bytes)>50*1024*1024){
+        throw new Error('O inventário de recursos Storage devolveu limites inválidos.');
+      }
+      if(storageTotalAssets===null){storageTotalAssets=Number(data.total_assets);storageTotalBytes=Number(data.total_bytes);}
+      else if(storageTotalAssets!==Number(data.total_assets)||storageTotalBytes!==Number(data.total_bytes)){
+        throw new Error('O inventário Storage mudou durante a exportação. Backup interrompido.');
+      }
+      const chunk=data.chunk;
+      if(chunk){
+        if(!['school-assets','academic-year-archives'].includes(chunk.bucket)||
+           typeof chunk.path!=='string'||!chunk.path||!Number.isSafeInteger(Number(chunk.size))||
+           Number(chunk.size)<0||Number(chunk.size)>10*1024*1024||
+           !Number.isSafeInteger(Number(chunk.offset))||Number(chunk.offset)<0||
+           typeof chunk.base64!=='string'||!Number.isSafeInteger(storageCursor.asset_index)||
+           Number(chunk.offset)!==Number(storageCursor.byte_offset)){
+          throw new Error('Foi recebido um bloco Storage inválido.');
+        }
+        if(!currentAsset){
+          if(Number(chunk.offset)!==0)throw new Error('O primeiro bloco de um ficheiro Storage está incompleto.');
+          currentAsset={bucket:chunk.bucket,path:chunk.path,content_type:String(chunk.content_type||'application/octet-stream'),
+            size:Number(chunk.size),base64:'',nextOffset:0};
+        }
+        if(currentAsset.bucket!==chunk.bucket||currentAsset.path!==chunk.path||
+           currentAsset.size!==Number(chunk.size)||currentAsset.nextOffset!==Number(chunk.offset)){
+          throw new Error('A sequência de blocos Storage não corresponde ao ficheiro actual.');
+        }
+        currentAsset.base64+=chunk.base64;
+        const decodedBytes=atob(chunk.base64).length;
+        currentAsset.nextOffset+=decodedBytes;
+        if(currentAsset.nextOffset>currentAsset.size)throw new Error('Os blocos Storage excedem o tamanho declarado.');
+        if(chunk.complete){
+          if(currentAsset.nextOffset!==currentAsset.size)throw new Error('O ficheiro Storage terminou antes do tamanho declarado.');
+          storageAssets.push({bucket:currentAsset.bucket,path:currentAsset.path,content_type:currentAsset.content_type,
+            size:currentAsset.size,base64:currentAsset.base64});
+          currentAsset=null;
+        }
+      }
+      storageComplete=data.complete===true;
+      if(!storageComplete){
+        const next=data.next_cursor;
+        if(!next||!Number.isSafeInteger(Number(next.asset_index))||!Number.isSafeInteger(Number(next.byte_offset))||
+           (Number(next.asset_index)===Number(storageCursor.asset_index)&&Number(next.byte_offset)<=Number(storageCursor.byte_offset))){
+          throw new Error('O cursor de continuação Storage é inválido ou não avançou.');
+        }
+        storageCursor={asset_index:Number(next.asset_index),byte_offset:Number(next.byte_offset)};
+      }else if(currentAsset){
+        throw new Error('A exportação terminou com um ficheiro Storage incompleto.');
+      }
+      storageChunks++;
+      updateProgress('A exportar ficheiros Storage',
+        storageAssets.length.toLocaleString('pt-PT')+'/'+storageTotalAssets.toLocaleString('pt-PT')+' ficheiros · bloco '+storageChunks.toLocaleString('pt-PT'),
+        3+2*(storageTotalAssets?storageAssets.length/storageTotalAssets:1));
+      if(storageChunks>1000)throw new Error('A exportação Storage excedeu o limite de blocos de segurança.');
+    }
+    if(storageAssets.length!==storageTotalAssets||
+       storageAssets.reduce((sum,item)=>sum+Number(item.size||0),0)!==storageTotalBytes){
+      throw new Error('A contagem final dos recursos Storage não corresponde ao inventário confirmado.');
     }
     const files = {}, counts = {}, errors = [], localPendingCounts = {}, localPendingConflicts = [];
     const tableList = TABLES.filter(([name]) => !OMIT_TABLES.has(name));
-    files['dados/storage-assets.json'] = JSON.stringify(assetResponse.data.assets);
-    counts.storage_assets = assetResponse.data.assets.length;
+    files['dados/storage-assets.json'] = JSON.stringify(storageAssets);
+    counts.storage_assets = storageAssets.length;
     const schemaNames = (schemaSnapshot.tables || []).map(item => item.name).sort();
     const exportNames = tableList.map(([name]) => name).sort();
     if (JSON.stringify(schemaNames) !== JSON.stringify(exportNames)) {
