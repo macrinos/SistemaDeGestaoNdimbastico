@@ -204,7 +204,7 @@
     if (!button || loadedFeatures.has('pauta-xlsm')) return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    loadFeature('pauta-xlsm', [...HISTORY, ...JSZIP_LIB, 'js/pauta-xlsm-engine.js?v=ordem-lista-20261221'])
+    loadFeature('pauta-xlsm', [...HISTORY, ...JSZIP_LIB, 'js/pauta-xlsm-engine.js?v=finance-map-filter-v2-20261228'])
       .then(() => { if (button.isConnected) button.click(); })
       .catch(showLoadError);
   }, true);
