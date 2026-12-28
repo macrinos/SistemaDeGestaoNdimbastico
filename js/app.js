@@ -10660,7 +10660,7 @@ async function loadEst(options){
     ['Reprovados',repM,repF,repTot,pct(repTot,avalTot),'#dc2626'],
     ['Desistidos',desM,desF,desTot,pct(desTot,total),'#d97706'],
     ['Falecidos',deadM,deadF,deadTot,pct(deadTot,total),'#6b7280'],
-    ['Transferidos',transferM,transferF,transferTot,pct(transferTot,total),'#0f766e'],
+    ['Transferidos',transferM,transferF,transferTot,pct(transferTot,total+transferTot),'#0f766e'],
     ['Sexo não identificado',matU,0,matU,pct(matU,total),'#64748b'],
   ].map(([l,m,f,tot,p,cor])=>`<tr>
     <td><strong style="color:${cor}">${l}</strong></td>
