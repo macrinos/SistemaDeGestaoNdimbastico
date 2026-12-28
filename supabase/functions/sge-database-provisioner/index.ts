@@ -1387,7 +1387,7 @@ async function projectRestRequest(projectRef: string, apiKey: string, path: stri
 
 async function installAuthAndVip(connection: Json, userId: string, projectId: string, password: string) {
   requireScopes(connection, ["projects:read", "auth:write", "storage:read"]);
-  if (password.length < 12 || password.length > 128) fail("A palavra-passe VIP tem de ter entre 12 e 128 caracteres.");
+  if (!password || password.length > 128) fail("Introduz a palavra-passe actual da conta VIP (máximo de 128 caracteres).");
   const { data: record, error } = await admin.from("sge_managed_projects")
     .select("*").eq("id", projectId).eq("owner_user_id", userId)
     .eq("connection_id", connection.id).maybeSingle();
@@ -1430,6 +1430,7 @@ async function installAuthAndVip(connection: Json, userId: string, projectId: st
   let vipUser = users.find((item: Json) => clean(item.email, 254).toLowerCase() === VIP_EMAIL);
 
   if (!vipUser) {
+    if (password.length < 12) fail("A palavra-passe de uma nova conta VIP tem de ter pelo menos 12 caracteres.");
     try {
       vipUser = await projectAuthRequest(record.project_ref, secretKey, "/admin/users", "POST", {
         email: VIP_EMAIL,
