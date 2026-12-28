@@ -244,3 +244,13 @@ test('status do Control Plane permanece disponível antes de configurar OAuth', 
     'A consulta de estado deve preceder a exigência de configuração OAuth.');
   assert.match(functionSource, /const config = await getConfig\(\);\s*return json\(req, 200, await getStatus\(user\.id, config\)\);/);
 });
+
+test('manual installation marker accepts the current manifest count without a hard-coded legacy total', () => {
+  const migration = fs.readFileSync(
+    path.join(__dirname, '..', 'supabase', 'migrations', '20261228210000_sge_manual_installation_marker_dynamic_count.sql'),
+    'utf8'
+  );
+  assert.match(migration, /DROP CONSTRAINT IF EXISTS sge_manual_installation_marker_migration_count_check/);
+  assert.match(migration, /CHECK \(migration_count >= 0\)/);
+  assert.doesNotMatch(migration, /migration_count = 86/);
+});
