@@ -6,7 +6,7 @@ const $=id=>document.getElementById(id),S=()=>window.S||{},CL=new Set(['7','8','
 let renderBusy=false,renderAgain=false,renderTimer=0;
 const esc=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const sex=a=>String(a.sexo||a.genero||'').toUpperCase().startsWith('F')?'F':'M';
-const disciplines=a=>(window.discs?window.discs(a):(window.DISC_BASE||[])).slice(0,12);
+const disciplines=a=>(window._sgeDiscsResultado?window._sgeDiscsResultado(a):(window.discs?window.discs(a):(window.DISC_BASE||[]))).slice(0,12);
 const note=(ns,a,d,tri)=>window.getN?window.getN(ns,a.id,d,S().ano):{};
 function trimesterMark(n,tri){
  let value=n&&n['mt'+tri];
@@ -34,8 +34,13 @@ function status(a,vals,tri,dd,notas){
  }
  const o=obs(a);if(o.includes('falec'))return 'FALECIDO';if(o.includes('transfer'))return 'TRANSFERIDO';if(o.includes('desist'))return 'DESISTIDO';
  if(a._desistidoTri&&(a._desistidoTri===true||Number(a._desistidoTri)<=tri))return 'DESISTIDO';
+ if(tri===3&&typeof window.calcSit==='function')return normalizeStatus(window.calcSit(a,notas,S().ano));
  if(vals.filter(v=>v==null).length>=5&&String(a.classe)!=='9'&&String(a.classe)!=='EJA2')return 'DESISTIDO';
- return vals.filter(v=>v==null||v<10).length>=3?'NÃO TRANSITA':'TRANSITA';
+ const norm=x=>String(x||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase().trim();
+ const negative=vals.map((v,i)=>({v,d:dd[i]})).filter(x=>x.v==null||x.v<10);
+ const portuguese=negative.some(x=>/^(lingua portuguesa|portugues)$/.test(norm(x.d)));
+ const mathematics=negative.some(x=>/^matematica$/.test(norm(x.d)));
+ return negative.length>=3||(portuguese&&mathematics)?'NÃO TRANSITA':'TRANSITA';
 }
 function makeData(){
  const d=window._estDataAtual;if(!d||!Array.isArray(d.alunos)||!Array.isArray(d.notas))return null;
