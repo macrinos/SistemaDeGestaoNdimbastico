@@ -1299,12 +1299,12 @@
       const values = {
         A: {v: i + 1, k: 'number'},
         B: {v: a.processo || '', k: 'text'},
-        C: {v: a.nome || '', k: 'text'},
+        C: {v: (a.nome || '') + (blockedStudentIds && blockedStudentIds.has(String(a.id)) ? ' — Contactar a Secretaria' : ''), k: 'text'},
         D: {v: isEstimatedBirthDate(a) && a.idadeFicheiro ? Number(a.idadeFicheiro) : ageYears(a.dnasc), k: 'number'},
         E: {v: a.sexo || '', k: 'text'},
         F: {v: classLanguage, k: 'text'},
         G: {v: a.vez || ([true,1,'1','true','sim','yes'].includes(typeof a.repetente==='string'?a.repetente.trim().toLowerCase():a.repetente) ? '2ª' : '1ª'), k: 'text'},
-        H: {v: blockedStudentIds && blockedStudentIds.has(String(a.id)) ? 'Contactar a Secretaria' : (a.obs || ''), k: 'text'},
+        H: {v: a.obs || '', k: 'text'},
         I: {v: a.deficiencia || '', k: 'text'},
         L: {v: a.enc || '', k: 'text'},
         M: {v: a.tel || '', k: 'text'}
