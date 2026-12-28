@@ -1249,5 +1249,17 @@
       return report;
     } finally { recovery.close(); }
   }
-  window.SGEIntegralBackup={exportBackup,importBackup,restoreRemote,resumeRemoteRestore,listRecoveryArchives,readRecoveryArchive};
+  async function abortRemoteRestore(restoreId) {
+    if (typeof restoreId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(restoreId)) {
+      throw new Error('Identificador do restauro inválido.');
+    }
+    const sb = await client();
+    const response = await sb.rpc('sge_backup_restore_abort', {p_restore_id:restoreId});
+    if (response.error || !response.data || response.data.status !== 'aborted') {
+      throw new Error('Não foi possível cancelar a preparação remota: ' +
+        (response.error && response.error.message || 'resposta inválida'));
+    }
+    return response.data;
+  }
+  window.SGEIntegralBackup={exportBackup,importBackup,restoreRemote,resumeRemoteRestore,abortRemoteRestore,listRecoveryArchives,readRecoveryArchive};
 })();
