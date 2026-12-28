@@ -5,7 +5,7 @@ const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"au
 const response=(status:number,data:Record<string,unknown>)=>new Response(JSON.stringify(data),{status,headers:cors});
 const url=Deno.env.get("SUPABASE_URL")!,anon=Deno.env.get("SUPABASE_ANON_KEY")!,service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const admin=createClient(url,service,{auth:{persistSession:false,autoRefreshToken:false}});
-const TABLES: Array<[string,string[]]>=[["academic_history_audit_log",["id"]],["academic_history_curricula",["id"]],["academic_history_curriculum_disciplines",["id"]],["academic_history_enrollments",["id"]],["academic_history_grades",["id"]],["academic_history_import_row_archive",["id"]],["academic_history_import_rows",["id"]],["academic_history_imports",["id"]],["academic_history_student_links",["id"]],["academic_history_students",["id"]],["academic_year_archives",["id"]],["academic_year_audit_log",["id"]],["academic_year_closures",["id"]],["academic_year_identity_reviews",["id"]],["academic_year_results",["id"]],["academic_year_test_snapshots",["closure_id"]],["academic_year_transitions",["id"]],["alunos",["id"]],["certificado_medias_ciclo",["aluno_id","classe","ano_lectivo"]],["cfg",["id"]],["chat_comunicados",["id"]],["comunicados_store",["id"]],["config",["id"]],["conversas_privadas",["id"]],["estatisticas_escolares",["id"]],["historico",["id"]],["msgs_conversas",["id"]],["notas",["id"]],["operational_academic_years",["school_year"]],["operational_year_import_batches",["batch_id"]],["operational_year_import_pending_reviews",["batch_id","review_id"]],["operational_year_roster_reconcile_batches",["batch_id"]],["operational_year_roster_reconcile_items",["id"]],["operational_year_roster_reconcile_pending_reviews",["review_id"]],["profiles",["id"]],["school_settings",["id"]],["sge_log_automation_control",["singleton"]],["sge_log_control_audit",["id"]],["sge_log_control_rules",["profile_key","operation_key"]],["sge_system_reset_state",["id"]],["teacher_permissions",["id"]],["teachers",["id"]],["typing_indicators",["id"]],["users",["id"]],];
+const TABLES: Array<[string,string[]]>=[["academic_history_audit_log",["id"]],["academic_history_curricula",["id"]],["academic_history_curriculum_disciplines",["id"]],["academic_history_enrollments",["id"]],["academic_history_grades",["id"]],["academic_history_import_row_archive",["id"]],["academic_history_import_rows",["id"]],["academic_history_imports",["id"]],["academic_history_student_links",["id"]],["academic_history_students",["id"]],["academic_year_archives",["id"]],["academic_year_audit_log",["id"]],["academic_year_closures",["id"]],["academic_year_identity_reviews",["id"]],["academic_year_results",["id"]],["academic_year_restore_runs",["id"]],["academic_year_test_snapshots",["closure_id"]],["academic_year_transitions",["id"]],["alunos",["id"]],["certificado_medias_ciclo",["aluno_id","classe","ano_lectivo"]],["cfg",["id"]],["chat_comunicados",["id"]],["comunicados_store",["id"]],["config",["id"]],["conversas_privadas",["id"]],["estatisticas_escolares",["id"]],["historico",["id"]],["msgs_conversas",["id"]],["notas",["id"]],["operational_academic_years",["school_year"]],["operational_year_import_batches",["batch_id"]],["operational_year_import_pending_reviews",["batch_id","review_id"]],["operational_year_roster_reconcile_batches",["batch_id"]],["operational_year_roster_reconcile_items",["id"]],["operational_year_roster_reconcile_pending_reviews",["review_id"]],["profiles",["id"]],["school_settings",["id"]],["sge_data_transfer_audit",["id"]],["sge_database_audit_log",["id"]],["sge_log_automation_control",["singleton"]],["sge_log_control_audit",["id"]],["sge_log_control_rules",["profile_key","operation_key"]],["sge_sync_changes",["seq"]],["sge_system_reset_state",["id"]],["teacher_permissions",["id"]],["teachers",["id"]],["typing_indicators",["id"]],["users",["id"]],];
 const EXCLUDED=new Set(["sge_system_reset_state","sge_backup_notas_mac4_20261223"]);
 const SECRET=/(password|passwd|pwd|senha|hash|verifier|credential|secret|access.?token|refresh.?token|service.?role.?key|anon.?key|api.?key|private.?key|jwt|session|token)/i;
 function scrub(v:unknown):unknown{
@@ -50,35 +50,41 @@ Deno.serve(async(req:Request)=>{
    return response(200,{schema_snapshot:data});
   }
   if(body.action==="export_storage_assets"){
-   const bucket="school-assets",assets:Array<Record<string,unknown>>=[];
-   const walk=async(prefix:string):Promise<void>=>{
-    let offset=0;
-    while(true){
-     const {data,error}=await admin.storage.from(bucket).list(prefix,{limit:1000,offset});
-     if(error)throw new Error("Falha ao listar recursos escolares: "+error.message);
-     const entries=data||[];
-     for(const item of entries){
-      const path=prefix?prefix+"/"+item.name:item.name;
-      if(!item.id){await walk(path);continue;}
-      if(!/^school\/[a-zA-Z0-9._/-]+$/.test(path)||path.includes(".."))throw new Error("Caminho de recurso escolar não autorizado: "+path);
-      const size=Number(item.metadata?.size||0);
-      if(!Number.isSafeInteger(size)||size<0||size>10*1024*1024)throw new Error("Recurso escolar excede o limite de 10 MB: "+path);
-      const {data:file,error:downloadError}=await admin.storage.from(bucket).download(path);
-      if(downloadError||!file)throw new Error("Falha ao descarregar recurso escolar "+path+": "+(downloadError?.message||"ficheiro vazio"));
-      const bytes=new Uint8Array(await file.arrayBuffer());
-      assets.push({bucket,path,content_type:String(item.metadata?.mimetype||"application/octet-stream"),size:bytes.length,base64:bytesToBase64(bytes)});
-      if(assets.reduce((n,x)=>n+Number(x.size||0),0)>50*1024*1024)throw new Error("Os recursos escolares excedem o limite total de 50 MB.");
+   const buckets=["school-assets","academic-year-archives"],assets:Array<Record<string,unknown>>=[];
+   let totalBytes=0;
+   for(const bucket of buckets){
+    const walk=async(prefix:string):Promise<void>=>{
+     let offset=0;
+     while(true){
+      const {data,error}=await admin.storage.from(bucket).list(prefix,{limit:1000,offset});
+      if(error)throw new Error("Falha ao listar recursos do bucket "+bucket+": "+error.message);
+      const entries=data||[];
+      for(const item of entries){
+       const path=prefix?prefix+"/"+item.name:item.name;
+       if(!item.id){await walk(path);continue;}
+       if(!path||path.startsWith("/")||path.includes("..")||path.includes(String.fromCharCode(92))||/[\\x00-\\x1f]/.test(path))
+        throw new Error("Caminho de recurso não autorizado em "+bucket+": "+path);
+       const size=Number(item.metadata?.size||0);
+       if(!Number.isSafeInteger(size)||size<0||size>10*1024*1024)
+        throw new Error("Recurso do Storage excede o limite de 10 MB: "+bucket+"/"+path);
+       const {data:file,error:downloadError}=await admin.storage.from(bucket).download(path);
+       if(downloadError||!file)throw new Error("Falha ao descarregar "+bucket+"/"+path+": "+(downloadError?.message||"ficheiro vazio"));
+       const bytes=new Uint8Array(await file.arrayBuffer());
+       totalBytes+=bytes.length;
+       if(totalBytes>50*1024*1024)throw new Error("Os recursos Storage excedem o limite total de 50 MB.");
+       assets.push({bucket,path,content_type:String(item.metadata?.mimetype||"application/octet-stream"),size:bytes.length,base64:bytesToBase64(bytes)});
+      }
+      if(entries.length<1000)break;
+      offset+=entries.length;
      }
-     if(entries.length<1000)break;
-     offset+=entries.length;
-    }
-   };
-   await walk("");
-   return response(200,{assets});
+    };
+    await walk("");
+   }
+   return response(200,{assets,buckets});
   }
   if(body.action==="restore_storage_asset"){
    const bucket=String(body.bucket||""),path=String(body.path||""),contentType=String(body.content_type||"application/octet-stream"),encoded=String(body.base64||"");
-   if(bucket!=="school-assets"||!/^school\/[a-zA-Z0-9._/-]+$/.test(path)||path.includes("..")||!encoded||encoded.length>14*1024*1024)
+   if(!["school-assets","academic-year-archives"].includes(bucket)||!/^[a-zA-Z0-9._/-]+$/.test(path)||path.includes("..")||path.includes(String.fromCharCode(92))||/[\\x00-\\x1f]/.test(path)||!encoded||encoded.length>14*1024*1024)
     return response(400,{error:"Recurso ou destino de armazenamento não autorizado."});
    const bytes=base64ToBytes(encoded);
    if(bytes.length>10*1024*1024)return response(400,{error:"O recurso excede o limite de 10 MB."});
