@@ -1080,6 +1080,7 @@
       unmanifestedZipFiles.push({originalPath:path,encoding:'base64',content,sha256:await sha(content)});
     }
     let validatedFiles=0;
+    const manifestRecordCountWarnings=[];
     for(const [path,meta] of manifestEntries) {
       if(!/^dados\/[a-zA-Z0-9_./-]+\.json$/.test(path)||path.includes('..')) throw new Error('Caminho inválido no manifesto: '+path);
       if(!meta||!/^[0-9a-f]{64}$/.test(String(meta.sha256||''))) throw new Error('Hash inválido no manifesto: '+path);
@@ -1087,8 +1088,21 @@
       const content=await entry.async('string');
       if(await sha(content)!==meta.sha256) throw new Error('Falha SHA-256: '+path);
       const value=JSON.parse(content);
+      if(path==='dados/indexeddb-local.json') {
+        if(!value||typeof value!=='object'||Array.isArray(value)) throw new Error('Estrutura inválida dos dados locais no ZIP.');
+        for(const [store,rows] of Object.entries(value)) {
+          if(store==='local_storage') {
+            if(!rows||typeof rows!=='object'||Array.isArray(rows)) throw new Error('Estrutura inválida do localStorage no ZIP.');
+          } else if(!Array.isArray(rows)) {
+            throw new Error('Estrutura inválida da store local '+store+' no ZIP.');
+          }
+        }
+      }
       const actualRecords=Array.isArray(value)?value.length:Object.entries(value||{}).reduce((n,[name,rows])=>n+(Array.isArray(rows)?rows.length:(name==='local_storage'&&rows&&typeof rows==='object'?Object.keys(rows).length:0)),0);
-      if(Number.isFinite(Number(meta.records))&&actualRecords!==Number(meta.records)) throw new Error('Contagem divergente no manifesto: '+path+' ('+actualRecords+'/'+meta.records+').');
+      if(Number.isFinite(Number(meta.records))&&actualRecords!==Number(meta.records)) {
+        if(path==='dados/indexeddb-local.json') manifestRecordCountWarnings.push({path,expected:Number(meta.records),actual:actualRecords,reason:'A contagem declarada no manifesto diverge do conteúdo cuja assinatura SHA-256 foi validada.'});
+        else throw new Error('Contagem divergente no manifesto: '+path+' ('+actualRecords+'/'+meta.records+').');
+      }
       if(containsSecretKeys(value)) throw new Error('O ZIP contém campos de credenciais ou segredos em '+path+'. Importação cancelada para proteger as contas.');
       parsed[path]=value;
       validatedFiles++;
@@ -1140,7 +1154,7 @@
           ...Array.from(supportedRemoteTables,name=>'dados/'+name+'.json')]);
         const unmappedArchiveFiles=Object.keys(parsed).filter(path=>!knownArchivePaths.has(path)).concat(unmanifestedZipFiles.map(item=>item.originalPath));
         report={
-          archiveId,createdAt:now(),manifest,unknownRemoteTables,missingRemoteTables,unmappedArchiveFiles,
+          archiveId,createdAt:now(),manifest,unknownRemoteTables,missingRemoteTables,unmappedArchiveFiles,manifestRecordCountWarnings,
           localImport:'complete_recovery_archive',operationalRestore:'in_progress',
           remoteRestore:'not_performed',
           remoteRestoreReason:'O restauro remoto requer diagnóstico de esquema, permissões RLS, dependências e confirmação transaccional; não foi executada qualquer escrita remota.',
@@ -1321,7 +1335,7 @@
       }
       report.operationalRestore=(report.localAdditionalStoresUnavailable.length||report.localSecurityStoresExcluded.length||report.localPendingCustomConfigError||report.unknownRemoteTables.length||report.missingRemoteTables.length||report.unmappedArchiveFiles.length)?'completed_with_unrestored_archive_content':'completed';
       await recoveryPut(recovery,'imports',{id:archiveId,...report});
-      toast('ZIP validado e guardado integralmente na área local de recuperação. A reposição operacional local foi aplicada.'+((report.localAdditionalStoresUnavailable.length||report.localSecurityStoresExcluded.length||report.localPendingCustomConfigError||report.unknownRemoteTables.length||report.missingRemoteTables.length||report.unmappedArchiveFiles.length)?' Há conteúdo sem reposição operacional completa (stores indisponíveis: '+report.localAdditionalStoresUnavailable.length+', stores de segurança excluídas: '+report.localSecurityStoresExcluded.length+', configuração pendente com erro: '+(report.localPendingCustomConfigError?1:0)+', tabelas desconhecidas: '+report.unknownRemoteTables.length+', tabelas em falta: '+report.missingRemoteTables.length+', ficheiros: '+report.unmappedArchiveFiles.length+'); permanece preservado no arquivo de recuperação.':'')+(userEmailConflicts.length?' Foram ignorados '+userEmailConflicts.length+' registo(s) de utilizador com emails duplicados; as contas existentes foram preservadas. Consulte o relatório.':''),'success');
+      toast('ZIP validado e guardado integralmente na área local de recuperação. A reposição operacional local foi aplicada.'+(report.manifestRecordCountWarnings.length?' A contagem declarada no manifesto divergiu em '+report.manifestRecordCountWarnings.length+' ficheiro(s) local(is); o conteúdo passou a validação SHA-256 e foi preservado integralmente. Consulte o relatório.':'')+((report.localAdditionalStoresUnavailable.length||report.localSecurityStoresExcluded.length||report.localPendingCustomConfigError||report.unknownRemoteTables.length||report.missingRemoteTables.length||report.unmappedArchiveFiles.length)?' Há conteúdo sem reposição operacional completa (stores indisponíveis: '+report.localAdditionalStoresUnavailable.length+', stores de segurança excluídas: '+report.localSecurityStoresExcluded.length+', configuração pendente com erro: '+(report.localPendingCustomConfigError?1:0)+', tabelas desconhecidas: '+report.unknownRemoteTables.length+', tabelas em falta: '+report.missingRemoteTables.length+', ficheiros: '+report.unmappedArchiveFiles.length+'); permanece preservado no arquivo de recuperação.':'')+(userEmailConflicts.length?' Foram ignorados '+userEmailConflicts.length+' registo(s) de utilizador com emails duplicados; as contas existentes foram preservadas. Consulte o relatório.':''),report.manifestRecordCountWarnings.length?'warning':'success');
       if (manifest.schema_version === '3.0.0' && manifest.schema_snapshot && !report.missingRemoteTables.length && !report.unknownRemoteTables.length) {
         try {
           updateProgress('A preparar restauro remoto','A verificar estado, permissões e tabelas',66);
