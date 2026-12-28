@@ -655,9 +655,16 @@
     if (btn) { btn.disabled = true; btn.textContent = 'A autenticar…'; }
     showError('');
     try {
-      if (!navigator.onLine) {
+      // Quando a configuração global não foi confirmada, não autenticar contra
+      // um projecto local possivelmente desactualizado. Validar apenas as credenciais
+      // PBKDF2 e o perfil previamente guardados neste dispositivo.
+      if (window._SGE_GLOBAL_DB_UNVERIFIED || !navigator.onLine) {
         const enteredOffline = await enterWithOfflineCredentials(email, password);
-        if (!enteredOffline) showError('Credenciais offline não reconhecidas neste dispositivo ou perfil expirado. Ligue-se à Internet e inicie sessão.');
+        if (!enteredOffline) {
+          showError(window._SGE_GLOBAL_DB_UNVERIFIED
+            ? 'A base de dados activa ainda não foi confirmada. Não é seguro autenticar contra uma base possivelmente antiga. Se já iniciou sessão neste dispositivo, utilize as credenciais Offline guardadas; caso contrário, aguarde a ligação ao servidor central e tente novamente.'
+            : 'Credenciais offline não reconhecidas neste dispositivo ou perfil expirado. Ligue-se à Internet e inicie sessão.');
+        }
         return;
       }
       if (!client) {
