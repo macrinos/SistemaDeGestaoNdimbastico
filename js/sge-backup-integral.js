@@ -997,6 +997,13 @@
     if(!manifest.files['dados/indexeddb-local.json']) throw new Error('O ZIP não contém a cópia dos dados locais do SGE.');
     const parsed={};
     const manifestEntries=Object.entries(manifest.files);
+    const declaredZipPaths=new Set([...manifestEntries.map(([path])=>path),'manifest.json','LEIA-ME.txt']);
+    const unmanifestedZipFiles=[];
+    for(const [path,entry] of Object.entries(zip.files)) {
+      if(entry.dir||declaredZipPaths.has(path)) continue;
+      const content=await entry.async('base64');
+      unmanifestedZipFiles.push({originalPath:path,encoding:'base64',content,bytes:Math.floor(content.length*3/4),sha256:await sha(content)});
+    }
     let validatedFiles=0;
     for(const [path,meta] of manifestEntries) {
       if(!/^dados\/[a-zA-Z0-9_./-]+\.json$/.test(path)||path.includes('..')) throw new Error('Caminho inválido no manifesto: '+path);
@@ -1036,6 +1043,10 @@
           for(let i=0;i<rows.length;i+=200) chunks.push({path,offset:i,rows:rows.slice(i,i+200)});
         }
       }
+      for(let i=0;i<unmanifestedZipFiles.length;i++) {
+        const item=unmanifestedZipFiles[i];
+        chunks.push({path:'dados/ficheiros-nao-mapeados/'+i+'.json',offset:0,rows:[item]});
+      }
       try {
         updateProgress('A guardar recuperação','A preparar '+chunks.length.toLocaleString('pt-PT')+' blocos locais',20);
         for(let i=0;i<chunks.length;i++) {
@@ -1052,7 +1063,7 @@
           ? Array.from(supportedRemoteTables).filter(name=>!declaredRemoteTables.has(name)) : [];
         const knownArchivePaths=new Set(['dados/indexeddb-local.json','dados/storage-assets.json',
           ...Array.from(supportedRemoteTables,name=>'dados/'+name+'.json')]);
-        const unmappedArchiveFiles=Object.keys(parsed).filter(path=>!knownArchivePaths.has(path));
+        const unmappedArchiveFiles=Object.keys(parsed).filter(path=>!knownArchivePaths.has(path)).concat(unmanifestedZipFiles.map(item=>item.originalPath));
         report={
           archiveId,createdAt:now(),manifest,unknownRemoteTables,missingRemoteTables,unmappedArchiveFiles,
           localImport:'complete_recovery_archive',operationalRestore:'in_progress',
