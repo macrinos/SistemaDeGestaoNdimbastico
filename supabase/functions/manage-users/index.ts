@@ -342,7 +342,7 @@ async function syncTeacherRoster(db:any,roster:any,allowRemovals=true){
   try{
    const {data:existing,error:xe}=await db.from("profiles").select("id,role,email,teacher_id,full_name").eq("id",String(t.authUserId)).maybeSingle();if(xe)throw xe;
    const linkedAsTeacher=!!existing&&existing.role==="teacher"&&String(existing.teacher_id||"")===String(t.id);
-   const linkedAsUnscheduledAdmin=!!existing&&existing.role==="admin"&&(existing.teacher_id===null||existing.teacher_id===undefined)&&normalizedPersonName(existing.full_name)===normalizedPersonName(t.nome);
+   const linkedAsUnscheduledAdmin=!!existing&&existing.role==="admin"&&(existing.teacher_id===null||existing.teacher_id===undefined)&&normalizedPersonName(existing.full_name)===normalizedPersonName(t.nome)&&(!str(t.email,254)||String(existing.email||"").trim().toLowerCase()===str(t.email,254).toLowerCase());
    if(!linkedAsTeacher&&!linkedAsUnscheduledAdmin){failed.push({teacher:str(t.nome),error:"O vínculo da conta não corresponde ao identificador operacional. A conta não foi alterada."});continue;}
    const authRecord=authById.get(String(t.authUserId));
    let profileEmail;
@@ -848,7 +848,13 @@ Deno.serve(async(req:Request)=>{
       const snapshots=await readAccountSnapshots(db,authUserId);
       await upsertStaffProfile(db,t,authUserId,email,role,true);
       accountChanges.push({id:authUserId,snapshots,createdAuth:false});
-      t.authUserId=authUserId;t.email=email;skipped.push({name,email,role,cargo,reason:"A conta já existia; a palavra-passe não foi alterada."});continue;
+      t.authUserId=authUserId;t.email=email;
+      if(t.operacionalProfessorId){
+       const sourceTeacher=roster.profs.find((teacher:any)=>teacher&&String(teacher.id)===String(t.operacionalProfessorId));
+       if(!sourceTeacher)throw new Error("O registo original do professor sem horário deixou de existir.");
+       sourceTeacher.authUserId=authUserId;sourceTeacher.email=email;
+      }
+      skipped.push({name,email,role,cargo,reason:"A conta já existia; a palavra-passe não foi alterada."});continue;
      }
      const {data:created,error:ce}=await db.auth.admin.createUser({email,password:identity.password,email_confirm:true,user_metadata:{full_name:name,sge_staff_group:t.grupo,sge_staff_category:t.categoria,sge_password_setup_required:true}});
      if(ce||!created.user)throw ce||new Error("O Supabase Auth não devolveu o utilizador criado.");authUserId=created.user.id;
@@ -856,7 +862,13 @@ Deno.serve(async(req:Request)=>{
      try{snapshots=await readAccountSnapshots(db,authUserId);await upsertStaffProfile(db,t,authUserId,email,role);}
      catch(e){const cleanup=await db.auth.admin.deleteUser(authUserId);if(cleanup.error)throw new Error("Falha ao criar o perfil e não foi possível reverter a conta Auth criada: "+cleanup.error.message);throw e;}
      accountChanges.push({id:authUserId,snapshots,createdAuth:true});
-     t.authUserId=authUserId;t.email=email;t.accountCreatedAt=new Date().toISOString();credentials.push({name,email,password:identity.password,teacherId:"",role,cargo,grupo:t.grupo});authByEmail.set(email,created.user);
+     t.authUserId=authUserId;t.email=email;t.accountCreatedAt=new Date().toISOString();
+     if(t.operacionalProfessorId){
+      const sourceTeacher=roster.profs.find((teacher:any)=>teacher&&String(teacher.id)===String(t.operacionalProfessorId));
+      if(!sourceTeacher)throw new Error("O registo original do professor sem horário deixou de existir.");
+      sourceTeacher.authUserId=authUserId;sourceTeacher.email=email;
+     }
+     credentials.push({name,email,password:identity.password,teacherId:"",role,cargo,grupo:t.grupo});authByEmail.set(email,created.user);
     }catch(e){conflicts.push({name,error:e instanceof Error?e.message:"Falha ao criar conta de funcionário"});}
    }
    let saveError:any=null;
