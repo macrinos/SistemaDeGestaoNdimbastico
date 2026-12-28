@@ -4774,7 +4774,14 @@ function calcMFD(t1,t2,t3) {
 }
 
 function _sgeIsEducacaoFisica(disc) {
-  return /^(ed\.?\s*f[ií]sica|educa[cç][aã]o\s*f[ií]sica)$/i.test(String(disc||'').trim());
+  return /^(?:ed\.?\s*f[ií]sica|educ\.?\s*f[ií]sica|educa[cç][aã]o\s*f[ií]sica)$/i.test(String(disc||'').trim());
+}
+
+// A pauta trimestral do EJA não inclui Educação Física, em nenhum dos dois anos.
+function _sgeDiscsPautaTrimestral(aluno) {
+  const lista = discs(aluno);
+  if (!aluno || !['EJA1','EJA2'].includes(String(aluno.classe || ''))) return lista;
+  return lista.filter(d => !_sgeIsEducacaoFisica(d));
 }
 
 // Currículos fixos dos dois modelos oficiais de exame.
@@ -9658,7 +9665,7 @@ async function loadPT(){
     cont.innerHTML='<div class="empty"><div class="empty-ico">📈</div><h3>Nenhum aluno</h3></div>';
     return; 
   }
-  const dd = discs(alunos[0]);
+  const dd = _sgeDiscsPautaTrimestral(alunos[0]);
   const dt=(S.directores||[]).find(x=>x.classe===c && x.turma===t);
   const dtN=dt?dt.nome:'';
   
@@ -11781,14 +11788,16 @@ async function _gerarPacoteInterno(anoSel, chkLista, chkPT, chkPG, chkMP, chkTer
     const dd = (window.discs||function(){return []})(g.alunos[0]);
 
     if (chkPT) {
+      // Aplicar a exclusão apenas às pautas trimestrais do pacote.
+      const ddPT = _sgeDiscsPautaTrimestral(g.alunos[0]);
       for (const tri of ['1','2','3']) {
         logP('📈 Pauta T'+tri+': '+cls_l+' T'+turma_l+'...');
         let ptRows = '';
         for (let i=0; i<g.alunos.length; i++) {
           const a=g.alunos[i];
           let neg=0, negativaPortugues=false, negativaMatematica=false;
-          const isDesistido=_sgeAlunoDesistidoPorNotas(a,dd,todasNotas,anoSel,false);
-          const cells=dd.map(d=>{
+          const isDesistido=_sgeAlunoDesistidoPorNotas(a,ddPT,todasNotas,anoSel,false);
+          const cells=ddPT.map(d=>{
             const n=(window.getN||function(){return {mt1:null,mt2:null,mt3:null}})(todasNotas,a.id,d,anoSel);
             const mt=n['mt'+tri];
             const negativa=mt===null||mt===undefined||mt<10;
@@ -11805,7 +11814,7 @@ async function _gerarPacoteInterno(anoSel, chkLista, chkPT, chkPG, chkMP, chkTer
           const sitC=(sit.includes('Não')||sit==='Desistido/a')?'#dc2626':'#15803d';
           ptRows+=`<tr><td style="text-align:center">${i+1}</td><td>${(a.nome||'').replace(/</g,'&lt;')}</td>${cells}<td style="text-align:center;font-weight:700;color:${sitC};font-size:8px">${sit}</td></tr>`;
         }
-        const thD=dd.map(d=>`<th style="text-align:center;font-size:7px">${d.slice(0,10)}</th>`).join('');
+        const thD=ddPT.map(d=>`<th style="text-align:center;font-size:7px">${d.slice(0,10)}</th>`).join('');
         const _cabPT = (window.gerarCab||function(){return ''})(true,'pautatrim',_cabInfo);
         const _cabPTComVisto = (typeof _gerarCabPautaTrimComVisto === 'function') ? _gerarCabPautaTrimComVisto(_cabPT) : _cabPT;
         htmlCompleto+=`<div class="page" style="font-family:${docFF_pt}">
@@ -13250,7 +13259,7 @@ async function exportarExcelPT(){
   alunos = window.sgeOrdenarAlunosPorLista(alunos);
   if(!alunos.length){ (window.toast||function(){})('Nenhum aluno encontrado.','warning'); return; }
   const notas = await getAllNotasAno(); // OPT-5
-  const dd = discs(alunos[0]);
+  const dd = _sgeDiscsPautaTrimestral(alunos[0]);
   const dt=(S.directores||[]).find(x=>x.classe===c && x.turma===t);
   const dtN=dt?dt.nome:'';
 
