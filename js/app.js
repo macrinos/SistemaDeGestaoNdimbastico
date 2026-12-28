@@ -3869,17 +3869,17 @@ function applyPermissions() {
   const defSubSisBtn = document.querySelector('[data-defsub="sistema"]');
   if (defSubSisBtn) defSubSisBtn.style.display = '';
 
-  // Acções administrativas distribuídas pelas áreas de trabalho ficam disponíveis a todos os admins.
-  // O acesso à secção e às separadores de Administração é reservado ao Admin VIP.
+  // A secção Administração fica disponível a todos os administradores;
+  // apenas Definições da Escola continua reservada ao Admin VIP.
   document.querySelectorAll('.admin-only').forEach(el => el.style.display = isAdmin ? '' : 'none');
   const secaoAdministracao = document.querySelector('.nav-section[data-section="administracao"]');
-  if (secaoAdministracao) secaoAdministracao.style.display = isAdminVip ? '' : 'none';
+  if (secaoAdministracao) secaoAdministracao.style.display = isAdmin ? '' : 'none';
   
   document.querySelectorAll('.nav-btn').forEach(btn => {
     const tab = btn.dataset.tab;
 
-    // Admins não VIP mantêm as áreas de trabalho e todas as edições, mas não entram nas separadores administrativas.
-    if (isAdmin && !isVip && ['definicoes','users','controlo','historico','log-consumption'].includes(tab)) {
+    // Só Definições da Escola permanece reservada ao Admin VIP.
+    if (isAdmin && !isVip && tab === 'definicoes') {
       btn.style.display = 'none';
       btn.classList.add('disabled');
       return;
@@ -5471,12 +5471,12 @@ function showTab(name){
   const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
   const isTeacher = currentUser.role === 'teacher';
 
-  // Admins não VIP não podem abrir directamente as separadores administrativas.
+  // O Controlo de Consumo de Logs e as Definições da Escola continuam VIP-only.
   if (name === 'log-consumption' && (!isAdmin || !isVip)) {
     toast('Acesso reservado ao Administrador VIP.','warning');
     return;
   }
-  if (isAdmin && !isVip && ['definicoes','users','controlo','historico','log-consumption'].includes(name)) {
+  if (isAdmin && !isVip && name === 'definicoes') {
     toast('Acesso reservado ao Administrador VIP.','warning');
     return;
   }
@@ -5524,7 +5524,7 @@ function onLoad(n) {
   }
   const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
   if (n === 'log-consumption' && (!isAdmin || !isVip)) return;
-  if (isAdmin && !isVip && ['definicoes','users','controlo','historico','log-consumption'].includes(n)) return;
+  if (isAdmin && !isVip && n === 'definicoes') return;
   if (n === 'certificados' && !isAdmin) return;
   if (n === 'professores' && !isAdmin) return;
 
@@ -5639,7 +5639,7 @@ window.addEventListener('storage',event=>{
 function _carregarTab(n) {
   const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
   if (n === 'log-consumption' && (!isAdmin || !isVip)) return;
-  if (isAdmin && !isVip && ['definicoes','users','controlo','historico','log-consumption'].includes(n)) return;
+  if (isAdmin && !isVip && n === 'definicoes') return;
   const isTeacher = currentUser.role === 'teacher';
   
   // Teachers: check dynamic permissions, only restrict controlo/historico and users always
