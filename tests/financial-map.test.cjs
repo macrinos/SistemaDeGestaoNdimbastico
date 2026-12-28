@@ -60,15 +60,6 @@ const context = {
 vm.runInNewContext(fs.readFileSync('js/financial-map.js', 'utf8'), context);
 const api = context.window.SGEFinancialMap;
 
-(async function verifyMissingMapFailsClosed() {
-  await assert.rejects(api.filterPaidStudents([
-    { id: 'a', nome: 'Adelina Cassinda Corrente Tchiteculo', processo: '42' }
-  ], 1), /Mapa Financeiro.*não foi importado ou sincronizado/);
-})().catch(error => {
-  console.error(error);
-  process.exitCode = 1;
-});
-
 assert.equal(api.normalizeName('  Ána  Maria  de Carvalho '), 'ana maria de carvalho');
 assert.equal(api.normalizeProcess('5.247/6'), '52476');
 assert.equal(api.paidStatus('paga'), true);
@@ -119,6 +110,10 @@ assert.equal(api.matchStudent({ name: students[0].nome, process: '999' }, studen
 assert.match(api.matchStudent({ name: students[0].nome, process: '999' }, students).reason, /diferente/);
 
 (async function runImportAndPermissionTests() {
+await assert.rejects(api.filterPaidStudents([
+  { id: 'a', nome: 'Adelina Cassinda Corrente Tchiteculo', processo: '42' }
+], 1), /Mapa Financeiro.*não foi importado ou sincronizado/);
+
 const workbookRows = [
   ['Número', null, 'Nome', '1º Trimestre', null, '2º Trimestre', null, '3º Trimestre', null],
   ['Ord.', 'Matrícula', null, 'Situação', 'Data', 'Situação', 'Data', 'Situação', 'Data'],
