@@ -22,7 +22,7 @@ function isActiveVipProfile(profile:any, callerId:string, callerEmail:unknown){
 }
 function assertAdminActionAccess(profile:any,isVip:boolean,action:string){
  if(!profile||profile.role!=="admin"||profile.status!=="active")throw new Error("Apenas um Administrador activo pode executar esta operação.");
- const vipOnlyActions=new Set(["invite","create_user","reconcile_generated_accounts","update","delete","delete_teacher","clear_teacher_schedules","reconcile_deleted_teacher","restore_first_access","generate_teacher_accounts"]);
+ const vipOnlyActions=new Set(["invite","create_user","reconcile_generated_accounts","update","delete","delete_teacher","clear_teacher_schedules","reconcile_deleted_teacher","restore_first_access","generate_teacher_accounts","delete_generated_accounts"]);
  if(vipOnlyActions.has(action)&&!isVip)throw new Error("Apenas o Administrador VIP pode aceder à Gestão de Utilizadores e às operações administrativas.");
  return true;
 }
@@ -696,6 +696,78 @@ Deno.serve(async(req:Request)=>{
     }
    }
    return response(failed.length?207:200,{reconciledTeachers,reconciledStaff,reconciled:reconciledTeachers+reconciledStaff,skipped,failed,firstAccessRequired:true,passwordsChanged:false});
+  }
+  if(action==="delete_generated_accounts"){
+   if(!isVip)return response(403,{error:"Apenas o Administrador VIP pode eliminar contas de professores e funcionários."});
+   const {data:row,error:rosterError}=await db.from("teachers").select("data").eq("id","main").maybeSingle();
+   if(rosterError)throw rosterError;
+   const resolved=resolveGeneratedAccountRoster(row?.data);
+   if(!resolved)return response(400,{error:"A lista da Força de Trabalho está incompleta ou inconsistente. Actualize-a e corrija os vínculos antes de eliminar contas."});
+   const candidates:any[]=[];
+   for(const teacher of resolved.teachers){
+    const id=str(teacher.authUserId,80);
+    if(id)candidates.push({id,kind:"teacher",name:str(teacher.nome,160),expectedRole:"teacher",teacherId:String(teacher.id)});
+   }
+   for(const staff of resolved.staff){
+    const id=str(staff.authUserId,80);
+    const expectedRole=staff.grupo==="Direcção do Colégio"?"director":"admin";
+    if(id)candidates.push({id,kind:"staff",name:str(staff.nome,160),expectedRole,teacherId:""});
+   }
+   const byId=new Map<string,any>();
+   for(const candidate of candidates){
+    const previous=byId.get(candidate.id);
+    if(previous&&(previous.kind!==candidate.kind||previous.expectedRole!==candidate.expectedRole||previous.teacherId!==candidate.teacherId))
+     return response(409,{error:"O mesmo identificador de conta está associado a mais de um registo operacional. Nenhuma conta foi eliminada."});
+    byId.set(candidate.id,candidate);
+   }
+   const authUsers=await listAllAuthUsers(db.auth.admin,1000);
+   const authById=new Map<string,any>(authUsers.map((user:any):[string,any]=>[String(user.id),user]));
+   let deletedTeachers=0,deletedStaff=0,skipped=0;
+   const failed:any[]=[];
+   for(const candidate of byId.values()){
+    const id=candidate.id;
+    try{
+     const authUser=authById.get(id);
+     const {data:profile,error:profileError}=await db.from("profiles").select("id,email,role,teacher_id,full_name,status").eq("id",id).maybeSingle();
+     if(profileError)throw profileError;
+     if(!authUser||!profile){skipped++;continue;}
+     if(id===String(actor.id)||isActiveVipProfile(profile,id,authUser.email)){skipped++;continue;}
+     const roleMatches=profile.role===candidate.expectedRole;
+     const teacherMatches=candidate.kind==="teacher"
+      ?String(profile.teacher_id||"")===candidate.teacherId
+      :profile.teacher_id===null||profile.teacher_id===undefined;
+     const nameMatches=normalizedPersonName(profile.full_name)===normalizedPersonName(candidate.name);
+     const emailMatches=str(profile.email,254).toLowerCase()===str(authUser.email,254).toLowerCase();
+     if(!roleMatches||!teacherMatches||!nameMatches||!emailMatches){skipped++;continue;}
+     const snapshots=await readAccountSnapshots(db,id);
+     try{
+      for(const item of [snapshots[1],snapshots[0],snapshots[2]]){
+       const result=await db.from(item.table).delete().eq(item.key,id);
+       if(result.error)throw result.error;
+      }
+     }catch(error){
+      const rollback=await restoreAccountSnapshots(db,snapshots,id);
+      if(rollback.length)throw new Error("Falha ao remover os registos e reposição incompleta: "+rollback.join("; "));
+      throw error;
+     }
+     const {error:deleteError}=await db.auth.admin.deleteUser(id);
+     if(deleteError){
+      const {data:verifyData,error:verifyError}=await db.auth.admin.getUserById(id);
+      if(verifyData?.user){
+       const rollback=await restoreAccountSnapshots(db,snapshots,id);
+       if(rollback.length)throw new Error("A eliminação Auth falhou e a reposição dos registos também falhou: "+rollback.join("; "));
+       throw deleteError;
+      }
+      if(verifyError&&(verifyError.status!==404&&verifyError.code!=="user_not_found")){
+       throw new Error("Resultado da eliminação Auth indeterminado; os registos foram removidos. Verifique esta conta antes de repetir: "+verifyError.message);
+      }
+     }
+     if(candidate.kind==="teacher")deletedTeachers++;else deletedStaff++;
+    }catch(error){
+     failed.push({id,name:candidate.name,reason:error instanceof Error?error.message:"Falha ao eliminar a conta."});
+    }
+   }
+   return response(200,{deleted:deletedTeachers+deletedStaff,deletedTeachers,deletedStaff,skipped,failed});
   }
   if(action==="generate_teacher_accounts"){
    const {data:row,error:re}=await db.from("teachers").select("data").eq("id","main").maybeSingle();if(re)throw re;
