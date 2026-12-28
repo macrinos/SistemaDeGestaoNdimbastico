@@ -83,7 +83,7 @@ function statusFor(a,tri,marks,exit,isDropout,notesMap,year){
    const n=getNote(notesMap,a,d,year);
    return [1,2,3].some(t=>trimesterMark(n,t)!==null)||n.ne!==null&&n.ne!==undefined&&n.ne!==''||n.rec!==null&&n.rec!==undefined&&n.rec!=='';
   });
-  if(!hasAny)return (String(a.classe)==='9'||String(a.classe)==='EJA2')?'failed':'dropout';
+  if(!hasAny)return 'failed';
   const official=String(window.calcSit(a,notesMap,year)||'');
   if(official==='Transita'||official==='Apto/a')return 'approved';
   if(official==='Desistido/a')return 'dropout';
