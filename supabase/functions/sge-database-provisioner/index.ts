@@ -1458,7 +1458,8 @@ async function installAuthAndVip(connection: Json, userId: string, projectId: st
     "PUT",
     { password }
   );
-  if (!passwordUpdate || clean(passwordUpdate.id, 80) !== vipId) {
+  const updatedVip = passwordUpdate?.user || passwordUpdate;
+  if (!updatedVip || clean(updatedVip.id, 80) !== vipId) {
     fail("A API Auth não confirmou a actualização da palavra-passe da conta VIP.", 502);
   }
 
