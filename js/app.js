@@ -15741,6 +15741,12 @@ async function salvarControlo() {
       const el = document.querySelector(`.btn-cb[data-btn="${id}"]`);
       return el && el.checked;
     });
+    const pautasVetadasAtivas = !!document.getElementById('controlo-pautas-vetadas')?.checked;
+    ['btn-print-pt-vetado','btn-gerar-pauta-xlsm-vetada'].forEach(id => {
+      const index = btns.indexOf(id);
+      if (pautasVetadasAtivas && index < 0) btns.push(id);
+      if (!pautasVetadasAtivas && index >= 0) btns.splice(index, 1);
+    });
     if (!tabsAcesso.includes('dashboard')) tabsAcesso.unshift('dashboard');
 
     const permissoes = {
@@ -15749,7 +15755,7 @@ async function salvarControlo() {
       tabsEdicao: tabsEdicao.filter(t => tabsAcesso.includes(t)),
       btns,
       pautasNormaisAtivas: !!document.getElementById('controlo-pautas-normais')?.checked,
-      pautasVetadasAtivas: !!document.getElementById('controlo-pautas-vetadas')?.checked,
+      pautasVetadasAtivas,
       updatedAt: new Date().toISOString(),
       _updatedAt: Date.now(),
       updatedBy: currentUser.id
