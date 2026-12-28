@@ -2424,11 +2424,11 @@
   async function generateSelectedPauta(options) {
     const opts = options || {};
     if (busy) return;
-    const paidOnly = opts.paidOnly === true;
+    const requestedVetada = opts.paidOnly === true;
+    const paidOnly = requestedVetada && localStorage.getItem(window._sgeProjectStorageKey('sge_adm_vetacao_financeira')) !== 'false';
     const trimestre = Number(opts.trimestre || 1);
     const user = window.currentUser || null;
-    const kind = paidOnly ? 'vetada' : 'normal';
-    if (paidOnly && localStorage.getItem(window._sgeProjectStorageKey('sge_adm_vetacao_financeira')) === 'false') { toast('A vetação financeira está desactivada. Active-a nas Definições antes de gerar uma pauta vetada.', 'warning'); return; }
+    const kind = requestedVetada ? 'vetada' : 'normal';
     if (!user || (user.role !== 'admin' && !(user.role === 'teacher' && window.SGEFinancialMap && window.SGEFinancialMap.canExport(kind)))) {
       toast('A exportação desta pauta não está autorizada pelo Administrador VIP.', 'error');
       return;
@@ -2534,7 +2534,7 @@
           alunos: students.length, vetada: paidOnly, trimestre: paidOnly ? trimestre : null, professores: teachers.filter(x => !!x.teacher).length, alunosOutraLingua: otherLanguageCount, dadosAlunosEscritos: studentDataStats.written, dadosAlunosOmitidos: studentDataStats.omitted, identificacaoTermos: termIdentityStats.students, encarregadosTermos: termIdentityStats.guardians, contactosTermos: termIdentityStats.contacts, historicoAlunos: historyStats.students, historicoRegistos: historyStats.grades, vbaBytes: result.vbaBytes
         });
       }
-      toast('Pauta XLSM ' + (paidOnly ? 'vetada' : 'normal') + ' gerada. ' + students.length + ' alunos; Dados dos Alunos: ' + studentDataStats.written + '/' + students.length + (studentDataStats.omitted ? ' (ATENÇÃO: ' + studentDataStats.omitted + ' sem espaço na folha Dados dos Alunos)' : '') + '; Identificação nos Termos: ' + termIdentityStats.students + '/' + students.length + '; encarregados: ' + termIdentityStats.guardians + '; contactos: ' + termIdentityStats.contacts + '; projecto VBA preservado (' + result.vbaBytes.toLocaleString('pt-PT') + ' bytes). ' + otherLanguageCount + ' aluno(s) com outra língua foram integrados na língua da turma.', studentDataStats.omitted ? 'warning' : 'success');
+      toast('Pauta XLSM ' + (paidOnly ? 'vetada' : (requestedVetada ? 'sem veto financeiro' : 'normal')) + ' gerada. ' + students.length + ' alunos; Dados dos Alunos: ' + studentDataStats.written + '/' + students.length + (studentDataStats.omitted ? ' (ATENÇÃO: ' + studentDataStats.omitted + ' sem espaço na folha Dados dos Alunos)' : '') + '; Identificação nos Termos: ' + termIdentityStats.students + '/' + students.length + '; encarregados: ' + termIdentityStats.guardians + '; contactos: ' + termIdentityStats.contacts + '; projecto VBA preservado (' + result.vbaBytes.toLocaleString('pt-PT') + ' bytes). ' + otherLanguageCount + ' aluno(s) com outra língua foram integrados na língua da turma.', studentDataStats.omitted ? 'warning' : 'success');
     } catch (err) {
       console.error('[Pauta XLSM] Falha na geração:', err);
       toast(err && err.message ? err.message : 'Erro inesperado ao gerar a pauta XLSM.', 'error');
