@@ -228,12 +228,14 @@ function teacherAssignments(t:any){
  const assignments:any[]=[];
  const grid=Array.isArray(t?.hor)?t.hor:[];
  const planned=new Set(arr(t?.ds).map(canonicalTeacherDisc));
+ let hasScheduleCell=false;
  for(const line of grid){
   if(!Array.isArray(line))continue;
   for(const cell of line){
    if(typeof cell!=="string"||!cell.trim())continue;
    const parts=cell.split(/\r?\n/),match=str(parts[0],100).match(/^(.+?)\s*-\s*([A-R])\s*$/i);
    if(!match)continue;
+   hasScheduleCell=true;
    const fallbackDisc=planned.size===1?[...planned][0]:"";
    const classe=normalizeTeacherClass(match[1]),turma=match[2].toUpperCase(),disciplina=canonicalTeacherDisc(parts[1]||fallbackDisc);
    if(!classe||!disciplina||(planned.size&&!planned.has(disciplina)))continue;
@@ -241,7 +243,7 @@ function teacherAssignments(t:any){
     assignments.push({classe,turma,disciplina});
   }
  }
- if(!assignments.length){
+ if(!assignments.length&&!hasScheduleCell){
   const man=t?.man&&typeof t.man==="object"?t.man:{};
   const classe=normalizeTeacherClass(man.classe);
   const turmas=str(man.turma,300).split(/[,;\s]+/).map((x:string)=>x.trim().toUpperCase()).filter((x:string)=>/^[A-R]$/.test(x));
