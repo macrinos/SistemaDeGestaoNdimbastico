@@ -70,6 +70,8 @@ assert.equal(api.parseDate('31.02.2026'), null);
 assert.equal(api.parseDate('2026-13-01'), null);
 assert.equal(api.detectClassCode('7ª 2026-2027.xlsx'), '7');
 assert.equal(api.detectClassCode('1º Ano EJA C.xlsx'), 'EJA1');
+assert.equal(api.detectClassCode('1º EJA A.xlsx'), 'EJA1');
+assert.equal(api.detectClassCode('2º EJA B.xlsx'), 'EJA2');
 assert.equal(api.detectClassCode('Mapa de Pagamentos 1º Trimestre - 7ª Classe.xlsx'), '7');
 assert.equal(api.detectClassCode('Mapa 1º Trimestre.xlsx'), null);
 assert.equal(api.detectClassCode('Mapa 2º Tri - 8ª.xlsx'), '8');
