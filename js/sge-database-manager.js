@@ -151,7 +151,7 @@
     panel.appendChild(heading);
     panel.appendChild(el('p', 'text-muted', 'Antes de mudar para "' + project.label + '", confirma as credenciais do Administrador VIP que será validado nesta base de dados.'));
     panel.appendChild(el('p', 'text-muted', 'Cada projecto mantém a sua própria sessão, IndexedDB, fila offline e cache. Fecha os outros separadores do SGE antes de continuar para evitar perder formulários ainda não guardados.'));
-    panel.appendChild(el('div', 'alert a-in', 'O SGE reconhece actualmente como VIP apenas o endereço ' + VIP_EMAIL + '. A senha é enviada directamente ao provisionador para criar ou validar a conta; não é guardada pelo SGE. Se a conta já existir, introduz a senha actual.'));
+    panel.appendChild(el('div', 'alert a-in', 'O SGE reconhece actualmente como VIP apenas o endereço ' + VIP_EMAIL + '. Introduz a senha actual desta conta nesta base de dados. A senha é utilizada apenas para validar o acesso e não é guardada pelo SGE.'));
     if (!functionsReady) {
       panel.appendChild(el('div', 'alert a-wa mt', 'O esquema SGE está instalado, mas as Edge Functions manage-users e reset-system ainda não estão prontas. Esta janela abre para informar que falta a configuração; a validação da senha e a alternância ficam bloqueadas até instalares as funções no painel «Provisionamento automático de projectos Supabase». Depois de instalar, volta a abrir esta janela.'));
     }
@@ -177,25 +177,11 @@
     password.id = 'sge-switch-vip-password';
     password.type = 'password';
     password.required = true;
-    password.minLength = 12;
     password.maxLength = 128;
-    password.autocomplete = 'new-password';
-    password.placeholder = 'Mínimo de 12 caracteres';
+    password.autocomplete = 'current-password';
+    password.placeholder = 'Senha actual da conta VIP';
     passwordGroup.append(passwordLabel, password);
     form.appendChild(passwordGroup);
-
-    const confirmGroup = el('div', 'fg mt');
-    const confirmLabel = el('label', 'fl', 'Confirmar senha');
-    confirmLabel.htmlFor = 'sge-switch-vip-password-confirm';
-    const passwordConfirm = el('input', 'fc');
-    passwordConfirm.id = 'sge-switch-vip-password-confirm';
-    passwordConfirm.type = 'password';
-    passwordConfirm.required = true;
-    passwordConfirm.minLength = 12;
-    passwordConfirm.maxLength = 128;
-    passwordConfirm.autocomplete = 'new-password';
-    confirmGroup.append(confirmLabel, passwordConfirm);
-    form.appendChild(confirmGroup);
 
     const message = el('div', 'alert a-in mt');
     message.style.display = 'none';
@@ -217,14 +203,8 @@
         return;
       }
       const credentials = { email: email.value.trim().toLowerCase(), password: password.value };
-      if (credentials.password.length < 12 || credentials.password.length > 128) {
-        message.textContent = 'A senha deve ter entre 12 e 128 caracteres.';
-        message.className = 'alert a-er mt';
-        message.style.display = 'block';
-        return;
-      }
-      if (credentials.password !== passwordConfirm.value) {
-        message.textContent = 'As senhas não coincidem.';
+      if (!credentials.password || credentials.password.length > 128) {
+        message.textContent = 'Introduz a senha actual da conta VIP (máximo de 128 caracteres).';
         message.className = 'alert a-er mt';
         message.style.display = 'block';
         return;
@@ -247,7 +227,7 @@
     panel.appendChild(form);
     overlay.appendChild(panel);
     document.body.appendChild(overlay);
-    email.focus();
+    password.focus();
   }
 
   async function ensureManagedProject(project, controlPlane) {
