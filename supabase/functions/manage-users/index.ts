@@ -701,14 +701,17 @@ Deno.serve(async(req:Request)=>{
    if(!isVip)return response(403,{error:"Apenas o Administrador VIP pode eliminar contas de professores e funcionários."});
    const {data:row,error:rosterError}=await db.from("teachers").select("data").eq("id","main").maybeSingle();
    if(rosterError)throw rosterError;
-   const resolved=resolveGeneratedAccountRoster(row?.data);
-   if(!resolved)return response(400,{error:"A lista da Força de Trabalho está incompleta ou inconsistente. Actualize-a e corrija os vínculos antes de eliminar contas."});
+   const roster=row?.data;
+   if(!roster||!Array.isArray(roster.profs)||!Array.isArray(roster.forcaTrabalho))
+    return response(400,{error:"A lista da Força de Trabalho não está disponível ou tem uma estrutura inválida. Nenhuma conta foi eliminada."});
    const candidates:any[]=[];
-   for(const teacher of resolved.teachers){
+   for(const teacher of roster.profs){
+    if(!teacher|| (teacher.func&&teacher.func!=="Professor"))continue;
     const id=str(teacher.authUserId,80);
     if(id)candidates.push({id,kind:"teacher",name:str(teacher.nome,160),expectedRole:"teacher",teacherId:String(teacher.id)});
    }
-   for(const staff of resolved.staff){
+   for(const staff of roster.forcaTrabalho){
+    if(!staff||!["Direcção do Colégio","Pessoal administrativo"].includes(String(staff.grupo||"")))continue;
     const id=str(staff.authUserId,80);
     const expectedRole=staff.grupo==="Direcção do Colégio"?"director":"admin";
     if(id)candidates.push({id,kind:"staff",name:str(staff.nome,160),expectedRole,teacherId:""});
