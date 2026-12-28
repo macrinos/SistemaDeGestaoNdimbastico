@@ -1740,10 +1740,14 @@ Deno.serve(async (req: Request) => {
       return json(req, 200, await setActiveDatabase(user.id, clean(body.project_ref, 100)));
     }
 
+    if (action === "status") {
+      const config = await getConfig();
+      return json(req, 200, await getStatus(user.id, config));
+    }
+
     const config = await requireConfigured();
     sameOrigin(req, String(config.return_url));
 
-    if (action === "status") return json(req, 200, await getStatus(user.id, config));
     if (action === "connect") return json(req, 200, await startOAuth(req, user.id, config));
     const connectionId = clean(body.connection_id, 80);
     const connection = await getOwnedConnection(connectionId, user.id);
