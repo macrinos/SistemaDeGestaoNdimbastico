@@ -10600,7 +10600,7 @@ async function loadEst(options){
   const count={approved:{M:0,F:0,U:0},failed:{M:0,F:0,U:0},dropout:{M:0,F:0,U:0},deceased:{M:0,F:0,U:0},transferred:{M:0,F:0,U:0}};
   const situacoes={};
   const sexOf=a=>{
-    const value=String(a.sexo||a.genero||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').trim().toUpperCase();
+    const value=String(a.sexo||a.genero||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toUpperCase();
     return value==='F'||value.startsWith('FEM')?'F':value==='M'||value.startsWith('MASC')?'M':'U';
   };
   for(const a of alunos){
