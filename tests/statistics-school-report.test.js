@@ -237,6 +237,12 @@ test('a aba Estatística carrega SheetJS, JSZip e as versões actualizadas dos m
  assert.match(lazy,/unified-statistics-status-v2-20261228/);
 });
 
+test('o service worker guarda o modelo XLSM para utilização offline',()=>{
+ const sw=fs.readFileSync(new URL('../sw.js',import.meta.url),'utf8');
+ assert.match(sw,/docx\|xlsm/);
+ assert.match(sw,/statistics-xlsm-template-v1-20261228/);
+});
+
 test('o modelo oficial mantém as folhas e o projecto VBA necessários',()=>{
  const file=new URL('../modelo/Colégio Nº4016 BLA -Raúl David -  Matrícula e Aproveitamento - 2025-2026 .xlsm',import.meta.url);
  const bytes=fs.readFileSync(file);
