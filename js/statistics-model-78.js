@@ -33,7 +33,8 @@ function status(a,vals,tri,dd,notas){
   return ({approved:'TRANSITA',failed:'NÃO TRANSITA',dropout:'DESISTIDO',deceased:'FALECIDO',transferred:'TRANSFERIDO'})[classified]||'NÃO TRANSITA';
  }
  const o=obs(a);if(o.includes('falec'))return 'FALECIDO';if(o.includes('transfer'))return 'TRANSFERIDO';if(o.includes('desist'))return 'DESISTIDO';
- if(a._desistidoTri&&(a._desistidoTri===true||Number(a._desistidoTri)<=tri))return 'DESISTIDO';
+ const markedRaw=a._desistidoTri,markedText=String(markedRaw).toLowerCase(),marked=Number(markedRaw);
+ if(markedRaw===true||markedText==='true'||(Number.isInteger(marked)&&marked>=1&&marked<=3&&marked<=tri))return 'DESISTIDO';
  if(tri===3&&typeof window.calcSit==='function')return normalizeStatus(window.calcSit(a,notas,S().ano));
  const missing=vals.filter(v=>v==null).length;
  if(dd.length>0&&missing>=Math.min(5,dd.length)&&String(a.classe)!=='9'&&String(a.classe)!=='EJA2')return 'DESISTIDO';
