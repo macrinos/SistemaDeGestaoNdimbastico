@@ -115,7 +115,7 @@ test('ambiguous migration outcomes are never retried automatically', () => {
   assert.match(functionSource, /previous\.status === "ambiguous"/);
   assert.match(functionSource, /const ambiguous = migrationRequestStarted/);
   assert.match(functionSource, /errorStatus === 0 \|\| errorStatus === 408 \|\| errorStatus >= 500/);
-  const ambiguityRule = functionSource.match(/const ambiguous = (migrationRequestStarted && \\(errorStatus === 0 \\|\\| errorStatus === 408 \\|\\| errorStatus >= 500\\));/);
+  const ambiguityRule = functionSource.match(/const ambiguous = (migrationRequestStarted && \(errorStatus === 0 \|\| errorStatus === 408 \|\| errorStatus >= 500\));/);
   assert.ok(ambiguityRule, 'A regra de classificação deve manter a expressão esperada.');
   const isAmbiguous = new Function('migrationRequestStarted', 'errorStatus', 'return ' + ambiguityRule[1] + ';');
   for (const [started, status, expected] of [
