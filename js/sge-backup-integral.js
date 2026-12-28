@@ -406,7 +406,7 @@
       if(chunk){
         if(!['school-assets','academic-year-archives'].includes(chunk.bucket)||
            typeof chunk.path!=='string'||!chunk.path||!Number.isSafeInteger(Number(chunk.size))||
-           Number(chunk.size)<0||Number(chunk.size)>10*1024*1024||
+           Number(chunk.size)<0||Number(chunk.size)>(chunk.bucket==='school-assets'?5*1024*1024:50*1024*1024)||
            !Number.isSafeInteger(Number(chunk.offset))||Number(chunk.offset)<0||
            typeof chunk.base64!=='string'||!Number.isSafeInteger(storageCursor.asset_index)||
            Number(chunk.offset)!==Number(storageCursor.byte_offset)){
@@ -601,7 +601,7 @@
     const zip = new JSZip();
     for (const [path,content] of Object.entries(files)) zip.file(path,content);
     zip.file('manifest.json',JSON.stringify(manifest,null,2));
-    zip.file('LEIA-ME.txt','Arquivo SGE com todas as tabelas de negócio, auditoria e sincronização autorizadas, assinatura do esquema (colunas, chaves, restrições, RLS e triggers), ficheiros dos buckets school-assets e academic-year-archives, todas as stores IndexedDB e chaves SGE não sensíveis do localStorage. Credenciais, segredos, registos Supabase Auth, estados OAuth, configurações ligadas a segredos do Vault, estado de reset, blocos temporários de restauro e execuções anuais ainda em staging nunca são exportados. A exportação é paginada por tabela e não representa uma única transacção MVCC global; evitar sincronizações e alterações concorrentes enquanto o ZIP é criado. Os objectos Storage têm limite de 10 MB por ficheiro e 50 MB no total; se algum limite for excedido, o backup é interrompido sem declarar sucesso. A restauração remota exige diagnóstico, preparação por blocos e confirmação transaccional. Não elimina registos remotos ausentes no ZIP. Alterações locais e tombstones de eliminação permanecem na fila local para sincronização manual posterior. As notas passam pela RPC auditada de campos; ficheiros Storage são repostos depois da transacção de dados. Conteúdo sem correspondência com o esquema ou stores da versão de destino fica preservado na área de recuperação e é reportado, não é aplicado silenciosamente.');
+    zip.file('LEIA-ME.txt','Arquivo SGE com todas as tabelas de negócio, auditoria e sincronização autorizadas, assinatura do esquema (colunas, chaves, restrições, RLS e triggers), ficheiros dos buckets school-assets e academic-year-archives, todas as stores IndexedDB e chaves SGE não sensíveis do localStorage. Credenciais, segredos, registos Supabase Auth, estados OAuth, configurações ligadas a segredos do Vault, estado de reset, blocos temporários de restauro e execuções anuais ainda em staging nunca são exportados. A exportação é paginada por tabela e não representa uma única transacção MVCC global; evitar sincronizações e alterações concorrentes enquanto o ZIP é criado. Os objectos Storage têm limite de 5 MB por ficheiro em school-assets, até 50 MB por ficheiro em academic-year-archives e 50 MB no total; se algum limite for excedido, o backup é interrompido sem declarar sucesso. A restauração remota exige diagnóstico, preparação por blocos e confirmação transaccional. Não elimina registos remotos ausentes no ZIP. Alterações locais e tombstones de eliminação permanecem na fila local para sincronização manual posterior. As notas passam pela RPC auditada de campos; ficheiros Storage são repostos depois da transacção de dados. Conteúdo sem correspondência com o esquema ou stores da versão de destino fica preservado na área de recuperação e é reportado, não é aplicado silenciosamente.');
     const blob = await zip.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:6}});
     const url=URL.createObjectURL(blob), a=document.createElement('a');
     a.href=url; a.download='sge_backup_integral_'+new Date().toISOString().slice(0,10)+'.zip';
@@ -830,8 +830,8 @@
     const assets = parsed['dados/storage-assets.json'] || [];
     if (!Array.isArray(assets) || assets.some(asset => !asset || !['school-assets','academic-year-archives'].includes(asset.bucket) ||
         typeof asset.path !== 'string' || !asset.path || asset.path.startsWith('/') || asset.path.split('/').some(part=>part==='.'||part==='..') || asset.path.includes('\\') || asset.path.split('').some(ch=>ch.charCodeAt(0)<32) || typeof asset.base64 !== 'string' || !asset.base64 ||
-        asset.base64.length > 14*1024*1024 || !Number.isSafeInteger(Number(asset.size)) ||
-        Number(asset.size) < 0 || Number(asset.size) > 10*1024*1024) ||
+        asset.base64.length > 70*1024*1024 || !Number.isSafeInteger(Number(asset.size)) ||
+        Number(asset.size) < 0 || Number(asset.size) > (asset.bucket==='school-assets'?5*1024*1024:50*1024*1024)) ||
         assets.reduce((total,asset)=>total+Number(asset&&asset.size||0),0)>50*1024*1024) {
       throw new Error('O ZIP contém recursos escolares inválidos ou excede os limites de tamanho autorizados.');
     }
