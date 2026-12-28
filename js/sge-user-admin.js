@@ -176,7 +176,9 @@
     const tags=(user.disciplinas||[]).map(function(d){return '<span style="font-size:10px;background:var(--bg0);padding:2px 6px;border-radius:8px">'+esc(d)+'</span>';}).join(' ');
     const statusLabel={active:'Activo',blocked:'Bloqueado',pending:'Pendente'}[status]||status;
     let buttons='';
-    if(pending) {
+    if(!isVip()) {
+      buttons='<span style="font-size:11px;color:var(--tx3)">Consulta apenas</span>';
+    } else if(pending) {
       buttons+='<button class="btn btn-g btn-xs" data-user-approve="'+esc(user.id)+'">✓ Aprovar</button>';
       buttons+='<button class="btn btn-s btn-xs" data-user-edit="'+esc(user.id)+'">✏️ Editar</button>';
       buttons+='<button class="btn btn-d btn-xs" data-user-reject="'+esc(user.id)+'">Rejeitar</button>';
