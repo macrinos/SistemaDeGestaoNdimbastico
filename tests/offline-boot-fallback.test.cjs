@@ -22,7 +22,7 @@ test('falha transitória usa configuração guardada mesmo quando navigator indi
   const end = init.indexOf('\nfunction _activeProjectId()', start);
   const boot = init.slice(start, end);
   assert.match(boot, /const transient = navigator\.onLine === false/);
-  assert.match(boot, /error\\.name === 'TimeoutError'/);
+  assert.match(boot, /error\.name === 'TimeoutError'/);
   assert.match(boot, /tempo limite/);
   assert.match(boot, /const cached = JSON\.parse\(localStorage\.getItem\(_GLOBAL_ACTIVE_CONFIG_CACHE_KEY\)/);
   assert.doesNotMatch(boot, /if \(navigator\.onLine !== false\)/);
