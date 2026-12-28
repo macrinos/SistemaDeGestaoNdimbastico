@@ -175,7 +175,7 @@ function resolveGeneratedAccountRoster(roster:any){
  const direction=force.filter((t:any)=>t.grupo==="Direcção do Colégio");
  const administrative=force.filter((t:any)=>t.grupo==="Pessoal administrativo");
  if(front.length===0)return null;
- const teachers:any[]=[],linkedIds=new Set<string>();
+ const teachers:any[]=[],unscheduledTeachers:any[]=[],linkedIds=new Set<string>();
  for(const item of front){
   const id=str(item.operacionalProfessorId,80);
   if(!id||linkedIds.has(id)||!str(item.nome,160))return null;
@@ -184,11 +184,12 @@ function resolveGeneratedAccountRoster(roster:any){
   const teacher=matches[0];
   if(normalizedPersonName(item.nome)!==normalizedPersonName(teacher.nome))return null;
   linkedIds.add(id);
-  teachers.push(teacher);
+  if(teacherAssignments(teacher).assignments.length)teachers.push(teacher);
+  else unscheduledTeachers.push({...item,grupo:"Pessoal administrativo",categoria:"Professor sem horário",operacionalProfessorId:id,authUserId:teacher.authUserId||"",email:teacher.email||""});
  }
- const staff=[...direction,...administrative];
+ const staff=[...direction,...administrative,...unscheduledTeachers];
  if(staff.some((t:any)=>!str(t.nome,160)))return null;
- return {teachers,direction,administrative,staff};
+ return {teachers,unscheduledTeachers,direction,administrative,staff};
 }
 
 function normalizedNamePart(v:string){return String(v||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z]/g,"");}
@@ -646,8 +647,10 @@ Deno.serve(async(req:Request)=>{
   if(action==="reconcile_generated_accounts"){
    const {data:rosterRow,error:rosterError}=await db.from("teachers").select("data").eq("id","main").maybeSingle();if(rosterError)throw rosterError;
    const roster=rosterRow?.data;if(!roster||!Array.isArray(roster.profs))throw new Error("A lista da Força de Trabalho não está disponível.");
-   const teacherRows=roster.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor"));
-   const staffRows=Array.isArray(roster.forcaTrabalho)?roster.forcaTrabalho:[];
+   const allTeacherRows=roster.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor"));
+   const teacherRows=allTeacherRows.filter((t:any)=>teacherAssignments(t).assignments.length>0);
+   const unscheduledTeacherRows=allTeacherRows.filter((t:any)=>teacherAssignments(t).assignments.length===0);
+   const staffRows=[...(Array.isArray(roster.forcaTrabalho)?roster.forcaTrabalho:[]),...unscheduledTeacherRows.map((t:any)=>({nome:t.nome,grupo:"Pessoal administrativo",categoria:"Professor sem horário",operacionalProfessorId:String(t.id),authUserId:t.authUserId||"",email:t.email||""}))];
    const profiles=await listAllRows(db,"profiles","id,role,status","created_at",500);
    const profileById=new Map<string,any>(profiles.map((p:any):[string,any]=>[String(p.id),p]));
    const authUsers=await listAllAuthUsers(db.auth.admin,1000);
@@ -662,14 +665,22 @@ Deno.serve(async(req:Request)=>{
     const name=str(meta.full_name||"",160),email=str(authUser.email,254).toLowerCase();
     try{
      if(meta.sge_teacher_id!==undefined&&meta.sge_teacher_id!==null&&String(meta.sge_teacher_id)!==""){
-      const matches=teacherRows.filter((t:any)=>String(t.id)===String(meta.sge_teacher_id));
-      if(matches.length!==1)throw new Error("Não existe correspondência única na lista de professores para o identificador "+String(meta.sge_teacher_id)+".");
-      const teacher=matches[0],expected=str(teacher.email||teacherIdentity(str(teacher.nome,160)).email,254).toLowerCase();
-      if(normalizedPersonName(teacher.nome)!==normalizedPersonName(name)||email!==expected)throw new Error("Nome ou e-mail não corresponde inequivocamente ao registo do professor.");
+      const scheduledMatches=teacherRows.filter((t:any)=>String(t.id)===String(meta.sge_teacher_id));
+      const unscheduledMatches=unscheduledTeacherRows.filter((t:any)=>String(t.id)===String(meta.sge_teacher_id));
+      if(scheduledMatches.length+unscheduledMatches.length!==1)throw new Error("Não existe correspondência única na lista operacional para o identificador "+String(meta.sge_teacher_id)+".");
       const accountId=String(authUser.id),snapshots=await readAccountSnapshots(db,accountId);
-      await upsertTeacherProfile(db,teacher,accountId,email,false);
+      if(scheduledMatches.length){
+       const teacher=scheduledMatches[0],expected=str(teacher.email||teacherIdentity(str(teacher.nome,160)).email,254).toLowerCase();
+       if(normalizedPersonName(teacher.nome)!==normalizedPersonName(name)||email!==expected)throw new Error("Nome ou e-mail não corresponde inequivocamente ao registo do professor.");
+       await upsertTeacherProfile(db,teacher,accountId,email,false);
+       teacher.authUserId=accountId;teacher.email=email;reconciledTeachers++;
+      }else{
+       const teacher=unscheduledMatches[0],expected=str(teacher.email||teacherIdentity(str(teacher.nome,160)).email,254).toLowerCase();
+       if(normalizedPersonName(teacher.nome)!==normalizedPersonName(name)||email!==expected)throw new Error("Nome ou e-mail não corresponde inequivocamente ao registo do funcionário sem horário.");
+       await upsertStaffProfile(db,{nome:teacher.nome,grupo:"Pessoal administrativo",categoria:"Professor sem horário"},accountId,email,"admin",false);
+       teacher.authUserId=accountId;teacher.email=email;reconciledStaff++;
+      }
       accountChanges.push({id:accountId,snapshots,createdAuth:false});
-      teacher.authUserId=accountId;teacher.email=email;reconciledTeachers++;
      }else if(meta.sge_staff_group){
       const matches=staffRows.filter((t:any)=>String(t.grupo||"")===String(meta.sge_staff_group)&&String(t.categoria||"")===String(meta.sge_staff_category||"")&&normalizedPersonName(t.nome)===normalizedPersonName(name));
       if(matches.length!==1)throw new Error("Não existe correspondência única na lista da Direcção/pessoal administrativo.");
@@ -717,7 +728,7 @@ Deno.serve(async(req:Request)=>{
     const key=expectedRole+"|"+normalizedPersonName(name);
     if(!name||staffKeys.has(key))return response(409,{error:"Existem funcionários com nomes repetidos ou inválidos na Força de Trabalho. Nenhuma conta foi eliminada."});
     staffKeys.add(key);
-    candidates.push({kind:"staff",name,expectedRole,teacherId:""});
+    candidates.push({kind:"staff",name,expectedRole,teacherId:str(staff.operacionalProfessorId,80)});
    }
    const {data:profiles,error:profilesError}=await db.from("profiles").select("id,email,role,teacher_id,full_name,status").in("role",["teacher","director","admin"]);
    if(profilesError)throw profilesError;
@@ -726,7 +737,9 @@ Deno.serve(async(req:Request)=>{
    for(const candidate of candidates){
     const matches=(Array.isArray(profiles)?profiles:[]).filter((profile:any)=>candidate.kind==="teacher"
      ?profile.role==="teacher"&&String(profile.teacher_id||"")===candidate.teacherId
-     :profile.role===candidate.expectedRole&&(profile.teacher_id===null||profile.teacher_id===undefined)&&normalizedPersonName(profile.full_name)===normalizedPersonName(candidate.name));
+     :normalizedPersonName(profile.full_name)===normalizedPersonName(candidate.name)&&(
+      profile.role===candidate.expectedRole&&(profile.teacher_id===null||profile.teacher_id===undefined)||
+      candidate.expectedRole==="admin"&&!!candidate.teacherId&&profile.role==="teacher"&&String(profile.teacher_id||"")===candidate.teacherId));
     if(matches.length>1)return response(409,{error:"Foi encontrada mais de uma conta para um registo da Força de Trabalho ("+candidate.name+"). Nenhuma conta foi eliminada."});
     if(!matches.length){skipped++;continue;}
     const profile=matches[0],id=String(profile.id||"");
@@ -744,8 +757,9 @@ Deno.serve(async(req:Request)=>{
      const authUser=authById.get(id);
      if(!authUser){skipped++;continue;}
      if(id===String(actor.id)||isActiveVipProfile(profile,id,authUser.email)){skipped++;continue;}
-     const roleMatches=profile.role===candidate.expectedRole;
-     const teacherMatches=candidate.kind==="teacher"
+     const roleMatches=profile.role===candidate.expectedRole||
+      candidate.kind==="staff"&&candidate.expectedRole==="admin"&&!!candidate.teacherId&&profile.role==="teacher";
+     const teacherMatches=candidate.kind==="teacher"||candidate.teacherId
       ?String(profile.teacher_id||"")===candidate.teacherId
       :profile.teacher_id===null||profile.teacher_id===undefined;
      const staffNameMatches=candidate.kind!=="staff"||normalizedPersonName(profile.full_name)===normalizedPersonName(candidate.name);
@@ -821,7 +835,8 @@ Deno.serve(async(req:Request)=>{
      let authUserId=str(t.authUserId,80),authUser:any=authUserId?allAuthUsers.find((u:any)=>u.id===authUserId):null;if(!authUser)authUser=authByEmail.get(email)||null;
      if(authUser){
       const {data:profile,error:pe}=await db.from("profiles").select("id,role,teacher_id,full_name,email").eq("id",authUser.id).maybeSingle();if(pe)throw pe;
-      const profileMatches=!!profile&&profile.id===authUser.id&&profile.role===role&&profile.teacher_id==null&&normalizedPersonName(profile.full_name)===normalizedPersonName(name)&&String(profile.email||"").trim().toLowerCase()===email&&String(authUser.email||"").trim().toLowerCase()===email;
+      const linkedUnscheduledTeacher=!!t.operacionalProfessorId&&profile?.role==="teacher"&&String(profile.teacher_id||"")===String(t.operacionalProfessorId);
+      const profileMatches=!!profile&&profile.id===authUser.id&&(profile.role===role&&profile.teacher_id==null||role==="admin"&&linkedUnscheduledTeacher)&&normalizedPersonName(profile.full_name)===normalizedPersonName(name)&&String(profile.email||"").trim().toLowerCase()===email&&String(authUser.email||"").trim().toLowerCase()===email;
       if(!profileMatches){conflicts.push({name,email,reason:"A conta existente não tem perfil, nome, e-mail ou vínculo de funcionário inequivocamente correspondente. Não foi reutilizada nem alterada."});continue;}
       authUserId=authUser.id;
       const snapshots=await readAccountSnapshots(db,authUserId);
