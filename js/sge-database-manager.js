@@ -151,7 +151,7 @@
     panel.appendChild(heading);
     panel.appendChild(el('p', 'text-muted', 'Antes de mudar para "' + project.label + '", confirma as credenciais do Administrador VIP que será validado nesta base de dados.'));
     panel.appendChild(el('p', 'text-muted', 'Cada projecto mantém a sua própria sessão, IndexedDB, fila offline e cache. Fecha os outros separadores do SGE antes de continuar para evitar perder formulários ainda não guardados.'));
-    panel.appendChild(el('div', 'alert a-in', 'O SGE reconhece actualmente como VIP apenas o endereço ' + VIP_EMAIL + '. Introduz a senha actual desta conta nesta base de dados. A senha é utilizada apenas para validar o acesso e não é guardada pelo SGE.'));
+    panel.appendChild(el('div', 'alert a-in', 'O SGE reconhece actualmente como VIP apenas o endereço ' + VIP_EMAIL + '. Introduz a nova palavra-passe para esta conta VIP nesta base de dados. A palavra-passe existente será substituída; a conta e o perfil VIP serão preservados.'));
     if (!functionsReady) {
       panel.appendChild(el('div', 'alert a-wa mt', 'O esquema SGE está instalado, mas as Edge Functions manage-users e reset-system ainda não estão prontas. Esta janela abre para informar que falta a configuração; a validação da senha e a alternância ficam bloqueadas até instalares as funções no painel «Provisionamento automático de projectos Supabase». Depois de instalar, volta a abrir esta janela.'));
     }
@@ -178,8 +178,9 @@
     password.type = 'password';
     password.required = true;
     password.maxLength = 128;
-    password.autocomplete = 'current-password';
-    password.placeholder = 'Senha actual da conta VIP';
+    password.autocomplete = 'new-password';
+    password.minLength = 6;
+    password.placeholder = 'Nova palavra-passe (mínimo de 6 caracteres)';
     passwordGroup.append(passwordLabel, password);
     form.appendChild(passwordGroup);
 
@@ -203,19 +204,21 @@
         return;
       }
       const credentials = { email: email.value.trim().toLowerCase(), password: password.value };
-      if (!credentials.password || credentials.password.length > 128) {
-        message.textContent = 'Introduz a senha actual da conta VIP (máximo de 128 caracteres).';
+      if (!credentials.password || credentials.password.length < 6 || credentials.password.length > 128) {
+        message.textContent = 'Introduz uma palavra-passe com pelo menos 6 e no máximo 128 caracteres.';
         message.className = 'alert a-er mt';
         message.style.display = 'block';
         return;
       }
-      if (!confirm('Validar/criar a conta VIP nesta base e, apenas se todos os testes passarem, alternar para ela?')) return;
+      if (!confirm('A palavra-passe da conta VIP existente será substituída pela que introduziste. A conta e o perfil serão mantidos. Se todos os testes passarem, o SGE alternará para esta base. Confirmas?')) return;
       submit.disabled = true;
       cancel.disabled = true;
       submit.textContent = 'A validar credenciais e permissões…';
       try {
         await switchProject(project, root, credentials);
       } catch (error) {
+        credentials.password = '';
+        password.value = '';
         message.textContent = error.message || String(error);
         message.className = 'alert a-er mt';
         message.style.display = 'block';
@@ -334,13 +337,6 @@
         }
       }
 
-      if (isVipSetupComplete(project, managedProject)) {
-        if (!functionsReady) {
-          throw new Error('O Administrador VIP já está configurado, mas faltam as Edge Functions manage-users/reset-system. Instala-as no painel «Provisionamento automático de projectos Supabase» antes de alternar.');
-        }
-        await switchProject(project, root);
-        return;
-      }
       openSwitchPanel(project, root, functionsReady);
     } catch (error) {
       status(root, 'Não foi possível preparar a alternância: ' + (error.message || error), 'error');
@@ -376,9 +372,9 @@
       }
     }
 
-    if (!isVipSetupComplete(project, managedProject)) {
-      if (!credentials || !credentials.email || !credentials.password) {
-        throw new Error('Esta base ainda não tem o Administrador VIP provisionado. É necessário concluir a configuração inicial.');
+    if (credentials) {
+      if (!credentials.email || !credentials.password) {
+        throw new Error('Introduz a nova palavra-passe para actualizar a conta VIP existente.');
       }
       const provisioned = await provisionerCall('install_auth_vip', {
         connection_id: connection.id,
@@ -387,8 +383,10 @@
         vip_password: credentials.password
       });
       if (!provisioned || provisioned.ready !== true) {
-        throw new Error('O provisionamento do Administrador VIP não foi confirmado. A base de origem mantém-se activa.');
+        throw new Error('A actualização e validação da palavra-passe VIP não foram confirmadas. A base de origem mantém-se activa.');
       }
+    } else if (!isVipSetupComplete(project, managedProject)) {
+      throw new Error('Esta base ainda não tem o Administrador VIP validado. Abre a configuração VIP e actualiza a palavra-passe.');
     }
     if (credentials) credentials.password = '';
 

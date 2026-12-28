@@ -1387,7 +1387,7 @@ async function projectRestRequest(projectRef: string, apiKey: string, path: stri
 
 async function installAuthAndVip(connection: Json, userId: string, projectId: string, password: string) {
   requireScopes(connection, ["projects:read", "auth:write", "storage:read"]);
-  if (!password || password.length > 128) fail("Introduz a palavra-passe actual da conta VIP (máximo de 128 caracteres).");
+  if (!password || password.length < 6 || password.length > 128) fail("Introduz uma palavra-passe com pelo menos 6 e no máximo 128 caracteres.");
   const { data: record, error } = await admin.from("sge_managed_projects")
     .select("*").eq("id", projectId).eq("owner_user_id", userId)
     .eq("connection_id", connection.id).maybeSingle();
@@ -1430,22 +1430,7 @@ async function installAuthAndVip(connection: Json, userId: string, projectId: st
   let vipUser = users.find((item: Json) => clean(item.email, 254).toLowerCase() === VIP_EMAIL);
 
   if (!vipUser) {
-    if (password.length < 12) fail("A palavra-passe de uma nova conta VIP tem de ter pelo menos 12 caracteres.");
-    try {
-      vipUser = await projectAuthRequest(record.project_ref, secretKey, "/admin/users", "POST", {
-        email: VIP_EMAIL,
-        password,
-        email_confirm: true,
-        user_metadata: { sge_account_type: "administrator_vip" }
-      });
-    } catch (createError) {
-      const status = Number((createError as any)?.status) || 0;
-      if (status !== 409 && status !== 422) throw createError;
-      userList = await projectAuthRequest(record.project_ref, secretKey, "/admin/users?page=1&per_page=100");
-      users = Array.isArray(userList.users) ? userList.users : [];
-      vipUser = users.find((item: Json) => clean(item.email, 254).toLowerCase() === VIP_EMAIL);
-      if (!vipUser) throw createError;
-    }
+    fail("A conta Administrador VIP não existe nesta base de dados. Por segurança, não será criada uma conta nova por esta janela.", 404);
   }
 
   const vipId = clean(vipUser.id, 80);
@@ -1466,15 +1451,46 @@ async function installAuthAndVip(connection: Json, userId: string, projectId: st
     fail("A conta Auth existe, mas o trigger não criou um perfil Administrador VIP activo. Não vou elevar privilégios automaticamente.", 409);
   }
 
-  const loginResponse = await fetch("https://" + record.project_ref + ".supabase.co/auth/v1/token?grant_type=password", {
-    method: "POST",
-    headers: { "apikey": publishableKey, "Content-Type": "application/json", "Accept": "application/json" },
-    body: JSON.stringify({ email: VIP_EMAIL, password })
-  });
-  const loginData = await loginResponse.json().catch(() => ({}));
-  if (!loginResponse.ok || !loginData.access_token) {
-    fail("Não foi possível validar a palavra-passe da conta VIP. Se a conta já existia, usa a palavra-passe actual; a palavra-passe existente não é alterada.", 401);
+  const loginWithPassword = async () => {
+    const response = await fetch("https://" + record.project_ref + ".supabase.co/auth/v1/token?grant_type=password", {
+      method: "POST",
+      headers: { "apikey": publishableKey, "Content-Type": "application/json", "Accept": "application/json" },
+      body: JSON.stringify({ email: VIP_EMAIL, password })
+    });
+    const data = await response.json().catch(() => ({}));
+    return { response, data };
+  };
+
+  // Primeiro verifica se a palavra-passe submetida já está activa. Isto torna
+  // a operação repetível: se uma tentativa anterior actualizou a senha mas
+  // falhou numa verificação posterior, a repetição não tenta gravar a mesma
+  // senha novamente (o Auth pode rejeitá-la como same_password).
+  let loginAttempt = await loginWithPassword();
+  if (!loginAttempt.response.ok || !loginAttempt.data.access_token) {
+    const loginCode = clean(loginAttempt.data.code || loginAttempt.data.error_code || "", 80).toLowerCase();
+    if (loginCode !== "invalid_credentials") {
+      fail("O Supabase não permitiu validar a palavra-passe submetida (HTTP " +
+        loginAttempt.response.status + "). A palavra-passe não foi alterada.", 401);
+    }
+
+    const passwordUpdate = await projectAuthRequest(
+      record.project_ref,
+      secretKey,
+      "/admin/users/" + encodeURIComponent(vipId),
+      "PUT",
+      { password }
+    );
+    const updatedVip = passwordUpdate?.user || passwordUpdate;
+    if (!updatedVip || clean(updatedVip.id, 80) !== vipId) {
+      fail("A API Auth não confirmou a actualização da palavra-passe da conta VIP.", 502);
+    }
+
+    loginAttempt = await loginWithPassword();
+    if (!loginAttempt.response.ok || !loginAttempt.data.access_token) {
+      fail("A palavra-passe foi actualizada, mas o Supabase não confirmou o início de sessão. A conta VIP foi preservada; verifica a política de autenticação do projecto.", 401);
+    }
   }
+  const loginData = loginAttempt.data;
 
   const generation = await projectRestRequest(
     record.project_ref,
