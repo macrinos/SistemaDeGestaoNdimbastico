@@ -252,7 +252,7 @@
 
   async function beginSwitch(project, root) {
     try {
-      // A MCN é o próprio Control Plane e não precisa de existir na lista
+      // A MILCA é o próprio Control Plane e não precisa de existir na lista
       // de projectos provisionados para poder ser destino da alternância.
       if (project.projectId === controlPlaneProjectId()) {
         await switchProject(project, root);
