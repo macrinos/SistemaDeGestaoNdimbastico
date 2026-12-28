@@ -138,6 +138,16 @@ self.addEventListener('activate', function(event) {
   );
 });
 
+// Preferir a página guardada da versão anterior: o HTML e os scripts
+// têm de permanecer alinhados para que a aplicação continue Offline após update.
+async function _matchOfflinePage(request) {
+  const pages = await caches.open(CACHE_PAGES);
+  const cachedPage = await pages.match(request, { ignoreSearch: true });
+  if (cachedPage) return cachedPage;
+  const staticCache = await caches.open(CACHE_STATIC);
+  return staticCache.match(request, { ignoreSearch: true });
+}
+
 // ── FETCH ─────────────────────────────────────────────────────────────────
 self.addEventListener('fetch', function(event) {
   const req = event.request;
@@ -168,24 +178,21 @@ self.addEventListener('fetch', function(event) {
         return resp;
       });
     };
+    const offlineFallback = function() {
+      return _matchOfflinePage(new Request('/index.html')).then(function(cached) {
+        if (cached) return cached;
+        return _matchOfflinePage(new Request('/')).then(function(root) {
+          return root || new Response('Aplicação ainda não disponível offline. Abra-a uma vez com ligação à internet.', {
+            status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' }
+          });
+        });
+      });
+    };
     event.respondWith(
-      (forceNetwork ? fetchAndCache().catch(function() { return caches.match(req, { ignoreSearch: true }); })
-        : caches.match(req, { ignoreSearch: true }).then(function(cachedPage) { return cachedPage || fetchAndCache(); }))
-        .then(function(response) {
-          return response || caches.match('/index.html', { ignoreSearch: true }).then(function(cached) {
-            return cached || caches.match('/', { ignoreSearch: true }) ||
-              new Response('Aplicação ainda não disponível offline. Abra-a uma vez com ligação à internet.', {
-                status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' }
-              });
-          });
-        }).catch(function() {
-          return caches.match('/index.html', { ignoreSearch: true }).then(function(cached) {
-            return cached || caches.match('/', { ignoreSearch: true }) ||
-              new Response('Aplicação ainda não disponível offline. Abra-a uma vez com ligação à internet.', {
-                status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' }
-              });
-          });
-        })
+      (forceNetwork ? fetchAndCache().catch(_matchOfflinePage)
+        : _matchOfflinePage(req).then(function(cachedPage) { return cachedPage || fetchAndCache(); }))
+        .then(function(response) { return response || offlineFallback(); })
+        .catch(offlineFallback)
     );
     return;
   }
