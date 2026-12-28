@@ -22,6 +22,8 @@ const DEFAULT_TEACHER_TABS_ACESSO = ['dashboard', 'minipautas', 'boletim'];
 const DEFAULT_TEACHER_TABS_EDICAO = ['minipautas']; // Por padrão, só podem editar mini-pautas
 const ALL_TABS = ['dashboard','matricula','alunos','dados','minipautas','pautastrim','pautageral','conselho','boletim','termos','certificados','historicoescolar','cartao','estatistica','users','definicoes'];
 const ALL_BTNS = [
+  {id:'btn-print-pt-vetado', label:'Exportar Modelo Excel Vetado (Pauta Trimestral)'},
+  {id:'btn-gerar-pauta-xlsm-vetada', label:'Gerar Pauta XLSM Vetada (Pauta Geral)'},
   {id:'btn-imp-excel',      label:'Importar Alunos (Excel)'},
   {id:'btn-paste-lista',    label:'Colar Lista de Alunos'},
   {id:'btn-exp-excel',      label:'Exportar Excel (Lista Alunos)'},
@@ -105,7 +107,7 @@ const SIGS_MAP = {dir:'Director(a)',sped:'Subdir. Pedagógico/a',sadm:'Subdir. A
 const TAB_TITLES = {
   dashboard:'Menu Principal',matricula:'Nova Matrícula',alunos:'Lista dos Alunos',
   dados:'Dados dos Alunos',minipautas:'Mini-Pautas',pautastrim:'Pautas Trimestrais',
-  pautageral:'Pauta Geral',boletim:'Boletim do Aluno',termos:'Termos de Frequência',
+  pautageral:'Pauta Geral',mapafinanceiro:'Mapa Financeiro',boletim:'Boletim do Aluno',termos:'Termos de Frequência',
   certificados:'Certificados', historicoescolar:'📚 Histórico Escolar',
   cartao:'Cartão do Aluno',professores:'Professores',estatistica:'Estatística',users:'Gestão de Utilizadores',definicoes:'Definições',controlo:'Controlo de Acessos',historico:'📋 Histórico de Alterações','log-consumption':'Controlo de Consumo de Logs',
 };
@@ -5476,7 +5478,8 @@ function showTab(name){
     toast('Acesso reservado ao Administrador VIP.','warning');
     return;
   }
-  if (isAdmin && !isVip && ['definicoes','users','controlo','historico','log-consumption'].includes(name)) {
+  if (name === 'mapafinanceiro' && (!isAdmin || !isVip)) { toast('Mapa Financeiro reservado ao Administrador VIP.','warning'); return; }
+  if (isAdmin && !isVip && ['definicoes','users','controlo','historico','log-consumption','mapafinanceiro'].includes(name)) {
     toast('Acesso reservado ao Administrador VIP.','warning');
     return;
   }
@@ -5524,7 +5527,8 @@ function onLoad(n) {
   }
   const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
   if (n === 'log-consumption' && (!isAdmin || !isVip)) return;
-  if (isAdmin && !isVip && ['definicoes','users','controlo','historico','log-consumption'].includes(n)) return;
+  if (n === 'mapafinanceiro' && (!isAdmin || !isVip)) return;
+  if (isAdmin && !isVip && ['definicoes','users','controlo','historico','log-consumption','mapafinanceiro'].includes(n)) return;
   if (n === 'certificados' && !isAdmin) return;
   if (n === 'professores' && !isAdmin) return;
 
@@ -5676,6 +5680,7 @@ function _carregarTab(n) {
   else if(n==='minipautas') loadMP();
   else if(n==='pautastrim') loadPT();
   else if(n==='pautageral') loadPG();
+  else if(n==='mapafinanceiro') { if(window.SGEFinancialMap) window.SGEFinancialMap.load(); }
   else if(n==='conselho') loadConselho();
   else if(n==='boletim') loadBol();
   else if(n==='termos') loadTermos();
@@ -15478,6 +15483,8 @@ async function carregarPermissoesDoSupabase() {
     localStorage.setItem(window._sgeProjectStorageKey('sge_adm_permissoes_tabs_acesso'), JSON.stringify(data.tabsAcesso));
     localStorage.setItem(window._sgeProjectStorageKey('sge_adm_permissoes_tabs_edicao'), JSON.stringify(data.tabsEdicao));
     localStorage.setItem(window._sgeProjectStorageKey('sge_adm_permissoes_btns'), JSON.stringify(data.btns));
+    if (typeof data.pautasNormaisAtivas === 'boolean') localStorage.setItem(window._sgeProjectStorageKey('sge_adm_pautas_normais'), String(data.pautasNormaisAtivas));
+    if (typeof data.pautasVetadasAtivas === 'boolean') localStorage.setItem(window._sgeProjectStorageKey('sge_adm_pautas_vetadas'), String(data.pautasVetadasAtivas));
     return true;
   } catch(e) {
     console.error('[SGE] Erro ao carregar permissões do Supabase:', e);
@@ -15497,6 +15504,10 @@ async function loadControlTab() {
   const permTabsAcesso = getPermTabsAcesso();
   const permTabsEdicao = getPermTabsEdicao();
   const permBtns = getPermBtns();
+  const pautaNormalCb = document.getElementById('controlo-pautas-normais');
+  const pautaVetadaCb = document.getElementById('controlo-pautas-vetadas');
+  if (pautaNormalCb) pautaNormalCb.checked = localStorage.getItem(window._sgeProjectStorageKey('sge_adm_pautas_normais')) !== 'false';
+  if (pautaVetadaCb) pautaVetadaCb.checked = localStorage.getItem(window._sgeProjectStorageKey('sge_adm_pautas_vetadas')) === 'true';
   
   const TAB_LABELS = {
     dashboard:'Menu Principal', matricula:'Nova Matrícula', alunos:'Lista dos Alunos',
@@ -15737,6 +15748,8 @@ async function salvarControlo() {
       tabsAcesso,
       tabsEdicao: tabsEdicao.filter(t => tabsAcesso.includes(t)),
       btns,
+      pautasNormaisAtivas: !!document.getElementById('controlo-pautas-normais')?.checked,
+      pautasVetadasAtivas: !!document.getElementById('controlo-pautas-vetadas')?.checked,
       updatedAt: new Date().toISOString(),
       _updatedAt: Date.now(),
       updatedBy: currentUser.id
@@ -15760,7 +15773,9 @@ async function salvarControlo() {
       const gravado = confirmacao.data();
       const iguais = JSON.stringify(gravado.tabsAcesso || []) === JSON.stringify(permissoes.tabsAcesso) &&
         JSON.stringify(gravado.tabsEdicao || []) === JSON.stringify(permissoes.tabsEdicao) &&
-        JSON.stringify(gravado.btns || []) === JSON.stringify(permissoes.btns || []);
+        JSON.stringify(gravado.btns || []) === JSON.stringify(permissoes.btns || []) &&
+        gravado.pautasNormaisAtivas === permissoes.pautasNormaisAtivas &&
+        gravado.pautasVetadasAtivas === permissoes.pautasVetadasAtivas;
       if (!iguais) throw new Error('A confirmação do Supabase não corresponde às permissões seleccionadas.');
 
       setPermTabsAcesso(permissoes.tabsAcesso);
@@ -15912,6 +15927,17 @@ function aplicarPermissoesParaProfessor() {
     el.style.pointerEvents = permitido ? '' : 'none';
   });
   
+  const pautasNormaisAtivas = localStorage.getItem(window._sgeProjectStorageKey('sge_adm_pautas_normais')) !== 'false';
+  const pautasVetadasAtivas = localStorage.getItem(window._sgeProjectStorageKey('sge_adm_pautas_vetadas')) === 'true';
+  ['btn-print-pt','btn-gerar-pauta-xlsm'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el && !pautasNormaisAtivas) { el.style.display = 'none'; el.disabled = true; el.title = 'Pautas normais desactivadas pelo Administrador VIP'; }
+  });
+  ['btn-print-pt-vetado','btn-gerar-pauta-xlsm-vetada'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el && !pautasVetadasAtivas) { el.style.display = 'none'; el.disabled = true; el.title = 'Pautas vetadas desactivadas pelo Administrador VIP'; }
+  });
+
   // 3. Bloquear botões específicos no dashboard
   const btnConcluirAno = document.getElementById('btn-concluir-ano');
   if (btnConcluirAno) btnConcluirAno.style.display = permBtns.includes('btn-concluir-ano') ? '' : 'none';

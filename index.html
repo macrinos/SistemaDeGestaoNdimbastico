@@ -208,6 +208,7 @@
         <button class="nav-btn" data-tab="matricula"><span class="nav-icon">📝</span>Nova Matrícula</button>
         <button class="nav-btn" data-tab="alunos"><span class="nav-icon">👥</span>Lista dos Alunos</button>
         <button class="nav-btn" data-tab="dados"><span class="nav-icon">📋</span>Dados dos Alunos</button>
+        <button class="nav-btn admin-only" data-tab="mapafinanceiro" style="display:none"><span class="nav-icon">💰</span>Mapa Financeiro</button>
         <button class="nav-btn" data-tab="historicoescolar" data-history-access="1"><span class="nav-icon">📚</span>Histórico Escolar</button>
       </div>
     </div>
@@ -615,6 +616,24 @@
       <div id="mp-container"></div>
     </div>
 
+    <!-- MAPA FINANCEIRO -->
+    <div class="tab-pane" id="tab-mapafinanceiro">
+      <div class="sh">
+        <div class="sh-title">💰 Mapa Financeiro</div>
+        <div class="sh-actions"><span class="badge" style="background:#0f766e;color:#fff">Admin VIP</span></div>
+      </div>
+      <div class="alert a-in">Importe o mapa oficial da classe e do trimestre. Os alunos são identificados pela correspondência do nome e confirmação da matrícula/processo; a lista oficial do SGE nunca é alterada.</div>
+      <div class="fbar">
+        <div class="fg"><label class="fl" for="mf-cls">Classe a importar / consultar</label><select class="fc" id="mf-cls"><option value="">Seleccione a classe</option></select></div>
+        <div class="fg"><label class="fl" for="mf-trm">Turma</label><select class="fc" id="mf-trm"><option value="">Todas as turmas</option></select></div>
+        <div class="fg"><label class="fl" for="mf-tri">Trimestre a importar</label><select class="fc" id="mf-tri"><option value="1">1.º Trimestre</option><option value="2">2.º Trimestre</option><option value="3">3.º Trimestre</option></select></div>
+        <div class="fg"><label class="fl" for="mf-file">Mapa Excel da classe</label><input class="fc" type="file" id="mf-file" accept=".xlsx,.xlsm,.xls"></div>
+        <div class="fg" style="align-self:end"><button class="btn btn-p" id="mf-import" type="button">📥 Importar / Actualizar Pagamentos</button></div>
+      </div>
+      <div id="mf-summary" class="alert a-in" aria-live="polite">Seleccione uma classe para consultar os pagamentos.</div>
+      <div id="mf-table"></div>
+    </div>
+
     <!-- PAUTAS TRIMESTRAIS -->
     <div class="tab-pane" id="tab-pautastrim">
       <div class="sh eval-header">
@@ -626,6 +645,7 @@
         <div class="sh-actions eval-actions">
           <button class="btn btn-g btn-sm" id="btn-exp-excel-pt">📊 Exportar Excel</button>
           <button class="btn btn-g btn-sm" id="btn-print-pt">📊 Exportar Modelo Excel</button>
+          <button class="btn btn-sm" id="btn-print-pt-vetado" style="background:#b45309;color:#fff">📊 Exportar Modelo Excel Vetado</button>
           <button class="btn btn-p btn-sm" id="btn-print-all-pt">📚 Exportar todas as pautas</button>
           <details class="mais-accoes">
             <summary aria-label="Abrir acções secundárias">Mais acções</summary>
@@ -657,6 +677,8 @@
           <button class="btn btn-sm" id="btn-edit-rec-pg" style="display:none;background:#9333ea;color:#fff;border:none">✏️ Editar Pauta</button>
           <button class="btn btn-g btn-sm" id="btn-exp-excel-pg">📊 Exportar Excel</button>
           <button class="btn btn-s btn-sm" id="btn-gerar-pauta-xlsm">📥 Gerar Pauta XLSM</button>
+          <select class="fc" id="pg-vetado-tri" title="Trimestre a validar para a Pauta Geral Vetada" style="max-width:145px"><option value="1">Vetada · 1.º Tri</option><option value="2">Vetada · 2.º Tri</option><option value="3">Vetada · 3.º Tri</option></select>
+          <button class="btn btn-sm" id="btn-gerar-pauta-xlsm-vetada" style="background:#b45309;color:#fff">📥 Gerar Pauta XLSM Vetada</button>
           <button class="btn btn-p btn-sm" id="btn-print-pg">🖨️ Imprimir</button>
           <details class="mais-accoes">
             <summary aria-label="Abrir acções secundárias">Mais acções</summary>
@@ -918,6 +940,13 @@
     <div id="controlo-tabs-acesso-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;margin-bottom:14px"></div>
   </div>
   
+  <div class="card mt">
+    <div class="card-title mb">💰 Disponibilidade das pautas para professores</div>
+    <div class="alert a-in" style="margin-bottom:12px">O Admin VIP pode autorizar separadamente a exportação das pautas normais e das pautas vetadas. A tabela completa continua disponível; a exportação vetada inclui apenas alunos com pagamento confirmado no trimestre seleccionado.</div>
+    <label style="display:flex;align-items:center;gap:8px;padding:8px 0"><input type="checkbox" id="controlo-pautas-normais" checked> Permitir aos professores exportar pautas normais (sem filtro financeiro)</label>
+    <label style="display:flex;align-items:center;gap:8px;padding:8px 0"><input type="checkbox" id="controlo-pautas-vetadas"> Permitir aos professores exportar pautas vetadas (apenas alunos que pagaram)</label>
+  </div>
+
   <!-- ABAS EDITÁVEIS -->
   <div class="card mt">
     <div class="card-title mb" style="margin-bottom:12px">✏️ Abas que os Professores podem EDITAR</div>

@@ -554,7 +554,7 @@
     const savedMerges=Array.from(mergeCells.children).map(node=>node.getAttribute('ref'));
     if(savedMerges.filter(ref=>ref==='A7:O7').length!==1)throw new Error('Não foi possível gravar correctamente a mesclagem A7:O7.');
   }
-  async function exportSelected(tri) {
+  async function exportSelected(tri, paidOnly) {
     const [students, notes] = await Promise.all([window.getAllAlunosAno(), window.getAllNotasAno()]);
     const groups = makeGroupMap(students);
     const classe = $('pt-cls')?.value || '';
@@ -562,6 +562,11 @@
     if (!classe || !turma) throw new Error('Seleccione a classe e a turma antes de exportar.');
     const group = groups.find(g => g.classe === classe && g.turma === turma);
     if (!group) throw new Error('Não existem alunos nesta classe e turma.');
+    if (paidOnly) {
+      if (!window.SGEFinancialMap) throw new Error('O Mapa Financeiro não está disponível neste dispositivo.');
+      group.alunos = await window.SGEFinancialMap.filterPaidStudents(group.alunos, tri);
+      if (!group.alunos.length) throw new Error('Nenhum aluno desta turma tem pagamento confirmado no ' + tri + 'º trimestre.');
+    }
     if (!group.disciplinas.length) throw new Error('A turma seleccionada não tem disciplinas configuradas.');
     if (group.disciplinas.length > 12) throw new Error('A turma seleccionada tem mais de 12 disciplinas; o modelo oficial só comporta 12.');
     const template = await loadTemplate();
@@ -598,8 +603,8 @@
     anchor.click();
     anchor.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1500);
-    if (typeof window.logAction === 'function') window.logAction('exportacao', 'pautastrim', 'Exportou modelo Excel da pauta trimestral · ' + tri + 'º trimestre', { trimestre: tri, turma: classe + ' / ' + turma, alunos: group.alunos.length });
-    if (typeof window.toast === 'function') window.toast('Modelo Excel oficial exportado com as notas da turma.', 'success');
+    if (typeof window.logAction === 'function') window.logAction('exportacao', 'pautastrim', 'Exportou modelo Excel da pauta trimestral' + (paidOnly ? ' vetada' : '') + ' · ' + tri + 'º trimestre', { trimestre: tri, turma: classe + ' / ' + turma, alunos: group.alunos.length, vetada: !!paidOnly });
+    if (typeof window.toast === 'function') window.toast('Modelo Excel oficial ' + (paidOnly ? 'vetado' : 'normal') + ' exportado com ' + group.alunos.length + ' aluno(s).', 'success');
   }
 
 
@@ -726,19 +731,19 @@
     if(typeof window.toast==='function') window.toast(sheetIndex + ' pauta(s) exportada(s) para um único ficheiro Excel.','success');
   }
 
-  async function run(all) {
+  async function run(all, paidOnly) {
     if(busy) return;
-    if(window.currentUser && window.currentUser.role!=='admin'){
-      if(typeof window.toast==='function') window.toast('Apenas administradores podem exportar pautas.','error');
+    const user=typeof currentUser!=='undefined'?currentUser:window.currentUser;
+    const kind=paidOnly?'vetada':'normal';
+    if(!user || (user.role!=='admin' && !(user.role==='teacher' && window.SGEFinancialMap && window.SGEFinancialMap.canExport(kind)))) {
+      if(typeof window.toast==='function') window.toast('A exportação desta pauta não está autorizada pelo Administrador VIP.','error');
       return;
     }
     const tri=Number($('pt-tri')?.value||1);
     if(![1,2,3].includes(tri)) throw new Error('O trimestre seleccionado não é válido.');
-    const user=typeof currentUser!=='undefined'?currentUser:window.currentUser;
-    if(user&&user.role!=='admin'){if(typeof window.toast==='function')window.toast('Apenas administradores podem imprimir pautas.','error');return;}
     if (!all) {
       busy = true;
-      try { await exportSelected(tri); }
+      try { await exportSelected(tri, !!paidOnly); }
       catch (err) { console.error('[Pauta Trimestral Modelo] Falha na exportação:', err); if (typeof window.toast === 'function') window.toast(err.message || 'Falha ao exportar o modelo Excel.', 'error'); }
       finally { busy = false; }
       return;
@@ -777,10 +782,10 @@
     const printButton=$('btn-print-pt'),allButton=$('btn-print-all-pt');
     if(!printButton||!allButton)return;
     document.addEventListener('click',function(event){
-      const target=event.target?.closest?.('#btn-print-pt,#btn-print-all-pt');
+      const target=event.target?.closest?.('#btn-print-pt,#btn-print-all-pt,#btn-print-pt-vetado');
       if(!target)return;
       event.preventDefault();event.stopPropagation();event.stopImmediatePropagation();
-      run(target.id==='btn-print-all-pt').catch(err=>{
+      run(target.id==='btn-print-all-pt', target.id==='btn-print-pt-vetado').catch(err=>{
         console.error('[Pauta Trimestral Modelo]',err);
         if(typeof window.toast==='function')window.toast(err.message||'Falha ao imprimir.','error');
       });
@@ -788,5 +793,5 @@
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',bind,{once:true});
   else bind();
-  window.SGEPautaTrimestralPrint={exportar:()=>run(false),exportarTodas:()=>run(true)};
+  window.SGEPautaTrimestralPrint={exportar:()=>run(false,false),exportarVetada:()=>run(false,true),exportarTodas:()=>run(true,false)};
 })();

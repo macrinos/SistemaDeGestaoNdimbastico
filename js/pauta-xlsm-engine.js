@@ -2415,10 +2415,20 @@
     setTimeout(() => URL.revokeObjectURL(url), 60000);
     return { bytes: blob.size, vbaBytes: vbaAfter.length };
   }
-  async function generateSelectedPauta() {
+  async function generateSelectedPauta(options) {
+    const opts = options || {};
     if (busy) return;
+    const paidOnly = opts.paidOnly === true;
+    const trimestre = Number(opts.trimestre || 1);
+    const user = window.currentUser || null;
+    const kind = paidOnly ? 'vetada' : 'normal';
+    if (!user || (user.role !== 'admin' && !(user.role === 'teacher' && window.SGEFinancialMap && window.SGEFinancialMap.canExport(kind)))) {
+      toast('A exportação desta pauta não está autorizada pelo Administrador VIP.', 'error');
+      return;
+    }
+    if (paidOnly && ![1,2,3].includes(trimestre)) throw new Error('Seleccione um trimestre válido para a pauta vetada.');
     busy = true;
-    const button = document.getElementById('btn-gerar-pauta-xlsm');
+    const button = document.getElementById(opts.buttonId || 'btn-gerar-pauta-xlsm');
     const oldText = button ? button.textContent : '';
     if (button) { button.disabled = true; button.textContent = '⏳ A gerar XLSM…'; }
     try {
@@ -2431,8 +2441,12 @@
       if (typeof window.ensureDB === 'function') await window.ensureDB();
       const [allStudents, allNotes] = await Promise.all([window.getAllAlunosAno(), window.getAllNotasAno()]);
       const turmaStudents = allStudents.filter(a => a.classe === classCode && a.turma === group);
-      const students = typeof window.sgeOrdenarAlunosPorLista === 'function'
-        ? window.sgeOrdenarAlunosPorLista(turmaStudents) : turmaStudents;
+      let students = typeof window.sgeOrdenarAlunosPorLista === 'function'
+        ? window.sgeOrdenarAlunosPorLista(turmaStudents) : turmaStudents.slice();
+      if (paidOnly) {
+        if (!window.SGEFinancialMap) throw new Error('O Mapa Financeiro não está disponível neste dispositivo.');
+        students = await window.SGEFinancialMap.filterPaidStudents(students, trimestre);
+      }
       if (!students.length) throw new Error('Não existem alunos activos nesta classe/turma no ano lectivo ' + window.S.ano + '.');
       const languageChoice = chooseClassLanguage(students);
       let classLanguageKind = languageChoice.kind;
@@ -2507,10 +2521,10 @@
       if (typeof window.logAction === 'function') {
         window.logAction('exportacao', 'pautageral', 'Gerou pauta XLSM: ' + filename, {
           classe: classCode, turma: group, anoLectivo: window.S.ano,
-          alunos: students.length, professores: teachers.filter(x => !!x.teacher).length, alunosOutraLingua: otherLanguageCount, dadosAlunosEscritos: studentDataStats.written, dadosAlunosOmitidos: studentDataStats.omitted, identificacaoTermos: termIdentityStats.students, encarregadosTermos: termIdentityStats.guardians, contactosTermos: termIdentityStats.contacts, historicoAlunos: historyStats.students, historicoRegistos: historyStats.grades, vbaBytes: result.vbaBytes
+          alunos: students.length, vetada: paidOnly, trimestre: paidOnly ? trimestre : null, professores: teachers.filter(x => !!x.teacher).length, alunosOutraLingua: otherLanguageCount, dadosAlunosEscritos: studentDataStats.written, dadosAlunosOmitidos: studentDataStats.omitted, identificacaoTermos: termIdentityStats.students, encarregadosTermos: termIdentityStats.guardians, contactosTermos: termIdentityStats.contacts, historicoAlunos: historyStats.students, historicoRegistos: historyStats.grades, vbaBytes: result.vbaBytes
         });
       }
-      toast('Pauta XLSM gerada. ' + students.length + ' alunos; Dados dos Alunos: ' + studentDataStats.written + '/' + students.length + (studentDataStats.omitted ? ' (ATENÇÃO: ' + studentDataStats.omitted + ' sem espaço na folha Dados dos Alunos)' : '') + '; Identificação nos Termos: ' + termIdentityStats.students + '/' + students.length + '; encarregados: ' + termIdentityStats.guardians + '; contactos: ' + termIdentityStats.contacts + '; projecto VBA preservado (' + result.vbaBytes.toLocaleString('pt-PT') + ' bytes). ' + otherLanguageCount + ' aluno(s) com outra língua foram integrados na língua da turma.', studentDataStats.omitted ? 'warning' : 'success');
+      toast('Pauta XLSM ' + (paidOnly ? 'vetada' : 'normal') + ' gerada. ' + students.length + ' alunos; Dados dos Alunos: ' + studentDataStats.written + '/' + students.length + (studentDataStats.omitted ? ' (ATENÇÃO: ' + studentDataStats.omitted + ' sem espaço na folha Dados dos Alunos)' : '') + '; Identificação nos Termos: ' + termIdentityStats.students + '/' + students.length + '; encarregados: ' + termIdentityStats.guardians + '; contactos: ' + termIdentityStats.contacts + '; projecto VBA preservado (' + result.vbaBytes.toLocaleString('pt-PT') + ' bytes). ' + otherLanguageCount + ' aluno(s) com outra língua foram integrados na língua da turma.', studentDataStats.omitted ? 'warning' : 'success');
     } catch (err) {
       console.error('[Pauta XLSM] Falha na geração:', err);
       toast(err && err.message ? err.message : 'Erro inesperado ao gerar a pauta XLSM.', 'error');
@@ -2524,11 +2538,21 @@
   }
   function init() {
     const button = document.getElementById('btn-gerar-pauta-xlsm');
-    if (!button || button.dataset.sgeBound === '1') return;
-    button.dataset.sgeBound = '1';
-    button.addEventListener('click', generateSelectedPauta);
+    if (button && button.dataset.sgeBound !== '1') {
+      button.dataset.sgeBound = '1';
+      button.addEventListener('click', () => generateSelectedPauta({ buttonId: 'btn-gerar-pauta-xlsm' }));
+    }
+    const vetada = document.getElementById('btn-gerar-pauta-xlsm-vetada');
+    if (vetada && vetada.dataset.sgeBound !== '1') {
+      vetada.dataset.sgeBound = '1';
+      vetada.addEventListener('click', () => generateSelectedPauta({
+        paidOnly: true,
+        trimestre: Number(document.getElementById('pg-vetado-tri')?.value || 1),
+        buttonId: 'btn-gerar-pauta-xlsm-vetada'
+      }));
+    }
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });
   else init();
-  window.SGEPautaXLSM = { gerar: generateSelectedPauta };
+  window.SGEPautaXLSM = { gerar: () => generateSelectedPauta({}), gerarVetada: trimestre => generateSelectedPauta({ paidOnly: true, trimestre: Number(trimestre || 1), buttonId: 'btn-gerar-pauta-xlsm-vetada' }) };
 })();
