@@ -13,7 +13,7 @@ CREATE POLICY cfg_financial_map_vip_insert
   AS RESTRICTIVE
   FOR INSERT TO authenticated
   WITH CHECK (
-    id NOT LIKE 'mapa_financeiro_%'
+    left(id, 16) <> 'mapa_financeiro_'
     OR private.is_admin_vip()
   );
 
@@ -22,11 +22,11 @@ CREATE POLICY cfg_financial_map_vip_update
   AS RESTRICTIVE
   FOR UPDATE TO authenticated
   USING (
-    id NOT LIKE 'mapa_financeiro_%'
+    left(id, 16) <> 'mapa_financeiro_'
     OR private.is_admin_vip()
   )
   WITH CHECK (
-    id NOT LIKE 'mapa_financeiro_%'
+    left(id, 16) <> 'mapa_financeiro_'
     OR private.is_admin_vip()
   );
 
@@ -35,7 +35,7 @@ CREATE POLICY cfg_financial_map_vip_delete
   AS RESTRICTIVE
   FOR DELETE TO authenticated
   USING (
-    id NOT LIKE 'mapa_financeiro_%'
+    left(id, 16) <> 'mapa_financeiro_'
     OR private.is_admin_vip()
   );
 
