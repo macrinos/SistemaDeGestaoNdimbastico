@@ -187,7 +187,7 @@ test('mudar classe ou turma só carrega os dados da turma seleccionada',()=>{
 test('a cache estatística IndexedDB é invalidada após alterações de alunos ou notas',()=>{
  const app=fs.readFileSync(new URL('../js/app.js',import.meta.url),'utf8');
  assert.match(app,/async function _sgeInvalidateStatisticsCache\(\)/);
- assert.match(app,/startsWith\('sge_stats_turma_v1\|'\)/);
+ assert.match(app,/startsWith\('sge_stats_turma_v2\|'\)/);
  assert.match(app,/if\(store==='alunos'\|\|store==='notas'\)_sgeInvalidateStatisticsCache\(\)/);
 });
 test('cálculo geral reutiliza as matrizes de alunos e notas já carregadas',()=>{
