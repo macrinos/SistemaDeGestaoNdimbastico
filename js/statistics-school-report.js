@@ -490,7 +490,9 @@ function init(){
  });
  turmaFilter?.addEventListener('change',async()=>{
   lastRenderedKey='';
-  if(typeof window.loadEst==='function')await window.loadEst();
+  const key='sge_stats_turma_v1|'+String(state().ano||'')+'|'+String(classFilter?.value||'')+'|'+String(turmaFilter?.value||'');
+  const cached=typeof window.dbGet==='function'?await window.dbGet('cfg',key):null;
+  if(!cached&&typeof window.loadEst==='function')await window.loadEst();
   await render();
  });
  $('est-tri')?.addEventListener('change',()=>setTimeout(render,250));
