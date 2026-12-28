@@ -105,6 +105,30 @@ function buildGroupStats(students,notesMap,year){
  });
  return stats;
 }
+async function computeSelected(classCode,turma){
+ const s=state(),year=String(s.ano||'').trim();
+ const cls=String(classCode||'').trim(),trm=String(turma||'').trim();
+ if(!year||!cls||!trm)return null;
+ const key='sge_stats_turma_v1|'+year+'|'+cls+'|'+trm;
+ if(typeof window.dbGet==='function'){
+  const cached=await window.dbGet('cfg',key);
+  if(cached&&cached.v&&cached.v.year===year&&Array.isArray(cached.v.groups))return cached.v;
+ }
+ if(typeof window.dbByIdx!=='function')throw new Error('A base de dados local ainda não está pronta.');
+ const students=(await window.dbByIdx('alunos','ano',year)).filter(a=>
+  String(a.classe||'').trim()===cls&&String(a.turma||'').trim()===trm);
+ if(!students.length)return {year,groups:[],studentCount:0};
+ const noteLists=await Promise.all(students.map(a=>window.dbByIdx('notas','aid',a.id)));
+ const notes=noteLists.flat(),notesMap=getNotesMap(notes),periods=new Set();
+ students.forEach(a=>{if(a.periodo)periods.add(String(a.periodo));});
+ const group={classCode:cls,classLabel:classLabel(cls),turma:trm,periodo:[...periods].sort().join(' / '),students,
+  statistics:buildGroupStats(students,notesMap,year)};
+ const data={year,groups:[group],studentCount:students.length};
+ if(typeof window.dbPutRemote==='function'){
+  await window.dbPutRemote('cfg',{k:key,v:data}).catch(error=>console.warn('[SGE Estatística] Cache IndexedDB não guardada:',error));
+ }
+ return data;
+}
 async function computeAll(){
  const s=state(),year=String(s.ano||'').trim();
  if(!year)throw new Error('Não foi identificado o ano lectivo activo.');
@@ -272,25 +296,26 @@ function setPersistStatus(message,ok){
 }
 async function render(){
  if(renderBusy)return;
+ const classCode=String($('est-cls')?.value||'').trim();
+ const turma=String($('est-trm')?.value||'').trim();
+ ensureStyles();
+ if(!classCode||!turma){
+  const host=$('est-matricula-aproveitamento-list');
+  if(host)host.innerHTML='<div class="empty"><div class="empty-ico">📊</div><h3>Seleccione a classe e a turma para carregar as estatísticas.</h3></div>';
+  setPersistStatus('As estatísticas serão carregadas apenas após seleccionar classe e turma.',true);
+  lastRenderedKey='';
+  return;
+ }
  renderBusy=true;
  try{
-  ensureStyles();
-  const data=await computeAll();
-  const filterKey=String($('est-cls')?.value||'')+'|'+String($('est-trm')?.value||'');
-  const renderKey=data.year+'|'+filterKey+'|'+JSON.stringify(snapshotPayload(data));
+  const data=await computeSelected(classCode,turma);
+  const renderKey=data.year+'|'+classCode+'|'+turma+'|'+JSON.stringify(snapshotPayload(data));
   if(renderKey!==lastRenderedKey){renderGroups(data);lastRenderedKey=renderKey;}
-  try{
-   const saved=await persist(data);
-   setPersistStatus(saved.skipped?'☁️ Estatísticas já sincronizadas com a base de dados.':'☁️ Estatísticas agregadas guardadas na base de dados.',true);
-  }catch(e){
-   console.error('[SGE Estatística] Falha ao guardar estatísticas:',e);
-   setPersistStatus('⚠️ Não foi possível guardar na base de dados: '+(e.message||e),false);
-  }
+  setPersistStatus('📦 Estatísticas da turma disponíveis na cache local IndexedDB.',true);
  }catch(e){
   console.error('[SGE Estatística] Falha ao calcular:',e);
   setPersistStatus('⚠️ '+(e.message||e),false);
- }
- finally{renderBusy=false;}
+ }finally{renderBusy=false;}
 }
 function borderSide(style){return {style,color:{argb:'FF000000'}};}
 function styleExcelCell(cell,fill,bold,fontSize,border){
@@ -423,10 +448,9 @@ function init(){
  if(classFilter&&classFilter.options.length)classFilter.options[0].textContent='Seleccione a classe';
  if(turmaFilter&&turmaFilter.options.length)turmaFilter.options[0].textContent='Seleccione a turma';
  classFilter?.addEventListener('change',()=>{
-  setTimeout(()=>{
-   if(turmaFilter&&turmaFilter.options.length)turmaFilter.options[0].textContent='Seleccione a turma';
-   render();
-  },250);
+  if(turmaFilter){turmaFilter.value='';if(turmaFilter.options.length)turmaFilter.options[0].textContent='Seleccione a turma';}
+  lastRenderedKey='';
+  render();
  });
  turmaFilter?.addEventListener('change',()=>setTimeout(render,250));
  $('est-tri')?.addEventListener('change',()=>setTimeout(render,250));
