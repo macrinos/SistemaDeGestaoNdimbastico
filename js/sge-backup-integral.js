@@ -498,6 +498,7 @@
       local_pending_conflicts:localPendingConflicts,
       local_remote_merge_policy:'Remote snapshot remains authoritative in remote restore; pending local writes are separately preserved in IndexedDB and sync_queue for normal manual sync after restore; note changes use field markers; history remains append-only; delete tombstones are retained locally and never applied by restore.',
       local_stores:Object.fromEntries(Object.entries(local).filter(([name,rows])=>name!=='custom_config_pending'&&Array.isArray(rows)).map(([name,rows])=>[name,rows.length])),
+      local_storage_keys:Object.keys(local.local_storage||{}).length,
       local_custom_pending_config_count:(local.custom_config_pending||[]).length,
       files:{}
     };
@@ -1022,8 +1023,11 @@
       for(const [path,data] of Object.entries(parsed)) {
         if(path==='dados/indexeddb-local.json') {
           for(const [store,rows] of Object.entries(data||{})) {
-            if(!Array.isArray(rows)) continue;
-            for(let i=0;i<rows.length;i+=200) chunks.push({path:'dados/indexeddb-local/'+store+'.json',offset:i,rows:rows.slice(i,i+200)});
+            if(Array.isArray(rows)) {
+              for(let i=0;i<rows.length;i+=200) chunks.push({path:'dados/indexeddb-local/'+store+'.json',offset:i,rows:rows.slice(i,i+200)});
+            } else if(store==='local_storage'&&rows&&typeof rows==='object') {
+              chunks.push({path:'dados/indexeddb-local/local_storage.json',offset:0,rows:[rows]});
+            }
           }
         } else {
           const rows=Array.isArray(data)?data:[data];
@@ -1039,8 +1043,14 @@
         }
         const saved=await recoveryCount(recovery,'chunks',archiveId);
         if(saved!==chunks.length) throw new Error('A validação da área local de recuperação falhou ('+saved+'/'+chunks.length+' blocos).');
+        const supportedRemoteTables=new Set(TABLES.filter(([name])=>!OMIT_TABLES.has(name)).map(([name])=>name));
+        const unknownRemoteTables=(Array.isArray(manifest.remote_tables)?manifest.remote_tables:[])
+          .map(item=>item&&item.name).filter(name=>typeof name==='string'&&!supportedRemoteTables.has(name));
+        const knownArchivePaths=new Set(['dados/indexeddb-local.json','dados/storage-assets.json',
+          ...Array.from(supportedRemoteTables,name=>'dados/'+name+'.json')]);
+        const unmappedArchiveFiles=Object.keys(parsed).filter(path=>!knownArchivePaths.has(path));
         report={
-          archiveId,createdAt:now(),manifest,
+          archiveId,createdAt:now(),manifest,unknownRemoteTables,unmappedArchiveFiles,
           localImport:'complete_recovery_archive',operationalRestore:'in_progress',
           remoteRestore:'not_performed',
           remoteRestoreReason:'O restauro remoto requer diagnóstico de esquema, permissões RLS, dependências e confirmação transaccional; não foi executada qualquer escrita remota.',
@@ -1214,9 +1224,9 @@
       for(const store of coreStores.concat(['cfg','sync_queue','sync_deletions'])) {
         try { report.operationalStoresRestored[store]=(await window.dbAllStrict(store)).length; } catch(_) { report.operationalStoresRestored[store]=null; }
       }
-      report.operationalRestore=report.localAdditionalStoresUnavailable.length?'completed_with_unavailable_local_stores':'completed';
+      report.operationalRestore=(report.localAdditionalStoresUnavailable.length||report.unknownRemoteTables.length||report.unmappedArchiveFiles.length)?'completed_with_unrestored_archive_content':'completed';
       await recoveryPut(recovery,'imports',{id:archiveId,...report});
-      toast('ZIP validado e guardado integralmente na área local de recuperação. A reposição operacional local foi aplicada.'+(report.localAdditionalStoresUnavailable.length?' '+report.localAdditionalStoresUnavailable.length+' store(s) local(is) não existem nesta versão e ficaram preservadas apenas no arquivo de recuperação.':'')+(userEmailConflicts.length?' Foram ignorados '+userEmailConflicts.length+' registo(s) de utilizador com emails duplicados; as contas existentes foram preservadas. Consulte o relatório.':''),'success');
+      toast('ZIP validado e guardado integralmente na área local de recuperação. A reposição operacional local foi aplicada.'+((report.localAdditionalStoresUnavailable.length||report.unknownRemoteTables.length||report.unmappedArchiveFiles.length)?' Há conteúdo sem mapeamento operacional (stores: '+report.localAdditionalStoresUnavailable.length+', tabelas: '+report.unknownRemoteTables.length+', ficheiros: '+report.unmappedArchiveFiles.length+'); permanece preservado no arquivo de recuperação.':'')+(userEmailConflicts.length?' Foram ignorados '+userEmailConflicts.length+' registo(s) de utilizador com emails duplicados; as contas existentes foram preservadas. Consulte o relatório.':''),'success');
       if (manifest.schema_version === '3.0.0' && manifest.schema_snapshot) {
         try {
           updateProgress('A preparar restauro remoto','A verificar estado, permissões e tabelas',66);
