@@ -485,7 +485,7 @@ window.SGEProjectRegistry = {
     window._SGE_PROJECTS = next;
     return { projectId: cfg.projectId, label: cfg.label, supabaseUrl: cfg.supabaseUrl, status: cfg.status, validationLevel: cfg.validationLevel, checkedAt: cfg.checkedAt };
   },
-  validate: async projectId => {
+  validate: async (projectId, credentials) => {
     const projects = _readProjectRegistry();
     const cfg = projects.find(item => item.projectId === String(projectId));
     if (!cfg) throw new Error('O projecto seleccionado não está registado neste dispositivo.');
@@ -509,7 +509,17 @@ window.SGEProjectRegistry = {
 
       const sessionResult = await probe.auth.getSession();
       if (sessionResult.error) throw new Error('Não foi possível ler a sessão deste projecto: ' + sessionResult.error.message);
-      const session = sessionResult.data && sessionResult.data.session;
+      let session = sessionResult.data && sessionResult.data.session;
+      if (credentials && credentials.password) {
+        const signInResult = await probe.auth.signInWithPassword({
+          email: 'macrinondimba@gmail.com',
+          password: String(credentials.password)
+        });
+        if (signInResult.error || !signInResult.data || !signInResult.data.session) {
+          throw new Error('Não foi possível iniciar sessão como Administrador VIP neste projecto. Confirma a palavra-passe e tenta novamente.');
+        }
+        session = signInResult.data.session;
+      }
       let validationLevel = 'rpc';
       if (session) {
         const userResult = await probe.auth.getUser(session.access_token);
