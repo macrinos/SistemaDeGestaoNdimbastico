@@ -43,12 +43,15 @@ test('notas recebidas invalidam e actualizam a pauta trimestral/geral activa sem
     '/* Aba Professores'
   );
   assert.match(cache, /const pendingNoteRefresh = new Set\(\)/);
+  assert.match(cache, /const refreshingNotePautas = new Set\(\)/);
+  assert.match(cache, /refreshingNotePautas\.has\(type\)/);
+  assert.match(cache, /if\(pendingNoteRefresh\.has\(target\)\)scheduleNoteRefresh\(target\)/);
   assert.match(cache, /function scheduleNoteRefresh\(type\)/);
   assert.match(cache, /if\(type!=='pt'&&type!=='pg'\)return/);
   assert.match(cache, /tab-pautastrim/);
   assert.match(cache, /tab-pautageral/);
   assert.match(cache, /if\(noteRefreshTimer!==null\)clearTimeout\(noteRefreshTimer\)/);
-  assert.match(cache, /store==='notas'&&pendingNoteRefresh\.has\(type\)/);
+  assert.match(cache, /store==='notas'&&\(pendingNoteRefresh\.has\(type\)\|\|refreshingNotePautas\.has\(type\)\)/);
   assert.match(cache, /if\(store==='notas'\)\{[\s\S]*?scheduleNoteRefresh\(type\)/);
   assert.match(cache, /target==='pt'\?window\.loadPT:window\.loadPG/);
   assert.match(cache, /\},350\)/);
