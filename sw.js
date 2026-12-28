@@ -7,7 +7,7 @@
  * ══════════════════════════════════════════════════════════════════
  */
 
-const SW_VERSION = 'sge-vip-log-control-auto-20261225-log-ingest-20261224-multi-project-db-manager-v1-integral-backup-restore-20261225-v8-log-ingest-reduction-20261226-v1-resume-pending-restore-20261226-v1-brand-icon-20261227-v1-png-icons-20261227-v1-desktop-ico-v1-global-db-switch-20261227-v1-notes-rpc-v1-20261227-access-watch-20261227-v1-access-quarantine-20261227-v1-teacher-note-cache-rebootstrap-v3-20261227';
+const SW_VERSION = 'sge-vip-log-control-auto-20261225-log-ingest-20261224-multi-project-db-manager-v1-integral-backup-restore-20261225-v8-log-ingest-reduction-20261226-v1-resume-pending-restore-20261226-v1-brand-icon-20261227-v1-png-icons-20261227-v1-desktop-ico-v1-global-db-switch-20261227-v1-notes-rpc-v1-20261227-access-watch-20261227-v1-access-quarantine-20261227-v1-teacher-note-cache-rebootstrap-v3-20261227-offline-cache-migration-v1-20261228';
 const CACHE_STATIC = SW_VERSION + '-static';
 const CACHE_PAGES = SW_VERSION + '-pages';
 const CACHE_API = SW_VERSION + '-api';
