@@ -307,6 +307,7 @@
       const names = Array.from(db.objectStoreNames);
       const result = {};
       for (const name of names) {
+        if(SECRET_KEY.test(name)||/(auth|oauth|state|reset|generation)/i.test(name)) continue;
         result[name] = await new Promise((resolve,reject) => {
           const req = db.transaction(name,'readonly').objectStore(name).getAll();
           req.onsuccess = () => resolve(req.result || []);
@@ -1269,7 +1270,12 @@
       const currentStoreNames=await currentLocalStoreNames();
       report.localAdditionalStoresRestored={};
       report.localAdditionalStoresUnavailable=[];
+      report.localSecurityStoresExcluded=[];
       for(const [store,rows] of Object.entries(local)) {
+        if(SECRET_KEY.test(store)||/(auth|oauth|state|reset|generation)/i.test(store)) {
+          report.localSecurityStoresExcluded.push(store);
+          continue;
+        }
         if(fixedLocalStores.has(store)||store==='custom_config_pending'||!Array.isArray(rows)) continue;
         if(!currentStoreNames.has(store)) {
           report.localAdditionalStoresUnavailable.push({store,records:rows.length,reason:'A store não existe na versão actual da IndexedDB; os registos continuam preservados no arquivo de recuperação.'});
@@ -1308,9 +1314,9 @@
       for(const store of coreStores.concat(['cfg','sync_queue','sync_deletions'])) {
         try { report.operationalStoresRestored[store]=(await window.dbAllStrict(store)).length; } catch(_) { report.operationalStoresRestored[store]=null; }
       }
-      report.operationalRestore=(report.localAdditionalStoresUnavailable.length||report.localPendingCustomConfigError||report.unknownRemoteTables.length||report.missingRemoteTables.length||report.unmappedArchiveFiles.length)?'completed_with_unrestored_archive_content':'completed';
+      report.operationalRestore=(report.localAdditionalStoresUnavailable.length||report.localSecurityStoresExcluded.length||report.localPendingCustomConfigError||report.unknownRemoteTables.length||report.missingRemoteTables.length||report.unmappedArchiveFiles.length)?'completed_with_unrestored_archive_content':'completed';
       await recoveryPut(recovery,'imports',{id:archiveId,...report});
-      toast('ZIP validado e guardado integralmente na área local de recuperação. A reposição operacional local foi aplicada.'+((report.localAdditionalStoresUnavailable.length||report.localPendingCustomConfigError||report.unknownRemoteTables.length||report.missingRemoteTables.length||report.unmappedArchiveFiles.length)?' Há conteúdo sem reposição operacional completa (stores: '+report.localAdditionalStoresUnavailable.length+', configuração pendente com erro: '+(report.localPendingCustomConfigError?1:0)+', tabelas desconhecidas: '+report.unknownRemoteTables.length+', tabelas em falta: '+report.missingRemoteTables.length+', ficheiros: '+report.unmappedArchiveFiles.length+'); permanece preservado no arquivo de recuperação.':'')+(userEmailConflicts.length?' Foram ignorados '+userEmailConflicts.length+' registo(s) de utilizador com emails duplicados; as contas existentes foram preservadas. Consulte o relatório.':''),'success');
+      toast('ZIP validado e guardado integralmente na área local de recuperação. A reposição operacional local foi aplicada.'+((report.localAdditionalStoresUnavailable.length||report.localSecurityStoresExcluded.length||report.localPendingCustomConfigError||report.unknownRemoteTables.length||report.missingRemoteTables.length||report.unmappedArchiveFiles.length)?' Há conteúdo sem reposição operacional completa (stores indisponíveis: '+report.localAdditionalStoresUnavailable.length+', stores de segurança excluídas: '+report.localSecurityStoresExcluded.length+', configuração pendente com erro: '+(report.localPendingCustomConfigError?1:0)+', tabelas desconhecidas: '+report.unknownRemoteTables.length+', tabelas em falta: '+report.missingRemoteTables.length+', ficheiros: '+report.unmappedArchiveFiles.length+'); permanece preservado no arquivo de recuperação.':'')+(userEmailConflicts.length?' Foram ignorados '+userEmailConflicts.length+' registo(s) de utilizador com emails duplicados; as contas existentes foram preservadas. Consulte o relatório.':''),'success');
       if (manifest.schema_version === '3.0.0' && manifest.schema_snapshot && !report.missingRemoteTables.length && !report.unknownRemoteTables.length) {
         try {
           updateProgress('A preparar restauro remoto','A verificar estado, permissões e tabelas',66);
