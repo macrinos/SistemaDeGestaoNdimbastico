@@ -8,7 +8,7 @@ const $=id=>document.getElementById(id);
 const ORDER=['7','8','9','EJA1','EJA2'];
 let renderBusy=false,lastPersistKey='',lastRenderedKey='',computedCache=null,computedPromise=null,rosterCache=null,rosterCacheYear='';
 const GROUPS_TOP=['C/APROV.','S/APROV.','DESISTIDOS','FALECIDOS','TRANSFERIDOS (SAÍDA)','AVALIADOS','MATRICULADOS','% C/APROV.','% S/APROV.','% REND.','% ABANDONO'];
-const GROUPS_BOTTOM=['APROVADOS','REPROVADOS','DESISTIDOS','FALECIDOS','TRANSFERIDOS (SAÍDA)','AVALIADOS','MATRICULADOS','% APROV.','% REPROV.','% REND.','% ABANDONO'];
+const GROUPS_BOTTOM=['APROVADOS','EM RECURSO','REPROVADOS','DESISTIDOS','FALECIDOS','TRANSFERIDOS (SAÍDA)','AVALIADOS','MATRICULADOS','% APROV.','% REPROV.','% REND.','% ABANDONO'];
 const esc=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const state=()=>window.S||{};
 function classLabel(code){
@@ -105,6 +105,7 @@ function statusFor(a,tri,marks,exit,isDropout,notesMap,year){
   const official=String(window.calcSit(a,officialNotesMap(a,notesMap,year),year)||'');
   if(official==='Transita'||official==='Apto/a')return 'approved';
   if(official==='Desistido/a')return 'dropout';
+  if(official==='Recurso')return 'review';
   return 'failed';
  }
  const dd=disciplines(a);
@@ -114,7 +115,7 @@ function statusFor(a,tri,marks,exit,isDropout,notesMap,year){
  const mathematics=negative.some(x=>/^matematica$/.test(norm(x.d)));
  return negative.length>=3||(portuguese&&mathematics)?'failed':'approved';
 }
-function blankCounts(){return {approved:{M:0,F:0,U:0},failed:{M:0,F:0,U:0},dropout:{M:0,F:0,U:0},deceased:{M:0,F:0,U:0},transferred:{M:0,F:0,U:0}};}
+function blankCounts(){return {approved:{M:0,F:0,U:0},review:{M:0,F:0,U:0},failed:{M:0,F:0,U:0},dropout:{M:0,F:0,U:0},deceased:{M:0,F:0,U:0},transferred:{M:0,F:0,U:0}};}
 function classifyStudent(a,tri,notesMap,year){
  if(!(notesMap instanceof Map))notesMap=getNotesMap(notesMap||[]);
  const dd=disciplines(a),exit=explicitExit(a,tri),isDropout=dropoutStatus(a,notesMap,year,dd,tri);
@@ -134,7 +135,7 @@ function buildGroupStats(students,notesMap,year){
  });
  stats.forEach(row=>{
   sexes.forEach(g=>{
-   const c=row.counts,ev=c.approved[g]+c.failed[g],en=row.enrolled[g];
+   const c=row.counts,ev=c.approved[g]+c.failed[g]+c.review[g],en=row.enrolled[g];
    row.evaluated[g]=ev;
    row.rates.approved[g]=ev?c.approved[g]/ev:0;
    row.rates.failed[g]=ev?c.failed[g]/ev:0;
@@ -248,6 +249,7 @@ function valuesForRow(row,bottom){
   let key='';
   if(label==='C/APROV.'||label==='APROVADOS')key='approved';
   else if(label==='S/APROV.'||label==='REPROVADOS')key='failed';
+  else if(label==='EM RECURSO')key='review';
   else if(label==='DESISTIDOS')key='dropout';
   else if(label==='FALECIDOS')key='deceased';
   else if(label.startsWith('TRANSFERIDOS'))key='transferred';
@@ -269,7 +271,7 @@ function excelValuesForRow(row,bottom){
 }
 function tableHtml(rows,bottom){
  const groups=bottom?GROUPS_BOTTOM:GROUPS_TOP;
- const title=bottom?'':'<tr><th colspan="23" class="sge-stat-main-title">MATRÍCULA E APROVEITAMENTO</th></tr>';
+ const title=bottom?'':'<tr><th colspan="'+(1+groups.length*2)+'" class="sge-stat-main-title">MATRÍCULA E APROVEITAMENTO</th></tr>';
  const top='<tr><th rowspan="2" class="first-col">TRIMESTRE</th>'+groups.map(g=>'<th colspan="2">'+esc(g)+'</th>').join('')+'</tr>';
  const sub='<tr>'+groups.map(()=>'<th>MF</th><th>F</th>').join('')+'</tr>';
  const body=rows.map(row=>'<tr><th class="first-col">'+['','I','II','III'][row.tri]+' TRIMESTRE</th>'+valuesForRow(row,bottom).map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('');
@@ -310,7 +312,7 @@ function snapshotPayload(data){
   classe:g.classCode,turma:g.turma,periodo:g.periodo,
   matriculados:mf(g.statistics[2].enrolled),
   trimestres:g.statistics.map(r=>({
-   trimestre:r.tri,aprovados:mf(r.counts.approved),reprovados:mf(r.counts.failed),
+   trimestre:r.tri,aprovados:mf(r.counts.approved),em_recurso:mf(r.counts.review),reprovados:mf(r.counts.failed),
    desistidos:mf(r.counts.dropout),falecidos:mf(r.counts.deceased),transferidos:mf(r.counts.transferred),
    avaliados:mf(r.evaluated),matriculados:mf(r.enrolled),
    taxas:{
@@ -423,7 +425,7 @@ function templatePeriodValues(row){
  const total=key=>both(counts[key]);
  const female=key=>Number(counts[key]&&counts[key].F||0);
  return [
-  total('approved'),female('approved'),total('failed'),female('failed'),
+  total('approved'),female('approved'),total('failed')+total('review'),female('failed')+female('review'),
   total('dropout'),female('dropout'),total('deceased'),female('deceased'),
   total('transferred'),female('transferred')
  ];
