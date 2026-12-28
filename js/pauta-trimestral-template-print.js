@@ -566,6 +566,7 @@
       if (!window.SGEFinancialMap) throw new Error('O Mapa Financeiro não está disponível neste dispositivo.');
       group.alunos = await window.SGEFinancialMap.filterPaidStudents(group.alunos, tri);
       if (!group.alunos.length) throw new Error('Nenhum aluno desta turma tem pagamento confirmado no ' + tri + 'º trimestre.');
+      group.disciplinas = window.discs(group.alunos[0]) || [];
     }
     if (!group.disciplinas.length) throw new Error('A turma seleccionada não tem disciplinas configuradas.');
     if (group.disciplinas.length > 12) throw new Error('A turma seleccionada tem mais de 12 disciplinas; o modelo oficial só comporta 12.');
