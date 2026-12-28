@@ -867,13 +867,7 @@ async function exportarCertExcel() {
   (window.toast||function(){})('Excel exportado com ' + alunos.length + ' certificado(s)!','success',8000);
 }
 
-// Eventos botões de topo da aba
-document.addEventListener('click', function(e) {
-  const t = e.target;
-  if (!t) return;
-  if (t.id === 'btn-print-cert')     { if(window.printArea) window.printArea('cert-print-area'); }
-  if (t.id === 'btn-exp-excel-cert') { exportarCertExcel(); }
-});
+// Os botões da aba são ligados uma única vez pelo bindEvents() do app.js.
 
 // ════════════════════════════════════════════════════════════════
 // MÓDULO: DISCIPLINAS VIP — com modal de edição
