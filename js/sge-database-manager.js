@@ -119,7 +119,7 @@
       actions.appendChild(activate);
     }
 
-    if (project.projectId !== activeId && project.projectId !== 'rqmkhnzuovpcgrsbbcdm') {
+    if (project.projectId !== activeId && project.projectId !== controlPlaneProjectId() && project.projectId !== 'rqmkhnzuovpcgrsbbcdm') {
       const remove = el('button', 'btn btn-d btn-sm', 'Remover ligação');
       remove.type = 'button';
       remove.addEventListener('click', () => {
