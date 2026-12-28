@@ -488,6 +488,12 @@
 
   async function enterWithSession(session) {
     if (!session || !session.user) return false;
+    if (window._SGE_GLOBAL_DB_UNVERIFIED) {
+      const cached = readOfflineProfile(session.user.id);
+      if (cached) return enterOfflineSession(session, cached);
+      showError('O servidor central não está acessível e não existe um perfil offline válido neste dispositivo. Ligue-se à Internet para validar a conta.');
+      return false;
+    }
     if (!navigator.onLine) {
       const cached = readOfflineProfile(session.user.id);
       if (cached) return enterOfflineSession(session, cached);
@@ -702,7 +708,8 @@
 
   function install() {
     if (booted || (!clientReady() && !window._SB_CONFIG_MISSING)) return;
-    if (!clientReady() && window._SB_INIT_ERROR && navigator.onLine !== false) {
+    if (!clientReady() && window._SB_INIT_ERROR && navigator.onLine !== false &&
+        !window._SGE_GLOBAL_DB_UNVERIFIED) {
       revealLoginIfAuthUnavailable();
       return;
     }
@@ -825,6 +832,16 @@
     if (main) main.style.display = 'none';
     showError('Não foi possível inicializar a autenticação. Verifique a ligação e actualize a página.');
   }
+
+  // Protecção contra o arranque ficar preso se supabase-init.js não concluir
+  // (por exemplo, recurso ausente na cache ou pedido de configuração pendurado).
+  const supabaseBootWatchdog = setTimeout(() => {
+    if (booted || clientReady() || window._SB_CONFIG_MISSING) return;
+    window._SB_CONFIG_MISSING = true;
+    window._SGE_GLOBAL_DB_UNVERIFIED = true;
+    window._SB_INIT_ERROR = 'O arranque remoto excedeu o tempo limite; a autenticação local será disponibilizada.';
+    install();
+  }, 12000);
 
   if (clientReady()) install();
   else if (window._SB_CONFIG_MISSING) {

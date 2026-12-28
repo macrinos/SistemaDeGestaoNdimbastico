@@ -212,29 +212,46 @@ function _writeProjectRegistry(items) {
 
 async function _fetchGlobalActiveConfig() {
   const endpoint = _MCN_DEFAULT_CFG.supabaseUrl + '/functions/v1/sge-active-database';
-  const response = await fetch(endpoint, {
-    method: 'GET',
-    headers: { apikey: _MCN_DEFAULT_CFG.supabaseAnonKey },
-    cache: 'no-store',
-    credentials: 'omit'
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  let timeoutId = null;
+  const timeoutPromise = new Promise((_, reject) => {
+    timeoutId = setTimeout(() => {
+      if (controller) controller.abort();
+      const error = new Error('Tempo limite ao confirmar a base de dados global.');
+      error.name = 'TimeoutError';
+      reject(error);
+    }, 4500);
   });
-  if (!response.ok) throw new Error('O servidor central não confirmou a base de dados activa (HTTP ' + response.status + ').');
-  const payload = await response.json();
-  const cfg = _normalizarProjectConfig({
-    projectId: payload.projectId,
-    supabaseUrl: payload.supabaseUrl,
-    supabaseAnonKey: payload.supabaseAnonKey,
-    label: payload.label,
-    status: 'ready',
-    validationLevel: 'rpc',
-    checkedAt: Date.now()
-  });
-  const revision = Number(payload.revision);
-  if (!Number.isSafeInteger(revision) || revision < 1) throw new Error('A revisão da configuração global é inválida.');
-  cfg.globalRevision = revision;
-  return cfg;
+  try {
+    const response = await Promise.race([
+      fetch(endpoint, {
+        method: 'GET',
+        headers: { apikey: _MCN_DEFAULT_CFG.supabaseAnonKey },
+        cache: 'no-store',
+        credentials: 'omit',
+        ...(controller ? { signal: controller.signal } : {})
+      }),
+      timeoutPromise
+    ]);
+    if (!response.ok) throw new Error('O servidor central não confirmou a base de dados activa (HTTP ' + response.status + ').');
+    const payload = await Promise.race([response.json(), timeoutPromise]);
+    const cfg = _normalizarProjectConfig({
+      projectId: payload.projectId,
+      supabaseUrl: payload.supabaseUrl,
+      supabaseAnonKey: payload.supabaseAnonKey,
+      label: payload.label,
+      status: 'ready',
+      validationLevel: 'rpc',
+      checkedAt: Date.now()
+    });
+    const revision = Number(payload.revision);
+    if (!Number.isSafeInteger(revision) || revision < 1) throw new Error('A revisão da configuração global é inválida.');
+    cfg.globalRevision = revision;
+    return cfg;
+  } finally {
+    clearTimeout(timeoutId);
+  }
 }
-
 async function _singleSchoolBoot() {
   let active = null;
   try {
@@ -244,11 +261,18 @@ async function _singleSchoolBoot() {
     window._SGE_GLOBAL_DB_REVISION = active.globalRevision;
   } catch (error) {
     window._SGE_GLOBAL_DB_UNVERIFIED = true;
-    if (navigator.onLine !== false) {
-      window._SGE_GLOBAL_DB_ERROR = error && error.message ? error.message : String(error);
+    const message = String(error && (error.message || error) || '');
+    const transient = navigator.onLine === false ||
+      (error && (error.name === 'AbortError' || error.name === 'TimeoutError' || error.name === 'TypeError')) ||
+      /network|failed to fetch|fetch failed|timeout|timed out|tempo limite|temporar|connection|gateway|HTTP (408|425|429|500|502|503|504)/i.test(message);
+    if (!transient) {
+      window._SGE_GLOBAL_DB_ERROR = message || 'A configuração global foi rejeitada pelo servidor central.';
       window._SGE_ACTIVE_CFG = null;
       return null;
     }
+    // Uma rede aparentemente activa pode não conseguir alcançar o servidor central.
+    // Usar apenas uma configuração previamente guardada e manter TODAS as operações
+    // remotas bloqueadas até a configuração global ser novamente confirmada.
     try {
       const cached = JSON.parse(localStorage.getItem(_GLOBAL_ACTIVE_CONFIG_CACHE_KEY) || 'null');
       if (cached) active = _normalizarProjectConfig(cached);
@@ -267,6 +291,7 @@ async function _singleSchoolBoot() {
       window._SGE_ACTIVE_CFG = null;
       return null;
     }
+    window._SGE_GLOBAL_DB_ERROR = 'Servidor central indisponível; a configuração local será usada apenas para acesso Offline.';
   }
 
   const projects = _readProjectRegistry();
@@ -1664,13 +1689,8 @@ window.cleanSupabaseData = cleanSupabaseData;
   // 1. Determinar config activa
   await _singleSchoolBoot();
 
-  if (window._SGE_GLOBAL_DB_UNVERIFIED && navigator.onLine !== false) {
-    window._SB_CONFIG_MISSING = true;
-    window._SB_INIT_ERROR = window._SGE_GLOBAL_DB_ERROR || 'Não foi possível confirmar a base de dados global activa.';
-    console.error('[SGE] Arranque remoto bloqueado: configuração global não confirmada.');
-    window.dispatchEvent(new Event('supabase-ready'));
-    return;
-  }
+  // Mesmo sem confirmação central, o cliente local pode ser criado para restaurar
+  // uma sessão Offline. O Sync verifica _SGE_GLOBAL_DB_UNVERIFIED e bloqueia o remoto.
 
   const supabaseConfig = window._SGE_ACTIVE_CFG || (navigator.onLine === false ? window._readStoredCfg() : null);
 
