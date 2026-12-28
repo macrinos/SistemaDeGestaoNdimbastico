@@ -417,7 +417,7 @@ const dbGet = async (store, key) => {
     });
   } catch(error) { return null; }
 };
-const dbPutInternal = async (store, obj, remote = false) => {
+const dbPutInternal = async (store, obj, remote = false, options = {}) => {
   const syncApi = window.SGESync;
   // A supressão legada continua válida para outras stores, mas nunca pode
   // classificar uma gravação local de nota como remota.
@@ -449,10 +449,12 @@ const dbPutInternal = async (store, obj, remote = false) => {
   if (typeof window._sgeInvalidarPautasPorRegisto === 'function') {
     window._sgeInvalidarPautasPorRegisto(store, preparado);
   }
-  if(store==='alunos'||store==='notas')_sgeInvalidateStatisticsCache();
+  if(store==='alunos'||store==='notas') {
+    if (!options || options.skipStatisticsCacheInvalidation !== true) _sgeInvalidateStatisticsCache();
+  }
   return result;
 };
-const dbPutRemote = (store, obj) => dbPutInternal(store, obj, true);
+const dbPutRemote = (store, obj, options) => dbPutInternal(store, obj, true, options);
 // As estatísticas por turma são uma cache derivada: qualquer alteração local ou
 // remota em alunos/notas invalida os snapshots para que a próxima consulta recalcule.
 async function _sgeInvalidateStatisticsCache(){
