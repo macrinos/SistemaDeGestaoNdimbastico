@@ -942,8 +942,12 @@
   </div>
   
   <div class="card mt">
-    <div class="card-title mb">💰 Disponibilidade das pautas para professores</div>
-    <div class="alert a-in" style="margin-bottom:12px">O Admin VIP pode autorizar separadamente a exportação das pautas normais e das pautas vetadas. A tabela completa continua disponível; a exportação vetada inclui apenas alunos com pagamento confirmado no trimestre seleccionado.</div>
+    <div class="card-title mb">💰 Vetação financeira e disponibilidade das pautas</div>
+    <div class="alert a-in" style="margin-bottom:12px">O botão Vetar activa ou desactiva a restrição financeira nas exportações vetadas. Separadamente, as opções abaixo controlam se os professores podem exportar pautas normais ou vetadas.</div>
+    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:10px 0 14px">
+      <button class="btn btn-sm" id="btn-toggle-vetacao-financeira" type="button" data-active="true" aria-pressed="true" style="background:#b45309;color:#fff">🔒 Vetar: Activado</button>
+      <span id="vetacao-financeira-status" class="badge" style="background:#dcfce7;color:#166534">Vetação activa</span>
+    </div>
     <label style="display:flex;align-items:center;gap:8px;padding:8px 0"><input type="checkbox" class="pauta-export-cb" id="controlo-pautas-normais" checked> Permitir aos professores exportar pautas normais (sem filtro financeiro)</label>
     <label style="display:flex;align-items:center;gap:8px;padding:8px 0"><input type="checkbox" class="pauta-export-cb" id="controlo-pautas-vetadas"> Permitir aos professores exportar pautas vetadas (apenas alunos que pagaram)</label>
   </div>
