@@ -73,7 +73,7 @@ function dropoutStatus(a,notesMap,year,dd,tri){
  if(String(a.classe)==='9'||String(a.classe)==='EJA2')return false;
  let missing=0;
  dd.forEach(d=>{if(trimesterMark(getNote(notesMap,a,d,year),tri)===null)missing++;});
- return missing>=5;
+ return dd.length>0&&missing>=Math.min(5,dd.length);
 }
 function officialNotesMap(a,notesMap,year){
  const enriched=new Map(notesMap);
