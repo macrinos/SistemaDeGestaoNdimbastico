@@ -71,7 +71,7 @@
     alunos: [...XLSX_LIB],
     dados: [...XLSX_LIB],
     minipautas: [...XLSX_LIB, ...DOCS, ...PRINT],
-    pautastrim: [...XLSX_LIB, ...JSZIP_LIB, ...DOCS, ...PRINT, 'js/pauta-trimestral-template-print.js?v=financial-vetada-v1-20261228', 'js/financial-map.js?v=finance-map-v4-20261228'],
+    pautastrim: [...XLSX_LIB, ...JSZIP_LIB, ...DOCS, ...PRINT, 'js/pauta-trimestral-template-print.js?v=eja-quarterly-no-physical-education-v2-20261228', 'js/financial-map.js?v=finance-map-v4-20261228'],
     pautageral: [...XLSX_LIB, ...JSZIP_LIB, ...DOCS, ...PRINT, 'js/pauta-xlsm-engine.js?v=finance-map-filter-v2-20261228', 'js/financial-map.js?v=finance-map-v4-20261228'],
     mapafinanceiro: [...XLSX_LIB, 'js/financial-map.js?v=finance-map-v4-20261228'],
     boletim: [...DOCS, ...PRINT],
