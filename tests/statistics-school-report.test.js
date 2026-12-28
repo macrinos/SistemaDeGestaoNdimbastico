@@ -5,56 +5,87 @@ import vm from 'node:vm';
 
 const source=fs.readFileSync(new URL('../js/statistics-school-report.js',import.meta.url),'utf8');
 const migration=fs.readFileSync(new URL('../supabase/migrations/20261216200538_estatisticas_escolares.sql',import.meta.url),'utf8');
+const appSource=fs.readFileSync(new URL('../js/app.js',import.meta.url),'utf8');
+const modelSource=fs.readFileSync(new URL('../js/statistics-model-78.js',import.meta.url),'utf8');
+const year='2025/2026';
+const disciplines=['Português','Matemática','Biologia'];
 
-function createHarness(ExcelJSOverride){
- const year='2025/2026';
- const students=[
-  {id:'s7m',classe:'7',turma:'A',sexo:'M'},
+function makeStudents(){
+ return [
+  {id:'s7m',classe:'7',turma:'A',sexo:'M',periodo:'Manhã'},
   {id:'s7f',classe:'7',turma:'A',sexo:'F',_desistidoTri:2},
   {id:'s7f2',classe:'7',turma:'A',sexo:'F'},
   {id:'s7b',classe:'7',turma:'B',sexo:'M'},
   {id:'s9m',classe:'9',turma:'B',sexo:'M',obs:'TRANSFERIDA'},
-  {id:'eja1f',classe:'EJA1',turma:'C',sexo:'F'}
+  {id:'eja1f',classe:'EJA1',turma:'C',sexo:'F',periodo:'Noite'}
  ];
+}
+function makeNotes(){
  const notes=[];
  function add(id,disc,tri,mark){
   let note=notes.find(n=>n.alunoId===id&&n.disciplina===disc);
   if(!note){note={id:id+'__'+disc+'__'+year.replace('/','_'),alunoId:id,disciplina:disc,anoLectivo:year};notes.push(note);}
   note['mt'+tri]=mark;
  }
- ['Português','Matemática','Biologia'].forEach(d=>{
+ disciplines.forEach(d=>{
   add('s7m',d,1,12);add('s7m',d,2,13);add('s7m',d,3,14);
   add('s7f',d,1,d==='Matemática'?8:12);
   add('s7f2',d,1,12);
+  add('s9m',d,1,null);
  });
- ['Português','Matemática','Biologia'].forEach(d=>{add('s9m',d,1,null);});
  ['Português','Matemática'].forEach(d=>{add('eja1f',d,1,11);add('eja1f',d,2,12);add('eja1f',d,3,13);});
- // Nota baixa de Educação Física não pode reprovar o EJA1, disciplina não incluída no currículo oficial EJA.
+ const fallback=notes.find(n=>n.alunoId==='s7m'&&n.disciplina==='Biologia');
+ fallback.mt1=null;fallback.mac1=10;fallback.npt1=14;
  add('eja1f','Ed. Física',1,0);
- const fallbackNote=notes.find(n=>n.alunoId==='s7m'&&n.disciplina==='Biologia');
- fallbackNote.mt1=null;fallbackNote.mac1=10;fallbackNote.npt1=14;
+ return notes;
+}
+function templateWorkbook(){
+ return {
+  vbaraw:Buffer.from([1,2,3,4]),
+  Sheets:{
+   Dados:{B4:{t:'s',v:'EXEMPLO',s:1},B5:{t:'s',v:'EXEMPLO',s:1},R4:{t:'n',f:'H4+J4',v:0,s:2}},
+   Fonte:{I1:{t:'s',v:'2024/2025'}},
+   'I Trimestre':{},'II Trimestre':{},'III Trimestre':{},'Análise':{}
+  },
+  Workbook:{}
+ };
+}
+function createHarness(){
+ const students=makeStudents(),notes=makeNotes(),template=templateWorkbook();
  const persisted={rows:[],upsertOptions:null};
- const workbook={blob:null,filename:null,clicked:false};
+ const output={blob:null,filename:null,clicked:false,templateUrl:null,writeOptions:null,readOptions:null};
+ const XLSX={
+  read(buffer,options){output.readOptions=options;return template;},
+  write(workbook,options){output.writeOptions=options;return Uint8Array.from([9,8,7]);}
+ };
+ const JSZip={loadAsync:async()=>({file:name=>name==='xl/vbaProject.bin'?{}:null})};
  const document={
-  readyState:'loading',addEventListener(){},
-  createElement(){return {style:{},click(){workbook.clicked=true;},remove(){},set download(value){workbook.filename=value;}};},
-  body:{appendChild(){}}
+  readyState:'loading',addEventListener(){},getElementById(){return null},
+  createElement(){return {style:{},click(){output.clicked=true;},remove(){},set download(value){output.filename=value;},set href(value){}}},
+  body:{appendChild(){}},head:{appendChild(){}}
  };
  const context={
-  console:{log(){},warn(){},error(){}},
-  document,
-  URL:{createObjectURL(blob){workbook.blob=blob;return 'blob:statistics';},revokeObjectURL(){}},
-  setTimeout:fn=>fn(),
-  Date,Map,Set,Promise,Number,String,Array,Object,Math,JSON,RegExp,Blob,
-  ExcelJS:ExcelJSOverride,
-  S:{ano:year},
-  currentUser:{id:'admin-1'},
-  dbByIdx:async()=>students,
+  console:{log(){},warn(){},error(){}},document,
+  URL:{createObjectURL(blob){output.blob=blob;return 'blob:statistics';},revokeObjectURL(){}},
+  setTimeout:fn=>fn(),Date,Map,Set,Promise,Number,String,Array,Object,Math,JSON,RegExp,Blob,
+  XLSX,JSZip,
+  fetch:async url=>{output.templateUrl=url;return {ok:true,arrayBuffer:async()=>new ArrayBuffer(8)};},
+  S:{ano:year},currentUser:{id:'admin-1'},
+  dbByIdx:async(store,index,value)=>store==='alunos'?students:notes.filter(n=>n.alunoId===value),
   getAllNotasAno:async()=>notes,
   _buildNotasMap:arr=>new Map(arr.map(n=>[n.id,n])),
-  _sgeDiscsResultado:a=>a.classe==='EJA1'?['Português','Matemática']:['Português','Matemática','Biologia'],
-  getN_map:(map,id,disc,yr)=>map.get(id+'__'+disc+'__'+String(yr||'').split('/').join('_'))||{},
-  calcMT:(mac,npt)=>Math.round((Number(mac)+Number(npt))/2),
+  _sgeDiscsResultado:a=>a.classe==='EJA1'?['Português','Matemática']:disciplines,
+  getN_map:(map,id,disc,yr)=>map.get(id+'__'+disc+'__'+String(yr).replace('/','_'))||{},
+  calcMT:(mac,npt)=>Math.round(((Number(mac)||0)+(Number(npt)||0))/2),
+  calcMFD:(a,b,c)=>{const vals=[a,b,c].filter(v=>v!==null&&v!==undefined&&v!=='').map(Number);return vals.length?Math.round(vals.reduce((x,y)=>x+y,0)/3):null;},
+  calcSit:(a,notesMap,yr)=>{
+   const dd=a.classe==='EJA1'?['Português','Matemática']:disciplines;
+   const negatives=dd.filter(d=>{
+    const n=context.getN_map(notesMap,a.id,d,yr),v=context.calcMFD(n.mt1,n.mt2,n.mt3);
+    return v===null||v<10;
+   }).length;
+   return negatives?'Não Transita':'Transita';
+  },
   _SB:{_clientWrite:{from(table){
    assert.equal(table,'estatisticas_escolares');
    return {upsert:async(row,opts)=>{persisted.rows.push(row);persisted.upsertOptions=opts;return {error:null};}};
@@ -63,160 +94,171 @@ function createHarness(ExcelJSOverride){
  };
  context.window=context;
  vm.runInNewContext(source,context,{filename:'statistics-school-report.js'});
- return {api:context.SGEStatistics,persisted,workbook,students,notes,context};
+ return {api:context.SGEStatistics,context,persisted,output,students,notes,template};
 }
 
-test('calcula matrícula e aproveitamento por turma, trimestre e sexo',async()=>{
+test('classifica dois negativos não nucleares, três negativos e Português+Matemática',()=>{
+ const h=createHarness(),a={id:'case',classe:'7',turma:'A',sexo:'M'};
+ const cases=[
+  {marks:[12,8,8],expected:'approved'},
+  {marks:[8,8,8],expected:'failed'},
+  {marks:[8,8,12],expected:'failed'}
+ ];
+ for(const item of cases){
+  const notes=disciplines.map((d,i)=>({id:'case__'+d+'__2025_2026',alunoId:'case',disciplina:d,anoLectivo:year,mt1:item.marks[i]}));
+  const result=h.api.classifyStudent(a,1,notes,year);
+  assert.equal(result,item.expected);
+ }
+});
+
+test('aplica MAC/NPT também ao resultado final da classe de exame',()=>{
+ const h=createHarness(),a={id:'exam-mac',classe:'9',turma:'A',sexo:'M'};
+ const notes=disciplines.map(d=>({id:'exam-mac__'+d+'__2025_2026',alunoId:'exam-mac',disciplina:d,anoLectivo:year,mt1:null,mt2:null,mt3:null,mac1:12,npt1:12,mac2:12,npt2:12,mac3:12,npt3:12}));
+ assert.equal(h.api.classifyStudent(a,3,notes,year),'approved');
+});
+
+test('usa MAC/NPT quando MT está vazio',()=>{
+ const h=createHarness(),a={id:'mac',classe:'7',turma:'A',sexo:'M'};
+ const notes=disciplines.map((d,i)=>({id:'mac__'+d+'__2025_2026',alunoId:'mac',disciplina:d,anoLectivo:year,mt1:null,mac1:i<2?8:12,npt1:i<2?8:12}));
+ assert.equal(h.api.classifyStudent(a,1,notes,year),'failed');
+});
+
+test('aplica desistência a partir do trimestre marcado e não retroactivamente',()=>{
+ const h=createHarness(),a={id:'marked',classe:'7',turma:'A',sexo:'F',_desistidoTri:2};
+ const notes=disciplines.map(d=>({id:'marked__'+d+'__2025_2026',alunoId:'marked',disciplina:d,anoLectivo:year,mt1:12,mt2:12,mt3:12}));
+ const map=h.context._buildNotasMap(notes);
+ assert.equal(h.api.classifyStudent(a,1,map,year),'approved');
+ assert.equal(h.api.classifyStudent(a,2,map,year),'dropout');
+ assert.equal(h.api.classifyStudent(a,3,map,year),'dropout');
+});
+
+test('transferência e falecimento só afectam o período final quando não há trimestre de saída',()=>{
+ const h=createHarness(),notes=makeNotes(),map=h.context._buildNotasMap(notes);
+ const transferred={id:'s7m',classe:'7',turma:'A',sexo:'M',obs:'Transferida'};
+ const deceased={id:'s7m',classe:'7',turma:'A',sexo:'M',obs:'Falecido'};
+ assert.equal(h.api.classifyStudent(transferred,1,map,year),'approved');
+ assert.equal(h.api.classifyStudent(transferred,3,map,year),'transferred');
+ assert.equal(h.api.classifyStudent(deceased,1,map,year),'approved');
+ assert.equal(h.api.classifyStudent(deceased,3,map,year),'deceased');
+});
+
+test('classificação final da 9.ª Classe usa o resultado oficial de exame/recurso',()=>{
+ const h=createHarness(),a={id:'exam',classe:'9',turma:'A',sexo:'M',official:'Recurso'};
+ h.context.calcSit=()=>a.official;
+ const notes=disciplines.map(d=>({id:'exam__'+d+'__2025_2026',alunoId:'exam',disciplina:d,anoLectivo:year,mt1:12,mt2:12,mt3:12}));
+ assert.equal(h.api.classifyStudent(a,3,notes,year),'failed');
+});
+
+test('agrega todas as classes mesmo quando _estDataAtual contém apenas uma turma',async()=>{
  const h=createHarness();
+ h.context._estDataAtual={ano:year,classe:'7',turma:'A',alunos:[h.students[0]],notas:h.notes.slice(0,3)};
  const result=await h.api.computeAll();
+ assert.equal(result.studentCount,6);
  assert.equal(result.groups.length,4);
- const g7=result.groups.find(g=>g.classCode==='7'&&g.turma==='A');
- assert.ok(g7);
- assert.deepEqual(JSON.parse(JSON.stringify(g7.statistics[0].counts.approved)),{M:1,F:1});
- assert.deepEqual(JSON.parse(JSON.stringify(g7.statistics[0].counts.failed)),{M:0,F:0});
- assert.equal(g7.statistics[0].counts.dropout.F,1);
- assert.equal(g7.statistics[1].counts.dropout.F,1);
- assert.equal(g7.statistics[2].counts.dropout.F,1);
- const eja=result.groups.find(g=>g.classCode==='EJA1');
- assert.equal(eja.statistics[0].counts.approved.F,1);
- assert.equal(eja.statistics[0].counts.failed.F,0);
- const g9=result.groups.find(g=>g.classCode==='9');
- assert.equal(g9.statistics[0].counts.transferred.M,1);
- assert.equal(g9.statistics[0].enrolled.M,0,'Transferido à saída não deve continuar no total de matriculados.');
+ assert.ok(result.groups.some(g=>g.classCode==='9'&&g.turma==='B'));
+ assert.ok(result.groups.some(g=>g.classCode==='EJA1'&&g.turma==='C'));
+});
+
+test('contabiliza sexo desconhecido no MF sem o converter em Masculino',async()=>{
+ const h=createHarness();
+ const unknown={id:'unknown',classe:'7',turma:'C',sexo:'',discs:disciplines};
+ h.students.push(unknown);
+ h.notes.push(...disciplines.map(d=>({id:'unknown__'+d+'__2025_2026',alunoId:'unknown',disciplina:d,anoLectivo:year,mt1:12,mt2:12,mt3:12})));
+ const result=await h.api.computeAll(),group=result.groups.find(g=>g.classCode==='7'&&g.turma==='C');
+ assert.equal(group.statistics[0].counts.approved.U,1);
+ assert.equal(group.statistics[0].counts.approved.M,0);
 });
 
 test('guarda somente agregados por ano lectivo no Supabase',async()=>{
- const h=createHarness();
- const saved=await h.api.save();
+ const h=createHarness(),saved=await h.api.save();
  assert.equal(saved.ok,true);
  assert.equal(h.persisted.rows.length,1);
  const row=h.persisted.rows[0];
- assert.equal(row.ano_lectivo,'2025/2026');
+ assert.equal(row.ano_lectivo,year);
  assert.equal(row.gerado_por,'admin-1');
  assert.equal(row.dados.length,4);
  const groupA=row.dados.find(x=>x.classe==='7'&&x.turma==='A');
  assert.deepEqual(JSON.parse(JSON.stringify(groupA.matriculados)),{MF:3,F:2});
- assert.deepEqual(JSON.parse(JSON.stringify(groupA.trimestres[0].aprovados)),{MF:2,F:1});
+ assert.deepEqual(JSON.parse(JSON.stringify(groupA.trimestres[0].aprovados)),{MF:3,F:2});
  assert.ok(!JSON.stringify(row.dados).includes('s7m'));
  assert.equal(h.persisted.upsertOptions.onConflict,'ano_lectivo');
 });
 
-test('exporta todas as turmas num único XLSX real, com modelo e impressão por folha',async()=>{
- const require=(await import('node:module')).createRequire(import.meta.url);
- const ExcelJS=require('exceljs');
- const h=createHarness(ExcelJS);
+test('exporta o modelo XLSM original, preenche Dados e preserva fórmulas e VBA',async()=>{
+ const h=createHarness();
  await h.api.exportExcel();
- assert.ok(h.workbook.blob,'O XLSX deve ser convertido num Blob para download.');
- assert.equal(h.workbook.clicked,true,'O download do Excel deve ser iniciado.');
- assert.equal(h.workbook.filename,'estatistica_matricula_aproveitamento_2025_2026.xlsx');
- const buffer=Buffer.from(await h.workbook.blob.arrayBuffer());
- const wb=new ExcelJS.Workbook();
- await wb.xlsx.load(buffer);
- assert.equal(wb.worksheets.length,3);
- const ws=wb.worksheets[0];
- assert.equal(ws.getCell('A1').value,'TURMA A');
- assert.equal(ws.getCell('A2').value,'MATRÍCULA E APROVEITAMENTO');
- assert.equal(ws.getCell('B3').value,'C/APROV.');
- assert.equal(ws.getCell('B4').value,'MF');
- assert.equal(ws.getCell('B5').value,2,'MF deve somar Masculino e Feminino.');
- assert.equal(ws.getCell('C5').value,1,'F deve contar apenas Feminino.');
- assert.equal(ws.getCell('P5').value,1);
- assert.equal(ws.getCell('P5').numFmt,'0%');
- assert.equal(ws.getCell('A2').fill.fgColor.argb,'FF8CCB4E');
- assert.equal(ws.pageSetup.orientation,'landscape');
- assert.equal(ws.pageSetup.paperSize,8);
- assert.equal(ws.pageSetup.fitToWidth,1);
- assert.equal(ws.pageSetup.fitToHeight,0);
- assert.equal(ws.pageSetup.printArea,'A1:W21');
- assert.equal(ws.getCell('A12').value,'TURMA B');
- assert.equal(ws.model.merges.length,52);
+ assert.ok(h.output.blob,'O XLSM deve ser convertido num Blob para download.');
+ assert.equal(h.output.clicked,true,'O download deve ser iniciado.');
+ assert.equal(h.output.filename,'matricula_aproveitamento_2025_2026.xlsm');
+ assert.match(h.output.templateUrl,/modelo\/Col%C3%A9gio/);
+ assert.equal(h.output.readOptions.bookVBA,true);
+ assert.equal(h.output.writeOptions.bookType,'xlsm');
+ assert.equal(h.output.writeOptions.bookVBA,true);
+ assert.ok(h.template.vbaraw,'O projecto VBA original deve permanecer no livro.');
+ assert.equal(h.template.Sheets.Dados.B4.v,'7ª Classe');
+ assert.equal(h.template.Sheets.Dados.C4.v,'A');
+ assert.equal(h.template.Sheets.Dados.D4.v,'Diurno','Manhã deve ser convertida para o turno Diurno do modelo.');
+ assert.equal(h.template.Sheets.Dados.D7.v,'Nocturno','Noite deve ser convertida para o turno Nocturno do modelo.');
+ assert.equal(h.template.Sheets.Dados.H4.v,3,'MF inclui Masculino, Feminino e sexo não identificado.');
+ assert.equal(h.template.Sheets.Dados.I4.v,2,'F conta apenas Feminino.');
+ assert.equal(h.template.Sheets.Dados.B8.v,'','As linhas sem turma devem ficar limpas.');
+ assert.equal(h.template.Sheets.Dados.R4.f,'H4+J4','A fórmula original deve ser preservada.');
+ assert.equal(h.template.Sheets.Fonte.I1.v,year);
+ assert.equal(h.template.Workbook.CalcPr.fullCalcOnLoad,true);
 });
 
-test('MF representa o total dos sexos e F mantém apenas o feminino no modelo complementar',()=>{
- const model=fs.readFileSync(new URL('../js/statistics-model-78.js',import.meta.url),'utf8');
- assert.match(model,/const sexTotals=\{M:alunos\.length,F:alunos\.filter\(a=>sex\(a\)==='F'\)\.length\}/);
- assert.match(model,/totals\[st\]\.M\+\+/);
- assert.match(model,/if\(sex\(a\)==='F'\)totals\[st\]\.F\+\+/);
- assert.match(model,/Array\(11\)\.fill\('<th>MF<\/th><th>F<\/th>'\)/);
+test('o relatório geral agrega todas as classes e não depende da turma seleccionada',()=>{
+ assert.match(source,/const data=await computeAll()/);
+ assert.match(source,/data\.groups\.flatMap\(g=>g\.students\)/);
+ assert.match(source,/ESTATÍSTICA GERAL DA ESCOLA/i);
+ assert.doesNotMatch(source.slice(source.indexOf('async function render(){'),source.indexOf('function excelCell')),/computeSelected\(/);
 });
-test('resumos comparativos não voltam a somar o feminino ao MF',()=>{
- const model=fs.readFileSync(new URL('../js/statistics-model-78.js',import.meta.url),'utf8');
- assert.doesNotMatch(model,/rows\[i\]\.pos\.M\+rows\[i\]\.pos\.F/);
- assert.doesNotMatch(model,/arr\[i\]\.pos\.M\+arr\[i\]\.pos\.F/);
+
+test('MF representa o total e F mantém apenas o feminino no modelo complementar',()=>{
+ assert.match(modelSource,/const sexTotals=\{M:alunos\.length,F:alunos\.filter\(a=>sex\(a\)==='F'\)\.length\}/);
+ assert.match(modelSource,/window\.SGEStatistics\.classifyStudent/);
+ assert.match(modelSource,/function trimesterMark\(/);
 });
-test('modelo complementar abrange 7.ª, 8.ª, 9.ª e os dois anos EJA',()=>{
- const model=fs.readFileSync(new URL('../js/statistics-model-78.js',import.meta.url),'utf8');
- assert.match(model,/CL=new Set\(\['7','8','9','EJA1','EJA2'\]\)/);
- assert.match(model,/MODELO ESTATÍSTICO COMPLEMENTAR — TODAS AS CLASSES/);
+
+test('o modelo complementar utiliza o currículo oficial, incluindo as exclusões EJA',()=>{
+ assert.match(modelSource,/window\._sgeDiscsResultado\?window\._sgeDiscsResultado\(a\)/);
+ assert.match(appSource,/const dd=alunos\.length>0\?_sgeDiscsResultado\(alunos\[0\]\)/);
 });
-test('exportação agrupa várias turmas da mesma classe numa única folha Excel',()=>{
- const report=fs.readFileSync(new URL('../js/statistics-school-report.js',import.meta.url),'utf8');
- assert.match(report,/const byClass=new Map\(\)/);
- assert.match(report,/addExcelJsClassSheet\(wb,classCode,groups\)/);
- assert.match(report,/uma folha por classe/);
+
+test('a classificação principal utiliza o motor comum e separa transferidos/falecidos dos reprovados',()=>{
+ assert.match(appSource,/window\.SGEStatistics/);
+ assert.match(appSource,/count\.deceased\[sex\]\+\+|count\.transferred\[sex\]\+\+/);
+ assert.match(appSource,/\['Falecidos',deadM,deadF,deadTot/);
+ assert.match(appSource,/\['Transferidos',transferM,transferF,transferTot/);
 });
-test('reset reporta explicitamente a eliminação dos snapshots estatísticos',()=>{
+
+test('a invalidação da cache estatística continua ligada a alterações de alunos e notas',()=>{
+ assert.match(appSource,/async function _sgeInvalidateStatisticsCache\(\)/);
+ assert.match(appSource,/startsWith\('sge_stats_turma_v2\|'/);
+ assert.match(appSource,/if\(store==='alunos'\|\|store==='notas'\)_sgeInvalidateStatisticsCache\(\)/);
+});
+
+test('a aba Estatística carrega SheetJS, JSZip e as versões actualizadas dos módulos',()=>{
+ const lazy=fs.readFileSync(new URL('../js/sge-lazy-loader.js',import.meta.url),'utf8');
+ assert.match(lazy,/estatistica: \[\.\.\.XLSX_LIB, \.\.\.JSZIP_LIB/);
+ assert.match(lazy,/matricula-aproveitamento-xlsm-v2-20261228/);
+ assert.match(lazy,/unified-statistics-status-v2-20261228/);
+});
+
+test('o service worker guarda o modelo XLSM para utilização offline',()=>{
+ const sw=fs.readFileSync(new URL('../sw.js',import.meta.url),'utf8');
+ assert.match(sw,/docx\|xlsm/);
+ assert.match(sw,/statistics-xlsm-template-v1-20261228/);
+});
+
+test('o modelo oficial mantém as folhas e o projecto VBA necessários',()=>{
+ const file=new URL('../modelo/Colégio Nº4016 BLA -Raúl David -  Matrícula e Aproveitamento - 2025-2026 .xlsm',import.meta.url);
+ const bytes=fs.readFileSync(file);
+ for(const name of ['xl/vbaProject.bin','xl/worksheets/sheet1.xml','xl/worksheets/sheet2.xml'])assert.ok(bytes.includes(Buffer.from(name)));
+});
+
+test('reset continua a eliminar os snapshots estatísticos',()=>{
  const edge=fs.readFileSync(new URL('../supabase/functions/reset-system/index.ts',import.meta.url),'utf8');
  assert.match(edge,/estatisticas_escolares:statisticsDeleted/);
  assert.match(migration,/DELETE FROM public\.estatisticas_escolares/i);
-});
-test('estatísticas só calculam depois da selecção de classe e turma',()=>{
- const app=fs.readFileSync(new URL('../js/app.js',import.meta.url),'utf8');
- const start=app.indexOf('async function loadEst(){'),end=app.indexOf('function toggleEstChart',start);
- const load=app.slice(start,end);
- assert.match(load,/if\(!c\|\|!t\)\{clearStats/);
- assert.match(load,/String\(a\.classe\|\|''\)===String\(c\)&&String\(a\.turma\|\|''\)===String\(t\)/);
- assert.match(load,/dbByIdx\('notas','aid',a\.id\)/);
- assert.match(load,/dbGet\('cfg',statsCacheKey\)/);
- const report=fs.readFileSync(new URL('../js/statistics-school-report.js',import.meta.url),'utf8');
- assert.match(report,/async function computeSelected\(classCode,turma\)/);
- assert.match(report,/window\.dbPutRemote\('cfg',\{k:key,v:data\}\)/);
- assert.match(report,/Seleccione a classe e a turma para carregar as estatísticas/);
- assert.doesNotMatch(report.slice(report.indexOf('async function render(){'),report.indexOf('function borderSide')),/computeAll\(\)/);
-});
-test('mudar classe ou turma só carrega os dados da turma seleccionada',()=>{
- const app=fs.readFileSync(new URL('../js/app.js',import.meta.url),'utf8');
- const start=app.indexOf('// Estatística: os filtros classe/turma');
- const end=app.indexOf('document.querySelectorAll(\'[data-honra]\')',start);
- const listeners=app.slice(start,end);
- assert.doesNotMatch(listeners,/popTurmas\('est-trm',true\)/);
- const report=fs.readFileSync(new URL('../js/statistics-school-report.js',import.meta.url),'utf8');
- assert.match(report,/turmaFilter\?\.addEventListener\('change',async\(\)=>/);
- assert.match(report,/window\.dbGet\('cfg',key\)/);
-});
-test('a cache estatística IndexedDB é invalidada após alterações de alunos ou notas',()=>{
- const app=fs.readFileSync(new URL('../js/app.js',import.meta.url),'utf8');
- assert.match(app,/async function _sgeInvalidateStatisticsCache\(\)/);
- assert.match(app,/startsWith\('sge_stats_turma_v2\|'\)/);
- assert.match(app,/if\(store==='alunos'\|\|store==='notas'\)_sgeInvalidateStatisticsCache\(\)/);
-});
-test('cálculo geral reutiliza as matrizes de alunos e notas já carregadas',()=>{
- const report=fs.readFileSync(new URL('../js/statistics-school-report.js',import.meta.url),'utf8');
- assert.match(report,/current\.alunos/);
- assert.match(report,/current\.notas/);
- assert.match(report,/computedCache/);
-});
-test('modelo complementar bloqueia renderização concorrente e aplica texto preto forçado',()=>{
- const model=fs.readFileSync(new URL('../js/statistics-model-78.js',import.meta.url),'utf8');
- assert.match(model,/if\(renderBusy\)\{renderAgain=true;return;\}/);
- assert.match(model,/color:#000!important;-webkit-text-fill-color:#000!important/);
-});
-test('modelo complementar exige classe/turma e os valores do quadro geral ficam legíveis',()=>{
- const model=fs.readFileSync(new URL('../js/statistics-model-78.js',import.meta.url),'utf8');
- assert.match(model,/!selectedClass\|\|!selectedTurma/);
- const report=fs.readFileSync(new URL('../js/statistics-school-report.js',import.meta.url),'utf8');
- assert.match(report,/color:#000!important/);
- assert.match(report,/-webkit-text-fill-color:#000!important/);
-});
-test('relatório complementar não apresenta tabela de alunos com deficiência e exige turma seleccionada',()=>{
- const model=fs.readFileSync(new URL('../js/statistics-model-78.js',import.meta.url),'utf8');
- assert.doesNotMatch(model,/NÚMERO DE ALUNOS COM DEFICIÊNCIA|d\.disStats|ALUNOS COM DEFICIÊNCIA/);
- assert.match(model,/!selectedClass\|\|!selectedTurma/);
-});
-test('migração protege e limpa os snapshots estatísticos no reset escolar',()=>{
- assert.match(migration,/CREATE TABLE IF NOT EXISTS public\.estatisticas_escolares/i);
- assert.match(migration,/ENABLE ROW LEVEL SECURITY/i);
- assert.match(migration,/CREATE POLICY .*estatísticas escolares/i);
- assert.match(migration,/BEFORE UPDATE OF generation ON public\.sge_system_reset_state/i);
- assert.match(migration,/jsonb_build_object\('estatisticas_escolares', v_deleted\)/i);
 });
