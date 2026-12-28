@@ -4895,6 +4895,7 @@ function _exposeGlobals() {
   window.loadMP         = loadMP;
   window.loadPT         = loadPT;
   window.loadPG         = loadPG;
+  window.loadEst        = loadEst;
   window.gv             = gv;
   window.toast          = toast;
   window.fbWrite        = fbWrite;
@@ -9871,7 +9872,7 @@ async function loadBol(){
   alunos = alunos.filter(a=>a.classe===c && a.turma===t);
   alunos = window.sgeOrdenarAlunosPorLista(alunos);
   if(!alunos.length){ cont.innerHTML='<div class="empty"><div class="empty-ico">📄</div><h3>Nenhum aluno</h3></div>'; return; }
-  const notas = await getAllNotasAno(); // OPT-5
+  const notas = (await Promise.all(alunos.map(a=>dbByIdx('notas','aid',a.id)))).flat();
   const notasMap = _buildNotasMap(notas);
   const dt=(S.directores||[]).find(x=>x.classe===c && x.turma===t);
   const dtN=dt?dt.nome:'';
@@ -10477,15 +10478,16 @@ function anoAnt_str(ano) {
 
 // ========== ESTATÍSTICA ==========
 async function loadEst(){
-  const loadCharts = window.SGELazy && window.SGELazy.loadCharts;
-  if (typeof Chart !== 'function' && typeof loadCharts === 'function') {
-    try { await loadCharts(); }
-    catch (error) { console.warn('[SGE] Gráficos da Estatística indisponíveis:', error && error.message || error); }
-  }
-  let alunos = await getAllAlunosAno();
   const c=gv('est-cls'), t=gv('est-trm'), tri=gv('est-tri');
-  // Os indicadores gerais desta aba representam toda a escola.
-  // O filtro classe/turma é aplicado exclusivamente ao modelo estatístico complementar.
+  const clearStats=message=>{
+    ['est-tbody','est-dis-tbody','est-risco-lista','est-progress-bars','honra-container'].forEach(id=>{
+      const el=$(id);if(el)el.innerHTML='<div class="empty"><div class="empty-ico">📊</div><h3>'+message+'</h3></div>';
+    });
+    ['kpi-total','kpi-taxa-ap','kpi-media','kpi-disc-crit'].forEach(id=>{const el=$(id);if(el)el.textContent='—';});
+    const host=$('est-matricula-aproveitamento-list');if(host)host.innerHTML='<div class="empty"><div class="empty-ico">📊</div><h3>'+message+'</h3></div>';
+  };
+  if(!c||!t){clearStats('Seleccione a classe e a turma para carregar as estatísticas.');return;}
+  let alunos = (await getAllAlunosAno()).filter(a=>String(a.classe||'')===String(c)&&String(a.turma||'')===String(t));
   if(!alunos.length){
     ['est-tbody','est-dis-tbody','est-risco-lista','est-progress-bars','honra-container'].forEach(id=>{
       const el=$(id); if(el) el.innerHTML='<div class="empty"><div class="empty-ico">📊</div><h3>Nenhum aluno encontrado</h3></div>';
@@ -10809,7 +10811,7 @@ async function loadEst(){
   }
 
   // Guardar dados para export/print
-  window._estDataAtual={ano:S.ano,alunos,notas,discStats,taxaAp,apTot,repTot,desTot,mediaEscola,riscoAlunos};
+  window._estDataAtual={ano:S.ano,classe:c,turma:t,alunos,notas,discStats,taxaAp,apTot,repTot,desTot,mediaEscola,riscoAlunos};
 
   loadHonra(alunos,notas);
 }
