@@ -516,7 +516,7 @@ const dbPutIfMutationMatches = async (store, key, expectedMutationId, expectedUp
 };
 window.dbPutIfMutationMatches = dbPutIfMutationMatches;
 const dbPut = (store, obj) => dbPutInternal(store, obj, false);
-const dbDel = async (store, key) => {
+const dbDel = async (store, key, options = {}) => {
   const anterior = (store === 'alunos' || store === 'notas') ? await dbGet(store, key) : null;
   const result = await tx(store, 'readwrite', objectStore => objectStore.delete(key));
   if (store === 'alunos' || store === 'notas') {
@@ -526,7 +526,9 @@ const dbDel = async (store, key) => {
   if (typeof window._sgeInvalidarPautasPorRegisto === 'function') {
     window._sgeInvalidarPautasPorRegisto(store, anterior || { id: key });
   }
-  if(store==='alunos'||store==='notas')_sgeInvalidateStatisticsCache();
+  if(store==='alunos'||store==='notas') {
+    if (!options || options.skipStatisticsCacheInvalidation !== true) _sgeInvalidateStatisticsCache();
+  }
   const syncApi = window.SGESync;
   if (!window.__SGE_SUPPRESS_REMOTE_APPLY && syncApi && typeof syncApi.registarEliminacao === 'function') {
     syncApi.registarEliminacao(store, key);
