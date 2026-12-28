@@ -75,6 +75,24 @@ function dropoutStatus(a,notesMap,year,dd,tri){
  dd.forEach(d=>{if(trimesterMark(getNote(notesMap,a,d,year),tri)===null)missing++;});
  return missing>=5;
 }
+function officialNotesMap(a,notesMap,year){
+ const enriched=new Map(notesMap);
+ const suffix=String(year||'').replace(/\\//g,'_');
+ disciplines(a).forEach(d=>{
+  const note={...getNote(notesMap,a,d,year)};
+  for(let tri=1;tri<=3;tri++){
+   const field='mt'+tri,mac=note['mac'+tri],npt=note['npt'+tri];
+   if((note[field]===null||note[field]===undefined||note[field]==='')&&
+      ((mac!==null&&mac!==undefined&&mac!=='')||(npt!==null&&npt!==undefined&&npt!==''))){
+    note[field]=typeof window.calcMT==='function'?window.calcMT(mac,npt):Math.round(((Number(mac)||0)+(Number(npt)||0))/2);
+   }
+  }
+  const key=String(a.id)+'__'+String(d)+'__'+suffix;
+  note.id=key;
+  enriched.set(key,note);
+ });
+ return enriched;
+}
 function statusFor(a,tri,marks,exit,isDropout,notesMap,year){
  if(exit)return exit;
  if(isDropout)return 'dropout';
@@ -84,7 +102,7 @@ function statusFor(a,tri,marks,exit,isDropout,notesMap,year){
    return [1,2,3].some(t=>trimesterMark(n,t)!==null)||n.ne!==null&&n.ne!==undefined&&n.ne!==''||n.rec!==null&&n.rec!==undefined&&n.rec!=='';
   });
   if(!hasAny)return 'failed';
-  const official=String(window.calcSit(a,notesMap,year)||'');
+  const official=String(window.calcSit(a,officialNotesMap(a,notesMap,year),year)||'');
   if(official==='Transita'||official==='Apto/a')return 'approved';
   if(official==='Desistido/a')return 'dropout';
   return 'failed';
