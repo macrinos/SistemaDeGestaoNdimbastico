@@ -1762,7 +1762,7 @@
     // Em dispositivos móveis, após alternar a conta, o wrapper de leitura pode
     // ainda devolver um snapshot vazio da sessão anterior. Confirmar cfg/main
     // directamente com o cliente autenticado antes de interromper a sincronização.
-    if(!remoteMainData){
+    if(!remoteMainData||!remoteMainData.v||typeof remoteMainData.v!=='object'){
       const supabase=_SB();
       const client=supabase&&supabase.db&&supabase.db._supabaseClient;
       if(client&&typeof client.from==='function'){
