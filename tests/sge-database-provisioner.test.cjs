@@ -114,6 +114,8 @@ test('provisioner calls the central control plane rather than the active databas
 test('ambiguous migration outcomes are never retried automatically', () => {
   assert.match(functionSource, /previous\.status === "ambiguous"/);
   assert.match(functionSource, /const ambiguous = migrationRequestStarted/);
+  assert.match(functionSource, /errorStatus === 0 \|\| errorStatus === 408 \|\| errorStatus >= 500/);
+  assert.doesNotMatch(functionSource, /errorStatus !== 401 && errorStatus !== 403 && errorStatus !== 429/);
   assert.match(managerSource, /progress\.status === 'ambiguous'/);
   assert.match(managerSource, /Não repitas automaticamente/);
 });
