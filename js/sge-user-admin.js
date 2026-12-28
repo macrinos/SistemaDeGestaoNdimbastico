@@ -12,6 +12,34 @@
   const CLASSES = [['7','7ª Classe'],['8','8ª Classe'],['9','9ª Classe'],['EJA1','1º Ano EJA'],['EJA2','2º Ano EJA']];
   const TURMAS = 'ABCDEFGHIJKLMNOPQR'.split('');
   let cache = [], loading = false, credentialMap = [];
+  function credentialMapStorageKey(){
+    const projectId=String(window._SGE_ACTIVE_CFG&&window._SGE_ACTIVE_CFG.projectId||window._SB&&window._SB._schoolId||'').trim();
+    const userId=String(window.currentUser&&window.currentUser.id||'').trim();
+    return projectId&&userId?'sge_teacher_credentials_docx_v1:'+encodeURIComponent(projectId)+':'+encodeURIComponent(userId):'';
+  }
+  function persistCredentialMap(){
+    const key=credentialMapStorageKey();
+    if(!key)return false;
+    try{
+      if(!credentialMap.length){sessionStorage.removeItem(key);return true;}
+      sessionStorage.setItem(key,JSON.stringify({savedAt:Date.now(),credentials:credentialMap}));
+      return true;
+    }catch(_){return false;}
+  }
+  function restoreCredentialMap(){
+    const key=credentialMapStorageKey();
+    if(!key){credentialMap=[];return false;}
+    try{
+      const raw=sessionStorage.getItem(key);
+      if(!raw){credentialMap=[];return false;}
+      const saved=JSON.parse(raw);
+      if(!saved||!Array.isArray(saved.credentials)){credentialMap=[];return false;}
+      credentialMap=saved.credentials.filter(function(item){
+        return item&&typeof item.name==='string'&&typeof item.email==='string'&&typeof item.password==='string';
+      });
+      return credentialMap.length>0;
+    }catch(_){credentialMap=[];return false;}
+  }
   function applyTeacherRosterNames(){
     try{
       const roster=JSON.parse(localStorage.getItem('rh_prof_v2_rqmkhnzuovpcgrsbbcdm')||'null');
@@ -244,6 +272,7 @@
     try{
       const result=await invoke('generate_teacher_accounts');
       credentialMap=Array.isArray(result.credentials)?result.credentials:[];
+      persistCredentialMap();
       if(status){
         const errors=(result.conflicts||[]).map(x=>'<li>'+esc(x.name||'Professor')+': '+esc(x.reason||x.error||'Não foi possível criar a conta.')+'</li>').join('');
         status.innerHTML='<div class="alert a-in"><b>Processamento concluído.</b> Contas criadas: '+Number(result.created||0)+' (professores: '+Number(result.createdTeachers||0)+'; Direcção/administrativos: '+Number(result.createdStaff||0)+'). Já existentes: '+Number(result.alreadyExisted||0)+'. Problemas: '+Number(result.failed||0)+'.'+(credentialMap.length?'<p>As credenciais iniciais estão disponíveis para exportação em DOCX. Faça a exportação antes de sair desta sessão.</p>':'<p>Não foram geradas novas palavras-passe. As contas já existentes não foram alteradas.</p>')+(errors?'<details style="margin-top:8px"><summary>Ver ocorrências</summary><ul>'+errors+'</ul></details>':'')+'</div>';
@@ -261,7 +290,8 @@
     }
   }
   async function exportCredentialsDocx(){
-    if(!credentialMap.length)throw new Error('Não existem credenciais recém-geradas para exportar. Gere as contas primeiro.');
+    restoreCredentialMap();
+    if(!credentialMap.length)throw new Error('Não existem credenciais recém-geradas nesta base de dados e sessão. Gere as contas primeiro. As palavras-passe de contas já existentes não podem ser recuperadas por exportação.');
     if(!window.JSZip){
       await new Promise((resolve,reject)=>{
         const existing=document.querySelector('script[data-sge-jszip-fallback="1"]');
@@ -295,6 +325,9 @@
   function bind() {
     if(window._sgeUserAdminBound)return;window._sgeUserAdminBound=true;
     ensureInviteButton();
+    restoreCredentialMap();
+    const credentialExportButton=document.getElementById('btn-mapa-credenciais-professores');
+    if(credentialExportButton)credentialExportButton.disabled=false;
     document.addEventListener('click',async function(e){
       const button=e.target.closest('#btn-invite-user');
       if(button){
