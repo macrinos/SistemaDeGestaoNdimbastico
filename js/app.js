@@ -18542,6 +18542,7 @@ async function _injectResetSenhaSection() {
   const current={mp:null,pt:null,pg:null};
   const LIMIT=48;
   const pendingNoteRefresh = new Set();
+  const refreshingNotePautas = new Set();
   let noteRefreshTimer = null;
 
   // Uma nota recebida altera a cache da pauta, mas a vista activa também tem
@@ -18560,12 +18561,19 @@ async function _injectResetSenhaSection() {
       targets.forEach(target=>{
         const activeTab=document.getElementById(target==='pt'?'tab-pautastrim':'tab-pautageral');
         if(!activeTab||!activeTab.classList.contains('active'))return;
-        const fn=target==='pt'?window.loadPT:window.loadPG;
-        if(typeof fn==='function'){
-          Promise.resolve().then(()=>fn()).catch(error=>
-            console.warn('[SGE Pauta] Não foi possível actualizar a pauta após receber notas:',error)
-          );
+        if(refreshingNotePautas.has(target)){
+          pendingNoteRefresh.add(target);
+          return;
         }
+        const fn=target==='pt'?window.loadPT:window.loadPG;
+        if(typeof fn!=='function')return;
+        refreshingNotePautas.add(target);
+        Promise.resolve().then(()=>fn()).catch(error=>
+          console.warn('[SGE Pauta] Não foi possível actualizar a pauta após receber notas:',error)
+        ).finally(()=>{
+          refreshingNotePautas.delete(target);
+          if(pendingNoteRefresh.has(target))scheduleNoteRefresh(target);
+        });
       });
     },350);
   }
@@ -18655,7 +18663,7 @@ async function _injectResetSenhaSection() {
     for(const type of ['mp','pt','pg']){
       // Depois da primeira invalidação, a entrada sai da cache. Continuar a
       // reagendar enquanto chegam notas permite redesenhar a pauta já com o lote completo.
-      if(store==='notas'&&pendingNoteRefresh.has(type)){
+      if(store==='notas'&&(pendingNoteRefresh.has(type)||refreshingNotePautas.has(type))){
         scheduleNoteRefresh(type);
         continue;
       }
