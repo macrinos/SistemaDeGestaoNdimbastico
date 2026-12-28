@@ -234,7 +234,8 @@ function teacherAssignments(t:any){
    if(typeof cell!=="string"||!cell.trim())continue;
    const parts=cell.split(/\r?\n/),match=str(parts[0],100).match(/^(.+?)\s*-\s*([A-R])\s*$/i);
    if(!match)continue;
-   const classe=normalizeTeacherClass(match[1]),turma=match[2].toUpperCase(),disciplina=canonicalTeacherDisc(parts[1]||t.ds?.[0]||"");
+   const fallbackDisc=planned.size===1?[...planned][0]:"";
+   const classe=normalizeTeacherClass(match[1]),turma=match[2].toUpperCase(),disciplina=canonicalTeacherDisc(parts[1]||fallbackDisc);
    if(!classe||!disciplina||(planned.size&&!planned.has(disciplina)))continue;
    if(!assignments.some((x:any)=>x.classe===classe&&x.turma===turma&&x.disciplina===disciplina))
     assignments.push({classe,turma,disciplina});
