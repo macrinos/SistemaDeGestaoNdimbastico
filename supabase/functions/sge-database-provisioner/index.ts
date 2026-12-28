@@ -1467,8 +1467,11 @@ async function installAuthAndVip(connection: Json, userId: string, projectId: st
   // senha novamente (o Auth pode rejeitá-la como same_password).
   let loginAttempt = await loginWithPassword();
   if (!loginAttempt.response.ok || !loginAttempt.data.access_token) {
-    const loginCode = clean(loginAttempt.data.code || loginAttempt.data.error_code || "", 80).toLowerCase();
-    if (loginCode !== "invalid_credentials") {
+    // As versões da Auth API não devolvem sempre o mesmo código para
+    // credenciais inválidas. Qualquer rejeição 400/401 do login permite
+    // tentar a actualização administrativa; erros de serviço (429/5xx)
+    // continuam a abortar sem tocar na palavra-passe.
+    if (loginAttempt.response.status !== 400 && loginAttempt.response.status !== 401) {
       fail("O Supabase não permitiu validar a palavra-passe submetida (HTTP " +
         loginAttempt.response.status + "). A palavra-passe não foi alterada.", 401);
     }
