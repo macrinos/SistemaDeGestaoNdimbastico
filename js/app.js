@@ -15961,10 +15961,10 @@ function aplicarPermissoesParaProfessor() {
   });
   ['btn-print-pt-vetado','btn-gerar-pauta-xlsm-vetada'].forEach(id => {
     const el = document.getElementById(id);
-    if (el && (!pautasVetadasAtivas || !vetacaoFinanceiraAtiva)) { el.style.display = 'none'; el.disabled = true; el.title = !vetacaoFinanceiraAtiva ? 'Vetação financeira desactivada pelo Administrador VIP' : 'Pautas vetadas desactivadas pelo Administrador VIP'; }
+    if (el && !pautasVetadasAtivas) { el.style.display = 'none'; el.disabled = true; el.title = 'Pautas vetadas desactivadas pelo Administrador VIP'; }
   });
   const triVetada = document.getElementById('pg-vetado-tri');
-  if (triVetada) triVetada.style.display = pautasVetadasAtivas && vetacaoFinanceiraAtiva ? '' : 'none';
+  if (triVetada) triVetada.style.display = pautasVetadasAtivas ? '' : 'none';
 
   // 3. Bloquear botões específicos no dashboard
   const btnConcluirAno = document.getElementById('btn-concluir-ano');
