@@ -88,3 +88,49 @@ test('se a migração de recursos falhar, as caches antigas não são apagadas',
   listeners.activate({ waitUntil(promise) { activation = promise; } });
   await assert.rejects(activation, /quota/);
 });
+
+test('a navegação Offline prefere o HTML migrado ao shell novo com scripts ainda não cacheados', async () => {
+  const listeners = {};
+  const calls = [];
+  const version = sw.match(/const SW_VERSION = '([^']+)'/)[1];
+  const oldPage = { marker: 'old-html-with-matching-cached-scripts' };
+  const newShell = { marker: 'new-html-with-new-script-versions' };
+  const caches = {
+    async open(name) {
+      calls.push(name);
+      return {
+        async match() {
+          if (name === version + '-pages') return oldPage;
+          if (name === version + '-static') return newShell;
+          return undefined;
+        },
+        async put() {}
+      };
+    },
+    async match() {
+      throw new Error('a navegação não deve procurar globalmente entre caches');
+    },
+    async keys() { return []; },
+    async delete() { return true; }
+  };
+  const self = {
+    location: { origin: 'https://sge.example.test' },
+    registration: { active: {} },
+    clients: { async claim() {} },
+    addEventListener(type, callback) { listeners[type] = callback; },
+    async skipWaiting() {}
+  };
+  new Function('self', 'caches', 'URL', 'Request', 'Response', 'fetch', 'console', sw)(
+    self, caches, URL, Request, Response,
+    async () => { throw new Error('não deve ir à rede'); },
+    { log() {}, warn() {}, error() {} }
+  );
+  let responsePromise;
+  listeners.fetch({
+    request: new Request('https://sge.example.test/index.html', { method: 'GET', mode: 'navigate' }),
+    respondWith(promise) { responsePromise = promise; }
+  });
+  const response = await responsePromise;
+  assert.equal(response, oldPage);
+  assert.deepEqual(calls.slice(0, 1), [version + '-pages']);
+});
