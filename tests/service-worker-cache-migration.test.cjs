@@ -42,9 +42,11 @@ async function activateWorker(cacheStorage) {
 test('a activação migra páginas e recursos estáticos antes de apagar caches antigas', async () => {
   const oldStatic = 'sge-old-static';
   const oldPages = 'sge-old-pages';
+  const newerStatic = 'sge-newer-static';
   const oldApi = 'sge-old-api';
   const storage = createCacheStorage({
-    [oldStatic]: { '/js/app.js?v=old': 'app-js', '/css/styles.css': 'styles-css' },
+    [oldStatic]: { '/js/app.js?v=old': 'app-js-old', '/css/styles.css': 'styles-css' },
+    [newerStatic]: { '/js/app.js?v=old': 'app-js-newest' },
     [oldPages]: { '/index.html': 'offline-index' },
     [oldApi]: { '/api/temporary': 'temporary-api' }
   });
@@ -53,10 +55,11 @@ test('a activação migra páginas e recursos estáticos antes de apagar caches 
   const version = sw.match(/const SW_VERSION = '([^']+)'/)[1];
   const newStatic = storage.stores.get(version + '-static');
   const newPages = storage.stores.get(version + '-pages');
-  assert.equal(newStatic.get('/js/app.js?v=old'), 'app-js');
+  assert.equal(newStatic.get('/js/app.js?v=old'), 'app-js-newest');
   assert.equal(newStatic.get('/css/styles.css'), 'styles-css');
   assert.equal(newPages.get('/index.html'), 'offline-index');
   assert.equal(storage.stores.has(oldStatic), false);
+  assert.equal(storage.stores.has(newerStatic), false);
   assert.equal(storage.stores.has(oldPages), false);
   assert.equal(storage.stores.has(oldApi), false);
 });
