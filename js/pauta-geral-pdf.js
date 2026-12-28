@@ -552,6 +552,10 @@
     return group;
   }
   async function exportSelected(){
+    const user=window.currentUser||null;
+    if(!user||(user.role!=='admin'&&!(user.role==='teacher'&&window.SGEFinancialMap&&window.SGEFinancialMap.canExport('normal')))){
+      window.toast?.('A exportação da Pauta Geral normal não está autorizada pelo Administrador VIP.','error');return;
+    }
     const btn=$('btn-pg-pdf'),oldNumber=window.S?.pautaNumero;
     if(btn)btn.disabled=true;
     try{
@@ -572,6 +576,10 @@
     finally{if(window.S)window.S.pautaNumero=oldNumber||'';try{if(typeof window.loadPG==='function')await window.loadPG();}catch(restoreError){window.toast?.('Não foi possível restaurar o cabeçalho da pauta: '+(restoreError.message||restoreError),'error');}if(btn)btn.disabled=false;}
   }
   async function exportAll(){
+    const user=window.currentUser||null;
+    if(!user||(user.role!=='admin'&&!(user.role==='teacher'&&window.SGEFinancialMap&&window.SGEFinancialMap.canExport('normal')))){
+      window.toast?.('A exportação das Pautas Gerais normais não está autorizada pelo Administrador VIP.','error');return;
+    }
     const btn=$('btn-pg-pdf-all'),c=$('pg-cls'),t=$('pg-trm');
     const oldC=c?.value||'',oldT=t?.value||'',oldNumber=window.S?.pautaNumero;
     if(btn)btn.disabled=true;
