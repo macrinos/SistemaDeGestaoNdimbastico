@@ -295,6 +295,37 @@
       if(button){button.disabled=false;button.textContent='🔐 Gerar contas/credenciais dos professores';}
     }
   }
+  async function deleteGeneratedAccounts(){
+    if(!isVip())throw new Error('Apenas o Administrador VIP pode eliminar as contas geradas.');
+    const button=document.getElementById('btn-eliminar-todas-contas-professores');
+    const status=document.getElementById('teacher-accounts-status');
+    if(!confirm('ATENÇÃO: serão eliminadas definitivamente as contas Auth e os perfis ligados aos professores, à Direcção e ao pessoal administrativo da Força de Trabalho. A conta Admin VIP, os alunos, as notas, as turmas, as disciplinas e as restantes definições escolares serão preservados. Esta operação não pode ser anulada.\n\nContinuar?'))return null;
+    if(!confirm('Confirma a eliminação de TODAS as contas de professores e funcionários identificadas na Força de Trabalho?'))return null;
+    if(button){button.disabled=true;button.textContent='⏳ A eliminar contas…';}
+    if(status)status.innerHTML='<div class="alert a-in">A validar os vínculos e a eliminar as contas seleccionadas…</div>';
+    try{
+      const result=await invoke('delete_generated_accounts');
+      credentialMap=[];
+      const storageKey=credentialMapStorageKey();
+      credentialMapScope=storageKey;
+      try{if(storageKey)sessionStorage.removeItem(storageKey);}catch(_){}
+      const failed=Array.isArray(result.failed)?result.failed:[];
+      const skipped=Array.isArray(result.skipped)?result.skipped:[];
+      if(status){
+        const details=failed.map(x=>'<li>'+esc(x.name||x.email||x.id||'Conta')+': '+esc(x.reason||x.error||'Não foi possível eliminar.')+'</li>').join('');
+        status.innerHTML='<div class="alert '+(failed.length?'a-wa':'a-in')+'"><b>Operação concluída.</b> Contas eliminadas: '+Number(result.deleted||0)+' (professores: '+Number(result.deletedTeachers||0)+'; Direcção/administrativos: '+Number(result.deletedStaff||0)+'). Contas preservadas ou não verificadas: '+Number(result.skipped||0)+'. Falhas: '+failed.length+'.'+(details?'<details style="margin-top:8px" open><summary>Ver contas não eliminadas</summary><ul>'+details+'</ul></details>':'')+'</div>';
+      }
+      toast('Contas eliminadas: '+Number(result.deleted||0)+'. Falhas: '+failed.length+'.',failed.length?'warning':'success');
+      await loadUsers();
+      return result;
+    }catch(error){
+      if(status)status.innerHTML='<div class="alert a-wa">Erro ao eliminar contas: '+esc(error.message)+'</div>';
+      toast(error.message,'error');
+      throw error;
+    }finally{
+      if(button){button.disabled=false;button.textContent='🗑️ Eliminar Todos';}
+    }
+  }
   async function exportCredentialsDocx(){
     restoreCredentialMap();
     if(!credentialMap.length)throw new Error('Não existem credenciais recém-geradas nesta base de dados e sessão. Gere as contas primeiro. As palavras-passe de contas já existentes não podem ser recuperadas por exportação.');
@@ -383,6 +414,8 @@
 
       const gen=e.target.closest('#btn-gerar-contas-professores');
       if(gen){e.preventDefault();try{await generateTeacherAccounts();}catch(_){}return;}
+      const deleteAll=e.target.closest('#btn-eliminar-todas-contas-professores');
+      if(deleteAll){e.preventDefault();try{await deleteGeneratedAccounts();}catch(_){}return;}
       const docx=e.target.closest('#btn-mapa-credenciais-professores');
       if(docx){e.preventDefault();try{await exportCredentialsDocx();}catch(err){toast(err.message,'error');}return;}
     });
