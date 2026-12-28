@@ -127,7 +127,7 @@ test('a navegação Offline prefere o HTML migrado ao shell novo com scripts ain
   );
   let responsePromise;
   listeners.fetch({
-    request: new Request('https://sge.example.test/index.html', { method: 'GET', mode: 'navigate' }),
+    request: { url: 'https://sge.example.test/index.html', method: 'GET', mode: 'navigate' },
     respondWith(promise) { responsePromise = promise; }
   });
   const response = await responsePromise;
