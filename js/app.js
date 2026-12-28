@@ -15935,9 +15935,11 @@ function aplicarPermissoesParaProfessor() {
   const pautasVetadasAtivas = localStorage.getItem(window._sgeProjectStorageKey('sge_adm_pautas_vetadas')) === 'true';
   ['btn-print-pt','btn-print-all-pt','btn-exp-excel-pt','btn-gerar-pauta-xlsm','btn-exp-excel-pg','btn-print-pg','btn-pg-pdf','btn-pg-pdf-all'].forEach(id => {
     const el = document.getElementById(id);
-    if (!el) return;
-    if (!pautasNormaisAtivas) { el.style.display = 'none'; el.disabled = true; el.title = 'Pautas normais desactivadas pelo Administrador VIP'; }
-    else { el.style.display = ''; el.disabled = false; el.title = ''; }
+    if (el && !pautasNormaisAtivas) { el.style.display = 'none'; el.disabled = true; el.title = 'Pautas normais desactivadas pelo Administrador VIP'; }
+  });
+  if (pautasNormaisAtivas) ['btn-pg-pdf','btn-pg-pdf-all'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) { el.style.display = ''; el.disabled = false; el.title = ''; }
   });
   ['btn-print-pt-vetado','btn-gerar-pauta-xlsm-vetada'].forEach(id => {
     const el = document.getElementById(id);
