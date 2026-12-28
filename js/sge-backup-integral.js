@@ -321,7 +321,7 @@
           : 'sge_sync_pending_rqmkhnzuovpcgrsbbcdm_config_permissoes_professores';
         const pendingRaw=localStorage.getItem(pendingKey);
         if(pendingRaw) result.custom_config_pending=[{table:'config',id:'permissoes_professores',data:JSON.parse(pendingRaw)}];
-      } catch (_) {}
+      } catch (error) { throw new Error('Não foi possível recolher a configuração local pendente: '+(error&&error.message||String(error))); }
       return result;
     } finally { db.close(); }
   }
@@ -504,6 +504,7 @@
       sge_database_connections:'Contém referências obrigatórias a segredos OAuth guardados no Vault.',
       sge_database_manager_config:'Configuração OAuth com referência obrigatória a segredo no Vault.',
       sge_database_oauth_states:'Estados transitórios OAuth e hashes de validação.',
+      sge_database_transfer_jobs:'Processos de transferência ligados a projectos/conexões não exportados por dependerem de segredos do Vault.',
       sge_database_transfer_jobs:'Processos de transferência ligados a projectos/conexões que não são exportados por dependerem de segredos do Vault.',
       sge_managed_projects:'Registos ligados a conexões e segredos do Vault; requerem nova autorização.',
       sge_manual_installation_marker:'Marcador técnico de instalação específico do projecto.',
@@ -748,7 +749,7 @@
     const assets = parsed['dados/storage-assets.json'] || [];
     if (!Array.isArray(assets) || assets.some(asset => !asset || !['school-assets','academic-year-archives'].includes(asset.bucket) ||
         typeof asset.path !== 'string' || !asset.path || asset.path.startsWith('/') || !/^[a-zA-Z0-9._/-]+$/.test(asset.path) ||
-        asset.path.includes('..') || asset.path.includes('\\') || /[\\x00-\\x1f]/.test(asset.path) || typeof asset.base64 !== 'string' || !asset.base64 ||
+        asset.path.includes('..') || asset.path.includes('\\') || typeof asset.base64 !== 'string' || !asset.base64 ||
         asset.base64.length > 14*1024*1024 || !Number.isSafeInteger(Number(asset.size)) ||
         Number(asset.size) < 0 || Number(asset.size) > 10*1024*1024) ||
         assets.reduce((total,asset)=>total+Number(asset&&asset.size||0),0)>50*1024*1024) {
