@@ -3971,6 +3971,24 @@ function applyPermissions() {
     const btnSyncCloud = document.getElementById('btn-sync-cloud');
     if (btnSyncCloud) { btnSyncCloud.disabled = true; btnSyncCloud.style.opacity = '0.5'; btnSyncCloud.style.pointerEvents = 'none'; }
     document.querySelectorAll('[id^="btn-print"]').forEach(btn => {
+      // As pautas trimestrais seguem as autorizações específicas do Admin VIP.
+      // Não aplicar o bloqueio genérico de impressão a uma pauta autorizada.
+      const pautaKind = ({
+        'btn-print-pt': 'normal',
+        'btn-print-all-pt': 'normal',
+        'btn-print-pt-vetado': 'vetada'
+      })[btn.id];
+      if (pautaKind) {
+        const permissionKey = pautaKind === 'vetada'
+          ? 'sge_adm_pautas_vetadas'
+          : 'sge_adm_pautas_normais';
+        let allowed = pautaKind === 'normal';
+        try {
+          const stored = localStorage.getItem(window._sgeProjectStorageKey(permissionKey));
+          allowed = stored == null ? pautaKind === 'normal' : stored === 'true';
+        } catch (_) {}
+        if (allowed) return;
+      }
       btn.disabled = true;
       btn.style.opacity = '0.5';
       btn.style.pointerEvents = 'none';
