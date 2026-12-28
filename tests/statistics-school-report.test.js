@@ -171,8 +171,8 @@ test('mantém alunos em recurso separados dos reprovados e exporta-os como sem a
  assert.equal(group.statistics[2].counts.failed.M,0);
  assert.equal(group.statistics[2].evaluated.M,1);
  assert.equal(group.statistics[2].enrolled.M,1);
- const saved=await h.api.save();
- const savedGroup=saved.data.find(g=>g.classe==='9'&&g.turma==='C');
+ await h.api.save();
+ const savedGroup=h.persisted.rows[0].dados.find(g=>g.classe==='9'&&g.turma==='C');
  assert.equal(savedGroup.trimestres[2].em_recurso.MF,1);
  assert.equal(savedGroup.trimestres[2].reprovados.MF,0);
  await h.api.exportExcel();
