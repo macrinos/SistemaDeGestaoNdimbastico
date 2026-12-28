@@ -663,7 +663,19 @@
       if (data.btns)       localStorage.setItem(window._sgeProjectStorageKey('sge_adm_permissoes_btns'),         JSON.stringify(data.btns));
       if (typeof data.pautasNormaisAtivas === 'boolean') localStorage.setItem(window._sgeProjectStorageKey('sge_adm_pautas_normais'), String(data.pautasNormaisAtivas));
       if (typeof data.pautasVetadasAtivas === 'boolean') localStorage.setItem(window._sgeProjectStorageKey('sge_adm_pautas_vetadas'), String(data.pautasVetadasAtivas));
-      if (typeof data.vetacaoFinanceiraAtiva === 'boolean') localStorage.setItem(window._sgeProjectStorageKey('sge_adm_vetacao_financeira'), String(data.vetacaoFinanceiraAtiva));
+      if (typeof data.vetacaoFinanceiraAtiva === 'boolean') {
+        localStorage.setItem(window._sgeProjectStorageKey('sge_adm_vetacao_financeira'), String(data.vetacaoFinanceiraAtiva));
+        ['btn-toggle-vetacao-financeira','btn-toggle-vetacao-financeira-def'].forEach(id => {
+          const button = document.getElementById(id);
+          if (!button) return;
+          button.dataset.active = String(data.vetacaoFinanceiraAtiva);
+          button.setAttribute('aria-pressed', String(data.vetacaoFinanceiraAtiva));
+          button.textContent = data.vetacaoFinanceiraAtiva ? '🔒 Vetar: Activado' : '🔓 Vetar: Desactivado';
+          button.style.background = data.vetacaoFinanceiraAtiva ? '#b45309' : '#64748b';
+        });
+        const status = document.getElementById('vetacao-financeira-status');
+        if (status) status.textContent = data.vetacaoFinanceiraAtiva ? 'Vetação activa' : 'Vetação desactivada';
+      }
     } catch(e) {}
   }
 
