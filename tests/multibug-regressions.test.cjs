@@ -17,6 +17,12 @@ test('administradores não VIP só ficam bloqueados nas Definições da Escola',
   const edge = read('supabase/functions/manage-users/index.ts');
   assert.match(userAdmin, /async function loadUsers\(\) \{\s*ensureInviteButton\(\);\s*if\(!isAdmin\(\)\)return;/);
   assert.doesNotMatch(edge, /vipOnlyActions=new Set\(\["list"/);
+  const logs = read('js/sge-log-controls.js');
+  const migration = read('supabase/migrations/20261228120000_allow_non_vip_admin_read_log_controls.sql');
+  assert.match(logs, /if \(!isAdmin\(\)\)/);
+  assert.match(logs, /!isVip\(\) \? ' disabled title=/);
+  assert.match(migration, /p\.role = 'admin'/);
+  assert.match(migration, /p\.status = 'active'/);
 });
 
 test('importação de notas mantém a selecção da disciplina na base MILCA', () => {
