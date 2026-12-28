@@ -115,6 +115,12 @@ assert.match(api.matchStudent({ name: students[0].nome, process: '999' }, studen
 assert.equal((await api.filterPaidStudents([
   { id: 'a', nome: 'Adelina Cassinda Corrente Tchiteculo', processo: '42' }
 ], 1)).length, 0, 'Sem mapa financeiro, a exportação vetada deve continuar e ocultar as classificações de todos os alunos.');
+const originalDbGet = context.window.dbGet;
+context.window.dbGet = async () => { throw new Error('IndexedDB indisponível'); };
+assert.equal((await api.filterPaidStudents([
+  { id: 'a', nome: 'Adelina Cassinda Corrente Tchiteculo', processo: '42' }
+], 1)).length, 0, 'Uma falha de leitura financeira não deve cancelar a exportação.');
+context.window.dbGet = originalDbGet;
 
 const workbookRows = [
   ['Número', null, 'Nome', '1º Trimestre', null, '2º Trimestre', null, '3º Trimestre', null],
