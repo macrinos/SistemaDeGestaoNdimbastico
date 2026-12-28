@@ -228,3 +228,11 @@ test('publica Edge Functions como ficheiros multipart individuais, não como um 
   assert.ok(deploySource.includes('import_map_path: "deno.json"'));
   assert.ok(deploySource.includes('verify_jwt: true'));
 });
+
+test('a alternância regista automaticamente projectos existentes através de uma ligação OAuth autorizada', () => {
+  const managerSource = fs.readFileSync(path.join(__dirname, '..', 'js', 'sge-database-manager.js'), 'utf8');
+  assert.match(managerSource, /async function ensureManagedProject/);
+  assert.match(managerSource, /provisionerCall\('list_existing_projects'/);
+  assert.match(managerSource, /provisionerCall\('register_existing_project'/);
+  assert.match(managerSource, /O Control Plane MILCA ainda não tem OAuth configurado/);
+});
