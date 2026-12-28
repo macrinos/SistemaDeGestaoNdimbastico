@@ -542,7 +542,7 @@
             if (local._syncPending) continue;
             const remoteTs = _timestamp(data._updatedAt || data.updatedAt || data.updated_at);
             const localTs = _timestamp(local._updatedAt || local.updatedAt || local.updated_at);
-            if (remoteTs > localTs) {
+            if (remoteTs > localTs || (remoteTs === localTs && !_syncRecordsEqual(local, data))) {
               alterados++;
               ops.push(_dbPut(store, { ...data, id }, { skipStatisticsCacheInvalidation: true }));
             }
@@ -1917,7 +1917,7 @@
       for (const store of ['alunos','notas']) {
         const rows = await _dbAll(store).catch(() => []);
         for (const row of rows || []) {
-          if (row && row.id) await _dbDel(store, row.id).catch(() => {});
+          if (row && row.id) await _dbDel(store, row.id, { skipStatisticsCacheInvalidation: true }).catch(() => {});
         }
       }
       for (const store of ['alunos','notas']) {
@@ -1942,6 +1942,9 @@
           if (key && key.startsWith(prefix)) localStorage.removeItem(key);
         }
       } catch(_) {}
+      if (typeof window._sgeInvalidateStatisticsCache === 'function') {
+        await window._sgeInvalidateStatisticsCache();
+      }
       return { ok: true, recebidos: total, aplicados: 0, cursor: cursorMax, requiresBootstrap: true };
     }
 
@@ -1952,7 +1955,7 @@
       const alunoId = String(event.record_id);
       _localWriteQueue.delete('alunos/' + alunoId);
       await _dbDel('sync_queue', 'alunos/' + alunoId).catch(() => {});
-      await _dbDel('alunos', alunoId).catch(() => {});
+      await _dbDel('alunos', alunoId, { skipStatisticsCacheInvalidation: true }).catch(() => {});
       const notasLocais = await _dbAll('notas').catch(() => []);
       const notasAfetadas = new Set();
       for (const nota of notasLocais || []) {
@@ -1962,7 +1965,7 @@
           notasAfetadas.add(notaId);
           _localWriteQueue.delete('notas/' + notaId);
           await _dbDel('sync_queue', 'notas/' + notaId).catch(() => {});
-          await _dbDel('notas', notaId).catch(() => {});
+          await _dbDel('notas', notaId, { skipStatisticsCacheInvalidation: true }).catch(() => {});
         }
       }
       const eliminacoes = await _dbAll('sync_deletions').catch(() => []);
