@@ -167,6 +167,7 @@ Deno.serve(async(req:Request)=>{
   if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(limit)||limit<1||limit>500)return response(400,{error:"Intervalo de paginação inválido."});
   let query=admin.from(table).select("*",{count:offset===0?"exact":undefined});
   for(const key of entry[1])query=query.order(key,{ascending:true});
+  if(table==="academic_year_restore_runs")query=query.neq("restore_status","staging");
   const {data,error,count}=await query.range(offset,offset+limit-1);
   if(error)throw new Error("Falha ao exportar "+table+": "+error.message);
   return response(200,{table,offset,limit,rows:scrub(data||[]),total:count??null,returned:(data||[]).length,complete:(data||[]).length<limit});
