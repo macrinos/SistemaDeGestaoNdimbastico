@@ -1856,7 +1856,7 @@
     }
     return { clear, set, setRichText };
   }
-  function writeMiniGrades(pkg, map, students, disciplines, notasMap, year, extraPerBlock, classLanguageKind) {
+  function writeMiniGrades(pkg, map, students, disciplines, notasMap, year, extraPerBlock, classLanguageKind, blockedStudentIds) {
     const doc = pkg.docs[map.sheets.miniGrades];
     const mg = map.miniGrades;
     extraPerBlock = extraPerBlock || 0;
@@ -1874,6 +1874,7 @@
       for (let i = 0; i < students.length; i++) {
         const a = students[i];
         const row = start + i;
+        if (blockedStudentIds && blockedStudentIds.has(String(a.id))) continue;
         let n = window.getN_map(notasMap, a.id, disc, year);
         if (d === 1) {
           const ownLanguage = languageDisc(languageKind(a) || classLanguageKind);
@@ -1934,7 +1935,7 @@
     return result;
   }
 
-  function writeTermHistory(pkg, students, disciplines, historyByStudent, notesMap, currentYear, currentClass, currentGroup) {
+  function writeTermHistory(pkg, students, disciplines, historyByStudent, notesMap, currentYear, currentClass, currentGroup, blockedStudentIds) {
     const termName = Object.keys(pkg.docs).find(name =>
       norm(name).replace(/[^a-z0-9]/g, '') === 'termosdefrequencia');
     if (!termName) throw new Error('O modelo XLSM não contém a folha «Termos de Frequência».');
@@ -1984,7 +1985,8 @@
       const current = students[i];
       const offset = i * 48;
       const data = historyByStudent.get(String(current.id)) || { students:[], notes:[] };
-      for (const historic of data.students) {
+      const blocked = blockedStudentIds && blockedStudentIds.has(String(current.id));
+      if (!blocked) for (const historic of data.students) {
         const block = blockByClass[String(historic.classe || '')];
         if (!block) continue;
         const headerRow = 18 + offset;
@@ -2064,7 +2066,11 @@
         setCurrent(currentBlock.periodCol + (19 + offset), 'Período: ' + period, 'text');
         setCurrent(currentBlock.yearCol + (19 + offset), 'Ano Lectivo ' + String(currentYear || ''), 'text');
 
-        for (let d = 0; d < disciplines.length; d++) {
+        if (blocked) {
+          for (let d = 0; d < disciplines.length; d++) {
+            for (const col of currentBlock.dataCols) setCurrent(col + (currentDataRow + d), null, 'number');
+          }
+        } else for (let d = 0; d < disciplines.length; d++) {
           const discipline = disciplines[d];
           let note = window.getN_map(notesMap, current.id, discipline, currentYear);
           if (d === 1) {
@@ -2510,11 +2516,11 @@
       const termPrintArea = setTermPrintArea(pkg, students.length);
       reportProgress('identificação dos alunos escrita nos termos', JSON.stringify(termIdentityStats));
       reportProgress('área de impressão dos Termos ajustada', JSON.stringify(termPrintArea));
-      writeMiniGrades(pkg, map, students, disciplines, notesMap, window.S.ano, growth.miniExtra, classLanguageKind);
+      writeMiniGrades(pkg, map, students, disciplines, notesMap, window.S.ano, growth.miniExtra, classLanguageKind, blockedStudentIds);
       reportProgress('mini-pautas escritas');
       const termHistory = await resolveTermHistory(students, classCode);
       reportProgress('histórico anterior carregado');
-      const historyStats = writeTermHistory(pkg, students, disciplines, termHistory, notesMap, window.S.ano, classCode, group);
+      const historyStats = writeTermHistory(pkg, students, disciplines, termHistory, notesMap, window.S.ano, classCode, group, blockedStudentIds);
       reportProgress('histórico preenchido', JSON.stringify(historyStats));
       const filename = 'Pauta_Geral_' + sanitizeFilePart(classCode) + '_Turma_' +
         sanitizeFilePart(group) + '_' + sanitizeFilePart(window.S.ano) + '.xlsm';
