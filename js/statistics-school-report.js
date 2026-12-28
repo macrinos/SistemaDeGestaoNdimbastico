@@ -6,7 +6,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const ORDER=['7','8','9','EJA1','EJA2'];
-let renderBusy=false,lastPersistKey='',lastRenderedKey='',computedCache=null,computedPromise=null;
+let renderBusy=false,lastPersistKey='',lastRenderedKey='',computedCache=null,computedPromise=null,rosterCache=null,rosterCacheYear='';
 const GROUPS_TOP=['C/APROV.','S/APROV.','DESISTIDOS','FALECIDOS','TRANSFERIDOS (SAÍDA)','AVALIADOS','MATRICULADOS','% C/APROV.','% S/APROV.','% REND.','% ABANDONO'];
 const GROUPS_BOTTOM=['APROVADOS','REPROVADOS','DESISTIDOS','FALECIDOS','TRANSFERIDOS (SAÍDA)','AVALIADOS','MATRICULADOS','% APROV.','% REPROV.','% REND.','% ABANDONO'];
 const esc=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -105,6 +105,31 @@ function buildGroupStats(students,notesMap,year){
  });
  return stats;
 }
+async function ensureFilterOptions(){
+ const year=String(state().ano||'').trim();
+ if(!year||typeof window.dbByIdx!=='function')return [];
+ if(!rosterCache||rosterCacheYear!==year){
+  rosterCache=await window.dbByIdx('alunos','ano',year);
+  rosterCacheYear=year;
+ }
+ const classFilter=$('est-cls'),turmaFilter=$('est-trm');
+ if(!classFilter||!turmaFilter)return rosterCache;
+ const selectedClass=String(classFilter.value||'');
+ const classes=[...new Set((rosterCache||[]).map(a=>String(a.classe||'').trim()).filter(Boolean))].sort(classSort);
+ if(classFilter.options.length<=1||!classes.every(code=>[...classFilter.options].some(o=>o.value===code))){
+  classFilter.innerHTML='<option value="">Seleccione a classe</option>'+classes.map(code=>'<option value="'+esc(code)+'">'+esc(classLabel(code))+'</option>').join('');
+  if(selectedClass&&classes.includes(selectedClass))classFilter.value=selectedClass;
+ }
+ const selectedTurma=String(turmaFilter.value||'');
+ const populateTurmas=()=>{
+  const code=String(classFilter.value||'');
+  const turmas=[...new Set((rosterCache||[]).filter(a=>String(a.classe||'').trim()===code).map(a=>String(a.turma||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt',{numeric:true}));
+  turmaFilter.innerHTML='<option value="">Seleccione a turma</option>'+turmas.map(t=>'<option value="'+esc(t)+'">'+esc(t)+'</option>').join('');
+  if(selectedTurma&&turmas.includes(selectedTurma))turmaFilter.value=selectedTurma;
+ };
+ populateTurmas();
+ return rosterCache;
+}
 async function computeSelected(classCode,turma){
  const s=state(),year=String(s.ano||'').trim();
  const cls=String(classCode||'').trim(),trm=String(turma||'').trim();
@@ -115,11 +140,17 @@ async function computeSelected(classCode,turma){
   if(cached&&cached.v&&cached.v.year===year&&Array.isArray(cached.v.groups))return cached.v;
  }
  if(typeof window.dbByIdx!=='function')throw new Error('A base de dados local ainda não está pronta.');
- const students=(await window.dbByIdx('alunos','ano',year)).filter(a=>
-  String(a.classe||'').trim()===cls&&String(a.turma||'').trim()===trm);
+ const current=window._estDataAtual;
+ let students=[],notes=[];
+ if(current&&Array.isArray(current.alunos)&&Array.isArray(current.notas)&&String(current.ano||'')===year&&String(current.classe||'')===cls&&String(current.turma||'')===trm){
+  students=current.alunos;notes=current.notas;
+ }else{
+  const source=Array.isArray(rosterCache)&&rosterCacheYear===year?rosterCache:await window.dbByIdx('alunos','ano',year);
+  students=(source||[]).filter(a=>String(a.classe||'').trim()===cls&&String(a.turma||'').trim()===trm);
+  if(students.length)notes=(await Promise.all(students.map(a=>window.dbByIdx('notas','aid',a.id)))).flat();
+ }
  if(!students.length)return {year,groups:[],studentCount:0};
- const noteLists=await Promise.all(students.map(a=>window.dbByIdx('notas','aid',a.id)));
- const notes=noteLists.flat(),notesMap=getNotesMap(notes),periods=new Set();
+ const notesMap=getNotesMap(notes),periods=new Set();
  students.forEach(a=>{if(a.periodo)periods.add(String(a.periodo));});
  const group={classCode:cls,classLabel:classLabel(cls),turma:trm,periodo:[...periods].sort().join(' / '),students,
   statistics:buildGroupStats(students,notesMap,year)};
@@ -296,9 +327,10 @@ function setPersistStatus(message,ok){
 }
 async function render(){
  if(renderBusy)return;
+ ensureStyles();
+ try{await ensureFilterOptions();}catch(error){console.warn('[SGE Estatística] Não foi possível preparar os filtros:',error);}
  const classCode=String($('est-cls')?.value||'').trim();
  const turma=String($('est-trm')?.value||'').trim();
- ensureStyles();
  if(!classCode||!turma){
   const host=$('est-matricula-aproveitamento-list');
   if(host)host.innerHTML='<div class="empty"><div class="empty-ico">📊</div><h3>Seleccione a classe e a turma para carregar as estatísticas.</h3></div>';
@@ -448,11 +480,18 @@ function init(){
  if(classFilter&&classFilter.options.length)classFilter.options[0].textContent='Seleccione a classe';
  if(turmaFilter&&turmaFilter.options.length)turmaFilter.options[0].textContent='Seleccione a turma';
  classFilter?.addEventListener('change',()=>{
-  if(turmaFilter){turmaFilter.value='';if(turmaFilter.options.length)turmaFilter.options[0].textContent='Seleccione a turma';}
+  if(turmaFilter){turmaFilter.value='';}
   lastRenderedKey='';
-  render();
+  ensureFilterOptions().then(()=>{
+   if(turmaFilter){const code=String(classFilter?.value||'');const turmas=[...new Set((rosterCache||[]).filter(a=>String(a.classe||'').trim()===code).map(a=>String(a.turma||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt',{numeric:true}));turmaFilter.innerHTML='<option value="">Seleccione a turma</option>'+turmas.map(t=>'<option value="'+esc(t)+'">'+esc(t)+'</option>').join('');}
+   render();
+  }).catch(error=>setPersistStatus('⚠️ '+(error.message||error),false));
  });
- turmaFilter?.addEventListener('change',()=>setTimeout(render,250));
+ turmaFilter?.addEventListener('change',async()=>{
+  lastRenderedKey='';
+  if(typeof window.loadEst==='function')await window.loadEst();
+  await render();
+ });
  $('est-tri')?.addEventListener('change',()=>setTimeout(render,250));
  if($('tab-estatistica')?.classList.contains('active'))setTimeout(render,300);
 }
