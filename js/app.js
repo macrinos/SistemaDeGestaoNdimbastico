@@ -10592,7 +10592,7 @@ async function loadEst(options){
       if(negativa&&_normDisc(d2)==='Língua Portuguesa')negativaPortugues=true;
       if(negativa&&_normDisc(d2)==='Matemática')negativaMatematica=true;
     });
-    if(a.classe!=='9'&&a.classe!=='EJA2'&&semNota>=5)return 'Desistido/a';
+    if(a.classe!=='9'&&a.classe!=='EJA2'&&dd2.length>0&&semNota>=Math.min(5,dd2.length))return 'Desistido/a';
     return neg2>=3||(negativaPortugues&&negativaMatematica)?'Não Apto/a':'Apto/a';
   }
 
