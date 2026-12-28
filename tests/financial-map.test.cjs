@@ -3,9 +3,46 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
+const elements = {
+  'mf-cls': { value: '7' },
+  'mf-trm': { value: '' },
+  'mf-tri': { value: '1' },
+  'mf-import': { disabled: false, textContent: 'Importar' },
+  'mf-summary': { textContent: '' },
+  'mf-table': { innerHTML: '' },
+  'mf-import-report': { innerHTML: '' },
+  'tab-mapafinanceiro': { classList: { contains: () => true } }
+};
+const persisted = {};
+let activeWorkbook = null;
+const localValues = new Map([
+  ['sge_adm_pautas_normais', 'false'],
+  ['sge_adm_pautas_vetadas', 'true']
+]);
 const context = {
-  window: { XLSX: { utils: { sheet_to_json: sheet => sheet.rows } } },
-  document: { readyState: 'loading', addEventListener() {} },
+  window: {
+    S: { ano: '2026/2027' },
+    currentUser: { id: 'vip', role: 'admin', isVip: true },
+    _sgeProjectStorageKey: key => key,
+    XLSX: {
+      read: () => activeWorkbook,
+      utils: { sheet_to_json: sheet => sheet.rows }
+    },
+    dbGet: async (store, id) => persisted[id] || null,
+    dbPut: async (store, record) => { persisted[record.id] = record; return record; },
+    getAllAlunosAno: async () => [
+      { id: 'a', classe: '7', turma: 'A', nome: 'Adelina Cassinda Corrente Tchiteculo', processo: '42' },
+      { id: 'b', classe: '7', turma: 'A', nome: 'Agostinho Fausto Segunda Palanga', processo: '95' }
+    ],
+    sgeOrdenarAlunosPorLista: students => students,
+    toast() {},
+    logAction() {}
+  },
+  document: {
+    readyState: 'loading',
+    addEventListener() {},
+    getElementById: id => elements[id] || null
+  },
   console,
   Date,
   Set,
@@ -15,7 +52,10 @@ const context = {
   Array,
   Object,
   Promise,
-  localStorage: { getItem() { return null; }, setItem() {} }
+  localStorage: {
+    getItem(key) { return localValues.has(key) ? localValues.get(key) : null; },
+    setItem(key, value) { localValues.set(key, String(value)); }
+  }
 };
 vm.runInNewContext(fs.readFileSync('js/financial-map.js', 'utf8'), context);
 const api = context.window.SGEFinancialMap;
@@ -59,4 +99,36 @@ const students = [
 assert.equal(api.matchStudent(rows[0], students).student.id, 'a');
 assert.equal(api.matchStudent({ name: students[0].nome, process: '999' }, students).student, null);
 assert.match(api.matchStudent({ name: students[0].nome, process: '999' }, students).reason, /diferente/);
-console.log('Mapa Financeiro: testes de normalização, leitura de cabeçalhos em duas linhas e correspondência preparados.');
+
+const workbookRows = [
+  ['Número', null, 'Nome', '1º Trimestre', null, '2º Trimestre', null, '3º Trimestre', null],
+  ['Ord.', 'Matrícula', null, 'Situação', 'Data', 'Situação', 'Data', 'Situação', 'Data'],
+  [1, '42', 'Adelina Cassinda Corrente Tchiteculo', 'Paga', '12.11.2026', null, null, null, null],
+  [2, '95', 'Agostinho Fausto Segunda Palanga', null, null, null, null, null, null]
+];
+activeWorkbook = {
+  SheetNames: ['7ª 2026-27'],
+  Sheets: { '7ª 2026-27': { rows: workbookRows } }
+};
+const importResult = await api.importFile({
+  name: '7ª 2026-2027.xlsx',
+  arrayBuffer: async () => new ArrayBuffer(1)
+});
+assert.equal(importResult.updated, 2);
+assert.equal(importResult.paid, 1);
+assert.equal(persisted.mapa_financeiro_2026_2027.pagamentos.a['1'].data, '2026-11-12');
+assert.equal(persisted.mapa_financeiro_2026_2027.pagamentos.b['1'].pago, false);
+
+workbookRows[2][3] = null;
+workbookRows[2][4] = null;
+activeWorkbook = {
+  SheetNames: ['7ª 2026-27'],
+  Sheets: { '7ª 2026-27': { rows: workbookRows } }
+};
+await api.importFile({ name: '7ª 2026-2027.xlsx', arrayBuffer: async () => new ArrayBuffer(1) });
+assert.equal(persisted.mapa_financeiro_2026_2027.pagamentos.a['1'].pago, false);
+
+context.window.currentUser = { role: 'teacher' };
+assert.equal(api.canExport('normal'), false);
+assert.equal(api.canExport('vetada'), true);
+console.log('Mapa Financeiro: testes de leitura, correspondência, reimportação e permissões concluídos.');
