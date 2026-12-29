@@ -40,61 +40,36 @@ function makeNotes(){
  return notes;
 }
 function templateWorkbook(){
- return {
-  vbaraw:Buffer.from([1,2,3,4]),
-  Sheets:{
-   Dados:{B4:{t:'s',v:'EXEMPLO',s:1},B5:{t:'s',v:'EXEMPLO',s:1},R4:{t:'n',f:'H4+J4',v:0,s:2}},
-   Fonte:{I1:{t:'s',v:'2024/2025'}},
-   'I Trimestre':{},'II Trimestre':{},'III Trimestre':{},'Análise':{}
-  },
-  Workbook:{}
- };
+ const cols=[2,3,4,5,6,7,...Array.from({length:10},(_,i)=>8+i),...Array.from({length:10},(_,i)=>24+i),...Array.from({length:10},(_,i)=>40+i)];
+ const col=i=>{let n=i,o='';while(n){const r=(n-1)%26;o=String.fromCharCode(65+r)+o;n=Math.floor((n-1)/26);}return o;};
+ const rows=[];
+ for(let r=4;r<=229;r++){const cells=cols.map(c=>'<c r="'+col(c)+r+'" s="1"/>');if(r===4)cells.push('<c r="R4" s="2"><f>H4+J4</f><v>0</v></c>');rows.push('<row r="'+r+'">'+cells.join('')+'</row>');}
+ return {files:{
+ 'xl/vbaProject.bin':Uint8Array.from([1,2,3,4]),
+ 'xl/workbook.xml':'<workbook xmlns:r="x"><sheets><sheet name="Dados" sheetId="1" r:id="rId1"/><sheet name="Fonte" sheetId="2" r:id="rId2"/><sheet name="I Trimestre" sheetId="3" r:id="rId3"/><sheet name="II Trimestre" sheetId="4" r:id="rId4"/><sheet name="III Trimestre" sheetId="5" r:id="rId5"/><sheet name="Análise" sheetId="6" r:id="rId6"/></sheets></workbook>',
+ 'xl/_rels/workbook.xml.rels':'<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Target="worksheets/sheet2.xml"/><Relationship Id="rId3" Target="worksheets/sheet3.xml"/><Relationship Id="rId4" Target="worksheets/sheet4.xml"/><Relationship Id="rId5" Target="worksheets/sheet5.xml"/><Relationship Id="rId6" Target="worksheets/sheet6.xml"/></Relationships>',
+ 'xl/worksheets/sheet1.xml':'<worksheet><sheetData>'+rows.join('')+'</sheetData></worksheet>',
+ 'xl/worksheets/sheet2.xml':'<worksheet><sheetData><row r="1"><c r="I1" s="3"/></row></sheetData></worksheet>',
+ 'xl/worksheets/sheet3.xml':'<worksheet><sheetData><row r="1"><c r="A1"><v>123</v></c></row></sheetData></worksheet>',
+ 'xl/worksheets/sheet4.xml':'<worksheet/>','xl/worksheets/sheet5.xml':'<worksheet/>','xl/worksheets/sheet6.xml':'<worksheet/>'
+ }};
 }
 function createHarness(){
- const students=makeStudents(),notes=makeNotes(),template=templateWorkbook();
- const persisted={rows:[],upsertOptions:null};
- const output={blob:null,filename:null,clicked:false,templateUrl:null,writeOptions:null,readOptions:null};
- const XLSX={
-  read(buffer,options){output.readOptions=options;return template;},
-  write(workbook,options){output.writeOptions=options;return Uint8Array.from([9,8,7]);}
- };
- const JSZip={loadAsync:async()=>({file:name=>name==='xl/vbaProject.bin'?{}:null})};
- const document={
-  readyState:'loading',addEventListener(){},getElementById(){return null},
-  createElement(){return {style:{},click(){output.clicked=true;},remove(){},set download(value){output.filename=value;},set href(value){}}},
-  body:{appendChild(){}},head:{appendChild(){}}
- };
- const context={
-  console:{log(){},warn(){},error(){}},document,
-  URL:{createObjectURL(blob){output.blob=blob;return 'blob:statistics';},revokeObjectURL(){}},
-  setTimeout:fn=>fn(),Date,Map,Set,Promise,Number,String,Array,Object,Math,JSON,RegExp,Blob,
-  XLSX,JSZip,
-  fetch:async url=>{output.templateUrl=url;return {ok:true,arrayBuffer:async()=>new ArrayBuffer(8)};},
-  S:{ano:year},currentUser:{id:'admin-1'},
-  dbByIdx:async(store,index,value)=>store==='alunos'?students:notes.filter(n=>n.alunoId===value),
-  getAllNotasAno:async()=>notes,
-  _buildNotasMap:arr=>new Map(arr.map(n=>[n.id,n])),
-  _sgeDiscsResultado:a=>a.classe==='EJA1'?['Português','Matemática']:disciplines,
-  getN_map:(map,id,disc,yr)=>map.get(id+'__'+disc+'__'+String(yr).replace('/','_'))||{},
-  calcMT:(mac,npt)=>Math.round(((Number(mac)||0)+(Number(npt)||0))/2),
-  calcMFD:(a,b,c)=>{const vals=[a,b,c].filter(v=>v!==null&&v!==undefined&&v!=='').map(Number);return vals.length?Math.round(vals.reduce((x,y)=>x+y,0)/3):null;},
-  calcSit:(a,notesMap,yr)=>{
-   const dd=a.classe==='EJA1'?['Português','Matemática']:disciplines;
-   const negatives=dd.filter(d=>{
-    const n=context.getN_map(notesMap,a.id,d,yr),v=context.calcMFD(n.mt1,n.mt2,n.mt3);
-    return v===null||v<10;
-   }).length;
-   return negatives?'Não Transita':'Transita';
-  },
-  _SB:{_clientWrite:{from(table){
-   assert.equal(table,'estatisticas_escolares');
-   return {upsert:async(row,opts)=>{persisted.rows.push(row);persisted.upsertOptions=opts;return {error:null};}};
-  }}},
-  toast(){}
- };
- context.window=context;
- vm.runInNewContext(source,context,{filename:'statistics-school-report.js'});
+ const students=makeStudents(),notes=makeNotes(),template=templateWorkbook(),persisted={rows:[],upsertOptions:null};
+ const output={blob:null,filename:null,clicked:false,templateUrl:null,files:null};
+ const archive=files=>({
+  file(name,content){if(arguments.length>1){files[name]=content;return this;}if(!Object.prototype.hasOwnProperty.call(files,name))return null;return {async:async type=>type==='uint8array'?Uint8Array.from(files[name]):String(files[name])};},
+  generateAsync:async()=>{output.files={...files};return Uint8Array.from([9,8,7]);}
+ });
+ const JSZip={loadAsync:async input=>archive(input instanceof Uint8Array?output.files:template.files)};
+ const document={readyState:'loading',addEventListener(){},getElementById(){return null},createElement(){return {style:{},click(){output.clicked=true;},remove(){},set download(v){output.filename=v;},set href(v){}}},body:{appendChild(){}},head:{appendChild(){}}};
+ const context={console:{log(){},warn(){},error(){}},document,URL:{createObjectURL(blob){output.blob=blob;return 'blob:statistics';},revokeObjectURL(){}},setTimeout:fn=>fn(),Date,Map,Set,Promise,Number,String,Array,Object,Math,JSON,RegExp,Blob,JSZip,fetch:async url=>{output.templateUrl=url;return {ok:true,arrayBuffer:async()=>new ArrayBuffer(8)};},S:{ano:year},currentUser:{id:'admin-1'},dbByIdx:async(store,index,value)=>store==='alunos'?students:notes.filter(n=>n.alunoId===value),getAllNotasAno:async()=>notes,_buildNotasMap:arr=>new Map(arr.map(n=>[n.id,n])),_sgeDiscsResultado:a=>a.classe==='EJA1'?['Português','Matemática']:disciplines,getN_map:(map,id,disc,yr)=>map.get(id+'__'+disc+'__'+String(yr).replace('/','_'))||{},calcMT:(mac,npt)=>Math.round(((Number(mac)||0)+(Number(npt)||0))/2),calcMFD:(a,b,c)=>{const vals=[a,b,c].filter(v=>v!==null&&v!==undefined&&v!=='').map(Number);return vals.length?Math.round(vals.reduce((x,y)=>x+y,0)/3):null;},calcSit:(a,m,y)=>{const dd=a.classe==='EJA1'?['Português','Matemática']:disciplines;return dd.some(d=>{const n=context.getN_map(m,a.id,d,y),v=context.calcMFD(n.mt1,n.mt2,n.mt3);return v===null||v<10;})?'Não Transita':'Transita';},_SB:{_clientWrite:{from(table){assert.equal(table,'estatisticas_escolares');return {upsert:async(row,opts)=>{persisted.rows.push(row);persisted.upsertOptions=opts;return {error:null};}};}}},toast(){}};
+ context.window=context;vm.runInNewContext(source,context,{filename:'statistics-school-report.js'});
  return {api:context.SGEStatistics,context,persisted,output,students,notes,template};
+}
+function exportedCell(files,path,address){
+ const cells=[...files[path].matchAll(/<c\b[^>]*(?:\/>|>[\s\S]*?<\/c>)/gi)];
+ return cells.find(m=>new RegExp('\\br=["\\x27]'+address+'["\\x27]').test(m[0]))?.[0]||'';
 }
 
 test('classifica dois negativos não nucleares, três negativos e Português+Matemática',()=>{
@@ -189,7 +164,7 @@ test('mantém alunos em recurso separados dos reprovados e exporta-os como sem a
  assert.equal(savedGroup.trimestres[2].em_recurso.MF,1);
  assert.equal(savedGroup.trimestres[2].reprovados.MF,0);
  await h.api.exportExcel();
- assert.equal(h.template.Sheets.Dados.AP7.v,1,'O modelo oficial recebe Recurso em S/APROV/REPROVADOS, sem o classificar como aprovado.');
+ assert.match(exportedCell(h.output.files,'xl/worksheets/sheet1.xml','AP7'),/<v>1<\/v>/,'O modelo oficial recebe Recurso em S/APROV/REPROVADOS, sem o classificar como aprovado.');
 });
 
 test('contabiliza sexo desconhecido no MF sem o converter em Masculino',async()=>{
@@ -217,29 +192,27 @@ test('guarda somente agregados por ano lectivo no Supabase',async()=>{
  assert.equal(h.persisted.upsertOptions.onConflict,'ano_lectivo');
 });
 
-test('exporta o modelo XLSM original, preenche Dados e preserva fórmulas e VBA',async()=>{
- const h=createHarness();
- await h.api.exportExcel();
- assert.ok(h.output.blob,'O XLSM deve ser convertido num Blob para download.');
- assert.equal(h.output.clicked,true,'O download deve ser iniciado.');
+test('preenche o pacote XLSM original sem reconstruir o livro e preserva VBA, fórmulas e folhas',async()=>{
+ const h=createHarness();await h.api.exportExcel();
+ assert.ok(h.output.blob);assert.equal(h.output.clicked,true);
  assert.equal(h.output.filename,'matricula_aproveitamento_2025_2026.xlsm');
  assert.match(h.output.templateUrl,/modelo\/Col%C3%A9gio/);
- assert.equal(h.output.readOptions.bookVBA,true);
- assert.equal(h.output.writeOptions.bookType,'xlsm');
- assert.equal(h.output.writeOptions.bookVBA,true);
- assert.ok(h.template.vbaraw,'O projecto VBA original deve permanecer no livro.');
- assert.equal(h.template.Sheets.Dados.B4.v,'7ª Classe');
- assert.equal(h.template.Sheets.Dados.C4.v,'A');
- assert.equal(h.template.Sheets.Dados.D4.v,'Diurno','Manhã deve ser convertida para o turno Diurno do modelo.');
- assert.equal(h.template.Sheets.Dados.D7.v,'Nocturno','Noite deve ser convertida para o turno Nocturno do modelo.');
- assert.equal(h.template.Sheets.Dados.H4.v,3,'MF inclui Masculino, Feminino e sexo não identificado.');
- assert.equal(h.template.Sheets.Dados.I4.v,2,'F conta apenas Feminino.');
- assert.equal(h.template.Sheets.Dados.B8.v,'','As linhas sem turma devem ficar limpas.');
- assert.equal(h.template.Sheets.Dados.R4.f,'H4+J4','A fórmula original deve ser preservada.');
- assert.equal(h.template.Sheets.Fonte.I1.v,year);
- assert.equal(h.template.Workbook.CalcPr.fullCalcOnLoad,true);
+ const files=h.output.files,original=h.template.files;
+ assert.match(exportedCell(files,'xl/worksheets/sheet1.xml','B4'),/<t xml:space="preserve">7ª Classe<\/t>/);
+ assert.match(exportedCell(files,'xl/worksheets/sheet1.xml','C4'),/<t xml:space="preserve">A<\/t>/);
+ assert.match(exportedCell(files,'xl/worksheets/sheet1.xml','D4'),/<t xml:space="preserve">Diurno<\/t>/);
+ assert.match(exportedCell(files,'xl/worksheets/sheet1.xml','D7'),/<t xml:space="preserve">Nocturno<\/t>/);
+ assert.match(exportedCell(files,'xl/worksheets/sheet1.xml','H4'),/<v>3<\/v>/);
+ assert.match(exportedCell(files,'xl/worksheets/sheet1.xml','I4'),/<v>2<\/v>/);
+ assert.doesNotMatch(exportedCell(files,'xl/worksheets/sheet1.xml','B8'),/<t>|<v>/);
+ assert.match(exportedCell(files,'xl/worksheets/sheet1.xml','R4'),/<f>H4\+J4<\/f>/);
+ assert.match(exportedCell(files,'xl/worksheets/sheet2.xml','I1'),/<t xml:space="preserve">2025\/2026<\/t>/);
+ assert.deepEqual(Array.from(files['xl/vbaProject.bin']),Array.from(original['xl/vbaProject.bin']));
+ assert.equal(files['xl/workbook.xml'],original['xl/workbook.xml']);
+ assert.equal(files['xl/_rels/workbook.xml.rels'],original['xl/_rels/workbook.xml.rels']);
+ assert.equal(files['xl/worksheets/sheet3.xml'],original['xl/worksheets/sheet3.xml']);
+ assert.doesNotMatch(source,/XLSX\.write|XLSX\.read/);
 });
-
 test('recusa exportar uma turma com turnos incompatíveis',async()=>{
  const h=createHarness();
  h.students.find(a=>a.id==='s7f').periodo='Noite';
