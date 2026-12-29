@@ -45,8 +45,8 @@ jobs:
           node --check js/statistics-school-report.js
           node --check js/statistics-model-78.js
           node --check sw.js
-      - name: Instalar ExcelJS para gerar e validar o modelo
-        run: npm install --no-save --no-package-lock exceljs@4.4.0
+      - name: Instalar JSZip para validar o pacote XLSM original
+        run: npm install --no-save --no-package-lock jszip@3.10.1
       - name: Testar cálculos, persistência e exportação Excel
         run: node --test tests/statistics-school-report.test.js
       - name: Confirmar integração do módulo e modelo
