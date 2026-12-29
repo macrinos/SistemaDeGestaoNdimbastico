@@ -839,10 +839,10 @@ function parseXl(ws){
    cells[i]=value;
    // O ExcelJS pode expor o texto da célula-mestre também nas células
    // mescladas. Deduplicamos por linha sem depender de cell.master.
-   const markers=[...value.matchAll(/NOME DO PROFESSOR:\\s*([^]*?)(?=NOME DO PROFESSOR:|$)/gi)];
+   const markers=[...value.matchAll(/NOME DO PROFESSOR:\s*([^]*?)(?=NOME DO PROFESSOR:|$)/gi)];
    const unique=[];
    markers.forEach(marker=>{
-    const key=String(marker[0]||'').replace(/\\s+/g,' ').trim().toLocaleLowerCase();
+    const key=String(marker[0]||'').replace(/\s+/g,' ').trim().toLocaleLowerCase();
     if(key&&!seenMarkers.has(key)){seenMarkers.add(key);unique.push(marker[0]);}
    });
    markerCells[i]=unique.join(' ');
@@ -853,7 +853,7 @@ function parseXl(ws){
  // nas células abrangidas por uma mesclagem.
  const starts=[];
  rows.forEach(({r,markerCells})=>markerCells.forEach((value,col)=>{
-  [...String(value||'').matchAll(/NOME DO PROFESSOR:\\s*([^]*?)(?=NOME DO PROFESSOR:|$)/gi)]
+  [...String(value||'').matchAll(/NOME DO PROFESSOR:\s*([^]*?)(?=NOME DO PROFESSOR:|$)/gi)]
    .forEach(marker=>starts.push({r,col,marker}));
  }));
  const B=[];
@@ -876,16 +876,16 @@ function parseXl(ws){
    for(let j=col;j<endCol;j++){
     const value=String(item.cells[j]||'');
     if(/DISCIPLINA QUE LECCIONA:/i.test(value))
-     block.disc=value.replace(/^.*?DISCIPLINA QUE LECCIONA:\\s*/i,'').split(/NOME DO PROFESSOR:/i)[0].trim();
+     block.disc=value.replace(/^.*?DISCIPLINA QUE LECCIONA:\s*/i,'').split(/NOME DO PROFESSOR:/i)[0].trim();
    }
   });
   if(headerAt>=0)rows.filter(x=>x.r>headerAt&&x.r<=Math.min(headerAt+14,endRow)).forEach(item=>{
    if(block.g.length>=6)return;
    const tempo=String(item.cells[col+1]||'').trim();
-   if(/^\\d+º$/.test(tempo))
+   if(/^\d+º$/.test(tempo))
     block.g.push([item.cells[col]||'',...[1,2,3,4,5].map(k=>item.cells[col+1+k]||'')]);
   });
-  if(block.g.length)B.push(block);
+  if(block.g.length===6)B.push(block);
  });
  return B;
 }
