@@ -785,6 +785,10 @@ test('a autenticação preserva perfis funcionais sem os converter em professore
   assert.match(app, /if \(name === 'users' && \(!isAdmin \|\| !isVip\)\)/, 'A navegação directa bloqueia Gestão de Utilizadores para qualquer perfil que não seja Admin VIP.');
   assert.match(app, /if \(tab === 'users' && !isAdminVip\)/, 'A aba Gestão de Utilizadores fica oculta para perfis que não sejam Admin VIP.');
   assert.match(app, /if \(n === 'users' && !isAdminVip\) return;/, 'O carregamento do conteúdo de Gestão de Utilizadores também exige Admin VIP.');
+  assert.match(app, /async function loadUsers\(options=\{\}\) \{\s*if \(!currentUser \|\| currentUser\.role !== 'admin' \|\| !isVip\) return;/, 'A função de leitura da Gestão de Utilizadores não pode ser chamada por administradores não VIP.');
+  assert.match(app, /function _carregarTab\(n\) \{[\s\S]*?if \(n === 'users' && !isAdminVip\) return;/, 'O carregador interno também bloqueia a aba users sem estatuto VIP.');
+  assert.match(app, /currentUser\.role === 'admin' && isVip && document\.querySelector\('#tab-users\.active'\)/, 'A sincronização em segundo plano só actualiza a aba users numa sessão VIP.');
+  assert.match(app, /if \(!pane \|\| !currentUser \|\| currentUser\.role !== 'admin' \|\| !isVip\) return;/, 'A secção de pedidos de reposição de senha também exige Admin VIP.');
   assert.match(fn, /if\(!isVip\)assertNonVipRosterIntegrity\(previousRows,incomingRows\)/, 'Admins não VIP não podem remover professores/contas nem alterar vínculos através da sincronização do roster.');
   assert.match(app, /\['definicoes','users','controlo','historico'\]\.includes\(tab\)/, 'Admins não VIP não podem abrir separadores administrativas.');
   assert.match(app, /document\.querySelectorAll\('\.admin-only'\)\.forEach\(el => el\.style\.display = isAdmin \? '' : 'none'\)/, 'Os admins não VIP mantêm as acções administrativas distribuídas nas restantes áreas.');
