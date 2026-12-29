@@ -782,7 +782,9 @@ test('a autenticação preserva perfis funcionais sem os converter em professore
   const app = fs.readFileSync(path.join(__dirname, '..', 'js', 'app.js'), 'utf8');
   assert.match(app, /const isTeacher = String\(currentUser\.profileRole\|\|currentUser\.role/, 'As restrições de professor devem aplicar-se apenas a professores.');
   assert.match(app, /const isAdminVip = isAdmin && isVip/, 'O acesso à secção de Administração exige perfil admin e estatuto VIP.');
-  assert.match(app, /if \(isAdmin && !isVip && \['definicoes','users','controlo','historico'\]\.includes\(name\)\)/, 'A navegação directa também bloqueia as separadores administrativas para admins não VIP.');
+  assert.match(app, /if \(name === 'users' && \(!isAdmin \|\| !isVip\)\)/, 'A navegação directa bloqueia Gestão de Utilizadores para qualquer perfil que não seja Admin VIP.');
+  assert.match(app, /if \(tab === 'users' && !isAdminVip\)/, 'A aba Gestão de Utilizadores fica oculta para perfis que não sejam Admin VIP.');
+  assert.match(app, /if \(n === 'users' && !isAdminVip\) return;/, 'O carregamento do conteúdo de Gestão de Utilizadores também exige Admin VIP.');
   assert.match(fn, /if\(!isVip\)assertNonVipRosterIntegrity\(previousRows,incomingRows\)/, 'Admins não VIP não podem remover professores/contas nem alterar vínculos através da sincronização do roster.');
   assert.match(app, /\['definicoes','users','controlo','historico'\]\.includes\(tab\)/, 'Admins não VIP não podem abrir separadores administrativas.');
   assert.match(app, /document\.querySelectorAll\('\.admin-only'\)\.forEach\(el => el\.style\.display = isAdmin \? '' : 'none'\)/, 'Os admins não VIP mantêm as acções administrativas distribuídas nas restantes áreas.');
