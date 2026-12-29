@@ -2179,6 +2179,11 @@
           ? String(item.id).slice(prefix.length)
           : String(item.id);
       if (!recordId) continue;
+      if (item.store === 'cfg' && /^mapa_financeiro_/.test(recordId)) {
+        _localWriteQueue.delete(item.table + '/' + recordId);
+        await _dbDel('sync_queue', item.id).catch(() => {});
+        continue;
+      }
       const restored = {
         store: item.store, table: item.table,
         id: recordId, recordId, data: item.data
@@ -2229,6 +2234,9 @@
   function _canSyncStore(store, obj) {
     if (window.__SGE_ACCESS_REVOKED === true) return false;
     if (!_STORE_TO_TABLE[store]) return false;
+    // Pagamentos do Mapa Financeiro pertencem exclusivamente ao IndexedDB.
+    const recordId = obj ? _storeRecordId(store, obj) : null;
+    if (store === 'cfg' && /^mapa_financeiro_/.test(String(recordId || ''))) return false;
     // A tabela users só permite escrita a administradores; admitir apenas
     // a criação inicial do primeiro Administrador antes do primeiro login.
     if (store === 'users' && !_isAdmin()) {
@@ -3537,6 +3545,28 @@
     return true;
   }
 
+  async function _limparPagamentosFinanceirosRemotos(fb) {
+    if (!_isAdmin() || !fb || typeof fb.getDocs !== 'function' || typeof fb.deleteDoc !== 'function') {
+      return { removidos: 0, falhas: 0 };
+    }
+    const snapshot = await (fb.getDocsFromServer || fb.getDocs)(fb.collection(fb.db, 'cfg'));
+    let removidos = 0, falhas = 0;
+    for (const doc of snapshot.docs || []) {
+      const data = doc.data ? doc.data() : doc;
+      const id = String((data && (data.k || data.id)) || doc.id || '');
+      if (!/^mapa_financeiro_/.test(id)) continue;
+      try {
+        await fb.deleteDoc(fb.doc(fb.collection(fb.db, 'cfg'), id));
+        removidos++;
+      } catch (error) {
+        falhas++;
+        console.warn('[SGE-SYNC] Não foi possível remover o antigo mapa financeiro remoto:', id, error);
+      }
+    }
+    if (removidos) console.info('[SGE-SYNC] Registos antigos do Mapa Financeiro removidos do Supabase:', removidos);
+    return { removidos, falhas };
+  }
+
   // ── Reconciliação completa: registos locais em falta + alterações pendentes ──
   // Não sobrescreve dados já existentes no servidor se não houver alteração local marcada.
   async function sincronizarTudo(options) {
@@ -3558,6 +3588,12 @@
     _fullSyncPromise = (async () => {
       if (_localWriteFlush) await _localWriteFlush.catch(() => {});
       const ss = document.getElementById('sync-status');
+      // Remover cópias antigas do Mapa Financeiro do servidor. A cópia IndexedDB
+      // é preservada e excluída de qualquer envio/reconciliação.
+      const limpezaFinanceira = await _limparPagamentosFinanceirosRemotos(fb).catch(error => {
+        console.warn('[SGE-SYNC] Limpeza dos antigos pagamentos remotos adiada:', error);
+        return { removidos: 0, falhas: 1 };
+      });
       const allStores = ['notas','alunos','users','cfg','historico'];
       // Permitir reconciliação dirigida de registos locais legados sem alterar
       // o comportamento normal da sincronização completa.
@@ -3608,7 +3644,7 @@
 
         for (const obj of localParaComparar) {
           const id = _storeRecordId(store, obj);
-          if (!id) continue;
+          if (!id || !_canSyncStore(store, obj)) continue;
           const remoto = remotoPorId.get(String(id));
           const pendente = !!obj._syncPending || _localWriteQueue.has(table + '/' + id);
           const localTsRaw = obj._updatedAt || obj.updatedAt || obj.updated_at || 0;
@@ -3685,7 +3721,7 @@
           falhas ? 'warning' : 'success', 6000);
       }
       _ultimaVerificacaoComparativa = Date.now();
-      return { enviados, falhas, totalLocal, pendentes: aEnviar.length };
+      return { enviados, falhas: falhas + (limpezaFinanceira.falhas || 0), totalLocal, pendentes: aEnviar.length, pagamentosRemotosRemovidos: limpezaFinanceira.removidos };
     })().catch(error => {
       console.error('[SGE-SYNC] Sincronização completa falhou:', error);
       const ss = document.getElementById('sync-status');
