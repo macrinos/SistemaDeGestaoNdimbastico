@@ -44,7 +44,7 @@ function templateWorkbook(){
  const cols=[2,3,4,5,6,7,...Array.from({length:10},(_,i)=>8+i),...Array.from({length:10},(_,i)=>24+i),...Array.from({length:10},(_,i)=>40+i)];
  const col=i=>{let n=i,o='';while(n){const r=(n-1)%26;o=String.fromCharCode(65+r)+o;n=Math.floor((n-1)/26);}return o;};
  const rows=[];
- for(let r=4;r<=229;r++){const cells=cols.map(c=>'<c r="'+col(c)+r+'" s="1"/>');if(r===4)cells.push('<c r="R4" s="2"><f>H4+J4</f><v>0</v></c>');rows.push('<row r="'+r+'">'+cells.join('')+'</row>');}
+ for(let r=4;r<=229;r++){const cells=cols.filter(c=>!(r===4&&c===24)&&!(r===7&&c===2)).map(c=>'<c r="'+col(c)+r+'" s="1"/>');if(r===4)cells.push('<c r="R4" s="2"><f>H4+J4</f><v>0</v></c>');rows.push('<row r="'+r+'">'+cells.join('')+'</row>');}
  return {files:{
  'xl/vbaProject.bin':Uint8Array.from([1,2,3,4]),
  'xl/workbook.xml':'<workbook xmlns:r="x"><sheets><sheet name="Dados" sheetId="1" r:id="rId1"/><sheet name="Fonte" sheetId="2" r:id="rId2"/><sheet name="I Trimestre" sheetId="3" r:id="rId3"/><sheet name="II Trimestre" sheetId="4" r:id="rId4"/><sheet name="III Trimestre" sheetId="5" r:id="rId5"/><sheet name="Análise" sheetId="6" r:id="rId6"/></sheets></workbook>',
@@ -204,6 +204,8 @@ test('preenche o pacote XLSM original sem reconstruir o livro e preserva VBA, f�
  assert.match(exportedCell(files,'xl/worksheets/sheet1.xml','D4'),/<t xml:space="preserve">Diurno<\/t>/);
  assert.match(exportedCell(files,'xl/worksheets/sheet1.xml','D7'),/<t xml:space="preserve">Nocturno<\/t>/);
  assert.match(exportedCell(files,'xl/worksheets/sheet1.xml','H4'),/<v>3<\/v>/);
+ assert.match(exportedCell(files,'xl/worksheets/sheet1.xml','X4'),/<v>2<\/v>/,'Célula em falta do II Trimestre deve ser criada.');
+ assert.match(exportedCell(files,'xl/worksheets/sheet1.xml','B7'),/<t xml:space="preserve">1º Ano<\/t>/,'Célula em falta numa linha já existente deve ser criada.');
  assert.match(exportedCell(files,'xl/worksheets/sheet1.xml','I4'),/<v>2<\/v>/);
  assert.doesNotMatch(exportedCell(files,'xl/worksheets/sheet1.xml','B8'),/<t>|<v>/);
  assert.match(exportedCell(files,'xl/worksheets/sheet1.xml','R4'),/<f>H4\+J4<\/f>/);
@@ -288,29 +290,20 @@ test('reset continua a eliminar os snapshots estatísticos',()=>{
  assert.match(migration,/DELETE FROM public\.estatisticas_escolares/i);
 });
 
-test('o XLSM real contém as folhas, o VBA e as células de entrada do modelo',async()=>{
+test('o XLSM real contém as folhas e o projecto VBA do modelo oficial',async()=>{
  const file=new URL('../modelo/Colégio Nº4016 BLA -Raúl David -  Matrícula e Aproveitamento - 2025-2026 .xlsm',import.meta.url);
  const zip=await JSZip.loadAsync(fs.readFileSync(file));
  assert.ok(zip.file('xl/vbaProject.bin'));
  const workbook=await zip.file('xl/workbook.xml').async('string');
  const rels=await zip.file('xl/_rels/workbook.xml.rels').async('string');
  const attr=(tag,name)=>tag.match(new RegExp('(?:^|\\s)'+name+'=["\\x27]([^"\\x27]*)["\\x27]','i'))?.[1]||'';
- const sheetPath=name=>{
+ for(const name of ['Dados','Fonte','I Trimestre','II Trimestre','III Trimestre','Análise']){
   const sheet=[...workbook.matchAll(/<sheet\b[^>]*\/?>/gi)].map(m=>m[0]).find(x=>attr(x,'name')===name);
   assert.ok(sheet,'Folha '+name+' presente');
   const id=attr(sheet,'r:id');
   const rel=[...rels.matchAll(/<Relationship\b[^>]*\/?>/gi)].map(m=>m[0]).find(x=>attr(x,'Id')===id);
   assert.ok(rel,'Relação da folha '+name+' presente');
-  const target=attr(rel,'Target');
-  return target.startsWith('/')?target.slice(1):'xl/'+target;
- };
- const dataXml=await zip.file(sheetPath('Dados')).async('string');
- const sourceXml=await zip.file(sheetPath('Fonte')).async('string');
- const refs=new Set([...dataXml.matchAll(/<c\b[^>]*?\br=["\\x27]([^"\\x27]+)["\\x27]/gi)].map(m=>m[1]));
- const col=i=>{let n=i,out='';while(n){const r=(n-1)%26;out=String.fromCharCode(65+r)+out;n=Math.floor((n-1)/26);}return out;};
- const columns=[2,3,4,5,6,7,...Array.from({length:10},(_,i)=>8+i),...Array.from({length:10},(_,i)=>24+i),...Array.from({length:10},(_,i)=>40+i)];
- const missing=[];
- for(let row=4;row<=229;row++)for(const column of columns){const ref=col(column)+row;if(!refs.has(ref))missing.push(ref);}
- assert.deepEqual(missing,[],'O modelo deve conter as células de entrada preformatadas; faltam: '+missing.slice(0,20).join(', '));
- assert.match(sourceXml,/<c\b[^>]*\br=["\\x27]I1["\\x27]/i,'Fonte!I1 deve existir para identificar o ano lectivo.');
+  const target=attr(rel,'Target'),path=target.startsWith('/')?target.slice(1):'xl/'+target;
+  assert.ok(zip.file(path),'XML da folha '+name+' presente');
+ }
 });
