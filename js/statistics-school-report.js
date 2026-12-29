@@ -424,7 +424,7 @@ function xmlEscape(value){
  return String(value).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
 }
 function xmlAttribute(tag,name){
- const match=tag.match(new RegExp('(?:^|\\\\s)'+name+'=["\\\\']([^"\\\\']*)["\\\\']','i'));
+ const match=tag.match(new RegExp('(?:^|\\s)'+name+'=["\\x27]([^"\\x27]*)["\\x27]','i'));
  return match?match[1]:'';
 }
 function resolveWorksheetPath(workbookXml,relationshipsXml,sheetName){
