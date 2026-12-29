@@ -369,7 +369,7 @@ Deno.serve(async(req:Request)=>{
 
   // Enforcement central: não confiar apenas nos botões da interface.
   const controlledOperation = action==="get_teacher_roster" ? "teacher_roster_read"
-    : action==="save_teacher_roster" || action==="save_teacher_settings" || action==="restore_mcn_teacher_roster" ? "teacher_roster_write"
+    : action==="save_teacher_roster" || action==="save_teacher_settings" || action==="restore_milca_teacher_roster" ? "teacher_roster_write"
     : action==="sync_teachers" ? "teacher_sync" : null;
   if(controlledOperation && !isVip){
    const {data:rules,error:rulesError}=await db.from("sge_log_control_rules")
@@ -559,7 +559,7 @@ Deno.serve(async(req:Request)=>{
    const {error:saveError}=await db.from("teachers").upsert({id:"main",data:next,updated_at:updatedAt},{onConflict:"id"});if(saveError)throw saveError;
    return response(200,{roster:next,updated_at:updatedAt,teachersCleared:cleared,orphanSchedulesCleared:orphanCount});
   }
-  if(action==="restore_mcn_teacher_roster"||action==="save_teacher_roster"){
+  if(action==="restore_milca_teacher_roster"||action==="save_teacher_roster"){
    const roster=b.roster;
    if(!roster||typeof roster!=="object"||!Array.isArray(roster.profs))return response(400,{error:"Lista de professores inválida."});
    if(roster.profs.length>1000)return response(400,{error:"A lista excede o limite de 1000 registos."});
@@ -570,11 +570,11 @@ Deno.serve(async(req:Request)=>{
     ids.add(String(t.id));
    }
    const {data:old,error:oldError}=await db.from("teachers").select("data,updated_at").eq("id","main").maybeSingle();if(oldError)throw oldError;
-   if(action==="restore_mcn_teacher_roster"){
-    if(!isVip)return response(403,{error:"A recuperação inicial da MCN só pode ser executada pelo Administrador VIP."});
-    if(!roster.profs.length)return response(400,{error:"A recuperação da MCN exige pelo menos um professor."});
+   if(action==="restore_milca_teacher_roster"){
+    if(!isVip)return response(403,{error:"A recuperação inicial da MILCA só pode ser executada pelo Administrador VIP."});
+    if(!roster.profs.length)return response(400,{error:"A recuperação da MILCA exige pelo menos um professor."});
     const sourceRows=[...roster.profs,...(Array.isArray(roster.forcaTrabalho)?roster.forcaTrabalho:[])];
-    if(sourceRows.some((t:any)=>t&&typeof t==="object"&&!!t.authUserId))return response(400,{error:"A recuperação entre bases não pode transportar identificadores de contas Auth da MCN."});
+    if(sourceRows.some((t:any)=>t&&typeof t==="object"&&!!t.authUserId))return response(400,{error:"A recuperação entre bases não pode transportar identificadores de contas Auth da MILCA."});
     const existing=old?.data&&typeof old.data==="object"&&!Array.isArray(old.data)?old.data:null;
     if(old?.data!==null&&old?.data!==undefined&&!existing)return response(409,{error:"O roster de destino tem um formato inesperado. Nada foi substituído."});
     const hasContent=(value:any)=>Array.isArray(value)?value.length>0:value&&typeof value==="object"?Object.keys(value).length>0:value!==null&&value!==undefined&&String(value).trim()!=="";
@@ -608,7 +608,7 @@ Deno.serve(async(req:Request)=>{
      if(saveError){if(saveError.code==="23505")return response(409,{error:"Outro dispositivo criou o roster de destino durante a recuperação. Nenhum dado foi substituído."});throw saveError;}
      if(!saved)throw new Error("O servidor não confirmou a criação do roster recuperado.");
     }
-    return response(200,{saved:true,restoredFromMcn:true,updated_at:updatedAt,teachers:roster.profs.length,synced:0,removed:0,preservedUnmatched:0,failed:[]});
+    return response(200,{saved:true,restoredFromMilca:true,updated_at:updatedAt,teachers:roster.profs.length,synced:0,removed:0,preservedUnmatched:0,failed:[]});
    }
    if(old?.data?.profs?.length&&!roster.profs.length&&!b.confirm_empty)return response(409,{error:"A lista recebida está vazia e a lista central contém professores. Confirme explicitamente a sincronização vazia para evitar apagar toda a equipa."});
    // Os tombstones são exclusivamente geridos pelo servidor; nunca confiar nos enviados pelo browser.
