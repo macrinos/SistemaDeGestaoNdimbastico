@@ -442,24 +442,29 @@ function resolveWorksheetPath(workbookXml,relationshipsXml,sheetName){
  target.split('/').forEach(part=>{if(!part||part==='.')return;if(part==='..')parts.pop();else parts.push(part);});
  return parts.join('/');
 }
-function updateTemplateCell(xml,address,value){
- const cells=[...xml.matchAll(/<c\b[^>]*?(?:\/>|>[\s\S]*?<\/c>)/gi)];
- const found=cells.find(match=>xmlAttribute(match[0].slice(0,match[0].indexOf('>')+1),'r')===address);
- if(!found)throw new Error('A célula '+address+' não existe no modelo original; a exportação foi cancelada para preservar a formatação.');
- const full=found[0],openEnd=full.indexOf('>')+1,openTag=full.slice(0,openEnd);
- const body=full.endsWith('/>')?'':full.slice(openEnd,full.lastIndexOf('</c>'));
- if(/<f(?:\s|>)/i.test(body))throw new Error('A célula '+address+' contém uma fórmula original e não pode ser substituída.');
- let nextOpen=openTag.replace(/\/>$/,'>').replace(/\s+t=(?:"[^"]*"|'[^']*')/i,'');
- let inner='';
- if(value!==null&&value!==undefined&&value!==''){
-  if(typeof value==='number'&&Number.isFinite(value))inner='<v>'+String(value)+'</v>';
-  else{
-   nextOpen=nextOpen.replace(/>$/,' t="inlineStr">');
-   inner='<is><t xml:space="preserve">'+xmlEscape(value)+'</t></is>';
+function updateTemplateCells(xml,updates){
+ const pending=new Set(Object.keys(updates));
+ const updated=xml.replace(/<c\b[^>]*?(?:\/>|>[\s\S]*?<\/c>)/gi,full=>{
+  const openEnd=full.indexOf('>')+1,openTag=full.slice(0,openEnd);
+  const address=xmlAttribute(openTag,'r');
+  if(!pending.has(address))return full;
+  pending.delete(address);
+  const body=full.endsWith('/>')?'':full.slice(openEnd,full.lastIndexOf('</c>'));
+  if(/<f(?:\s|>)/i.test(body))throw new Error('A célula '+address+' contém uma fórmula original e não pode ser substituída.');
+  let nextOpen=openTag.replace(/\/>$/,'>').replace(/\s+t=(?:"[^"]*"|'[^']*')/i,'');
+  const value=updates[address];
+  let inner='';
+  if(value!==null&&value!==undefined&&value!==''){
+   if(typeof value==='number'&&Number.isFinite(value))inner='<v>'+String(value)+'</v>';
+   else{
+    nextOpen=nextOpen.replace(/>$/,' t="inlineStr">');
+    inner='<is><t xml:space="preserve">'+xmlEscape(value)+'</t></is>';
+   }
   }
- }
- const replacement='<c'+nextOpen.slice(2,-1)+'>'+inner+'</c>';
- return xml.slice(0,found.index)+replacement+xml.slice(found.index+full.length);
+  return '<c'+nextOpen.slice(2,-1)+'>'+inner+'</c>';
+ });
+ if(pending.size)throw new Error('Célula(s) do modelo original não encontrada(s): '+[...pending].slice(0,5).join(', ')+'. A exportação foi cancelada para preservar a formatação.');
+ return updated;
 }
 async function prepareTemplateArchive(zip,data){
  const workbookFile=zip.file('xl/workbook.xml'),relationshipsFile=zip.file('xl/_rels/workbook.xml.rels');
@@ -475,7 +480,8 @@ async function prepareTemplateArchive(zip,data){
  const firstRow=4,lastRow=229,capacity=lastRow-firstRow+1;
  if(groups.length>capacity)throw new Error('O modelo suporta '+capacity+' turmas, mas foram encontradas '+groups.length+'. A exportação foi cancelada para não perder dados.');
  const inputColumns=[2,3,4,5,6,7,...Array.from({length:10},(_,i)=>8+i),...Array.from({length:10},(_,i)=>24+i),...Array.from({length:10},(_,i)=>40+i)];
- for(let row=firstRow;row<=lastRow;row++)inputColumns.forEach(col=>{dataXml=updateTemplateCell(dataXml,excelColumn(col-1)+row,'');});
+ const updates=Object.create(null);
+ for(let row=firstRow;row<=lastRow;row++)inputColumns.forEach(col=>{updates[excelColumn(col-1)+row]='';});
  groups.forEach((group,index)=>{
   const row=firstRow+index,students=group.students||[];
   if(!ORDER.includes(String(group.classCode)))throw new Error('A classe '+String(group.classCode)+' não existe no modelo XLSM oficial.');
@@ -484,14 +490,15 @@ async function prepareTemplateArchive(zip,data){
   const room=firstGroupValue(students,['tipoSala','tipo_sala','tipoSalaAula','tipoSalaDeAula','tipo_de_sala']);
   const formation=firstGroupValue(students,['formacao','formação','formacaoCurso','formacao_curso']);
   const course=firstGroupValue(students,['curso','especialidade','cursoEspecialidade','curso_especialidade']);
-  [templateClassLabel(group.classCode),group.turma,turn,room,formation,course].forEach((value,i)=>{dataXml=updateTemplateCell(dataXml,excelColumn(i+1)+row,value);});
+  [templateClassLabel(group.classCode),group.turma,turn,room,formation,course].forEach((value,i)=>{updates[excelColumn(i+1)+row]=value;});
   const cols=[8,24,40];
   [0,1,2].forEach(triIndex=>{
    const values=templatePeriodValues(group.statistics[triIndex]);
-   values.forEach((value,i)=>{dataXml=updateTemplateCell(dataXml,excelColumn(cols[triIndex]-1+i)+row,value);});
+   values.forEach((value,i)=>{updates[excelColumn(cols[triIndex]-1+i)+row]=value;});
   });
  });
- sourceXml=updateTemplateCell(sourceXml,'I1',data.year);
+ dataXml=updateTemplateCells(dataXml,updates);
+ sourceXml=updateTemplateCells(sourceXml,{I1:data.year});
  zip.file(dataPath,dataXml);
  zip.file(sourcePath,sourceXml);
  return {groups:groups.length,capacity,dataPath,sourcePath};
