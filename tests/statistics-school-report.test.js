@@ -229,7 +229,16 @@ test('recalcula e exporta os seis indicadores do I Trimestre para a 7.ª, 8.ª e
 
 
 test('guarda somente agregados por ano lectivo no Supabase',async()=>{
- const h=createHarness(),saved=await h.api.save();
+ const h=createHarness();
+ const sourceMap=h.context._buildNotasMap(h.notes);
+ assert.equal(h.api.classifyStudent(h.students.find(a=>a.id==='s7m'),3,sourceMap,year),'approved');
+ assert.equal(h.api.classifyStudent(h.students.find(a=>a.id==='s7f'),3,sourceMap,year),'dropout');
+ assert.equal(h.api.classifyStudent(h.students.find(a=>a.id==='s7f2'),3,sourceMap,year),'failed');
+ const beforeSave=await h.api.computeAll();
+ const sourceGroup=beforeSave.groups.find(g=>g.classCode==='7'&&g.turma==='A');
+ assert.equal(sourceGroup.students.length,3);
+ assert.deepEqual(JSON.parse(JSON.stringify(sourceGroup.statistics[2].enrolled)),{M:1,F:2,U:0});
+ const saved=await h.api.save();
  assert.equal(saved.ok,true);
  assert.equal(h.persisted.rows.length,1);
  const row=h.persisted.rows[0];
