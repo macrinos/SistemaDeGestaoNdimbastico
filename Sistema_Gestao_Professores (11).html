@@ -867,8 +867,19 @@ function dl(b,n){const a=document.createElement('a');a.href=URL.createObjectURL(
 const MAPK=s=>s.key;
 function mk(wb,s,C){if(s.key==='dt')return composeDT(TPLW,wb,C,s.rows);if(s.key==='hor')return composeH(TPLW,wb,s.list,C);if(s.key)return compose(TPLW,wb,s.key,(s.tr||s.rows).filter(r=>r.sep||!r.x),C,null,s.ex);fill(wb,s,s.name)}
 const CTX=()=>({ano:DB.ano,col:DB.cfg.col,cfg:DB.cfg});
+async function toggleTableView(){
+ if(!window.TPLW){
+  if(!window.ExcelJS){alert('A biblioteca necessária para carregar a vista oficial não está disponível. Verifique a ligação à Internet e actualize a página.');return;}
+  try{
+   const wb=new ExcelJS.Workbook(),bin=atob(TB64),u=new Uint8Array(bin.length);
+   for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
+   await wb.xlsx.load(u.buffer);window.TPLW=wb;
+  }catch(e){alert('Não foi possível carregar o modelo da vista em tabela: '+(e&&e.message||String(e)));return;}
+ }
+ PV=!PV;show();
+}
 function show(){E=[];document.getElementById('colg').textContent=DB.cfg.col;banner();$t.innerHTML=TABS.map((t,i)=>`<button class="${i==tab?'on':''}" onclick="tab=${i};show()">${i+1}. ${t[0]}</button>`).join('');const t=TABS[tab];let h;
- if(tab==0)h=dash();else if(tab==TABS.length-1)h=defs();else{const s=t[1]();CUR=s;const can=s.key&&window.TPLW,bar=`<div class=bar>${s.ctrl||''}${can?`<button onclick="PV=!PV;show()">${PV?'📋 Vista em tabela':'🖼️ Mapa oficial (editável)'}</button>`:''}<button class=g onclick="xAll1()">Baixar Excel</button><button onclick="wd()">Baixar Word</button><button onclick="pr()">Baixar PDF / Imprimir</button></div>`;
+ if(tab==0)h=dash();else if(tab==TABS.length-1)h=defs();else{const s=t[1]();CUR=s;const can=s.key&&window.TPLW,bar=`<div class=bar>${s.ctrl||''}${s.key?`<button onclick="toggleTableView()">${PV?'📋 Vista em tabela':'🖼️ Mapa oficial (editável)'}</button>`:''}<button class=g onclick="xAll1()">Baixar Excel</button><button onclick="wd()">Baixar Word</button><button onclick="pr()">Baixar PDF / Imprimir</button></div>`;
   if(s.html)h=bar+s.html;else if(PV&&can){const wb=new ExcelJS.Workbook(),ws=mk(wb,s,CTX());h=bar+`<div id="paper">${wsHtml(ws,SPEC[s.key]?SPEC[s.key].nc:NC[s.key])}</div>`}else h=bar+paper(s)}
  $v.innerHTML=h}
 function pr(){const s=CUR;if(s.key&&window.TPLW&&!PV){PV=true;show()}let st=document.getElementById('pgst');if(!st){st=document.createElement('style');st.id='pgst';document.head.appendChild(st)}st.textContent=`@page{size:${s.key==='hor'||s.port?'portrait':'landscape'};margin:8mm}`;setTimeout(()=>window.print(),150)}
