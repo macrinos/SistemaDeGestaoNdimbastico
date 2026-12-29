@@ -1383,7 +1383,7 @@ async function importarMapasComplementares(inp){
 }
 
 async function impH(inp){let B=[];try{for(const f of inp.files){if(/\.docx$/i.test(f.name)){if(!window.mammoth)return alert('Leitor Word indisponível (verifique a Internet).');B.push(...await parseDocx(f))}else{const wb=new ExcelJS.Workbook();await wb.xlsx.load(await f.arrayBuffer());wb.eachSheet(ws=>B.push(...parseXl(ws)))}}}catch(e){return alert('Erro ao ler o ficheiro: '+e.message)}
- let ok=0,no=0;const miss=[];B.forEach(b=>{const hor=b.g.map(g=>g.slice(1)),hrs=b.g.map(g=>g[0]),p=b.nome?matchHorarioProfessor(b.nome):null;if(p){p.hor=hor;p.hrs=hrs;ok++}else{DB.hs.push({nome:b.nome,disc:b.disc,hor,hrs});no++;if(b.nome)miss.push(b.nome)}});
+ let ok=0,no=0;const miss=[];B.forEach(b=>{const hor=b.g.map(g=>g.slice(1)),hrs=b.g.map(g=>g[0]),p=b.nome?matchHorarioProfessor(b.nome):null;if(p){p.hor=hor;p.hrs=hrs;ok++;const nk=forcaNorm(b.nome);if(nk&&Array.isArray(DB.hs))DB.hs=DB.hs.filter(x=>forcaNorm(x&&x.nome)!==nk)}else{DB.hs.push({nome:b.nome,disc:b.disc,hor,hrs});no++;if(b.nome)miss.push(b.nome)}});
  save();inp.value='';show();alert(`${B.length} horário(s) lido(s): ${ok} associado(s) a professores e actualizados em todos os mapas; ${no} sem correspondência (ficam em «Sem nome», onde pode indicar o professor).`+(miss.length?'\nNão encontrados: '+miss.join('; '):''))}
 DB.profs.forEach(p=>{p.ds=p.ds.map(x=>x==='E.M.C.'?'E.M.C':x)});
 const I4D=['Colégio Nº 4016 BLA Raúl David','D.E.C. Nº 124/15 de 18 de Março','Município da Catumbela','Telef.:923480541/924112951/923866869'];I4D.forEach((v,k)=>{if(!DB.cfg['i'+(k+1)])DB.cfg['i'+(k+1)]=v});
