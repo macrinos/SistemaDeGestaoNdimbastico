@@ -3558,7 +3558,13 @@
     _fullSyncPromise = (async () => {
       if (_localWriteFlush) await _localWriteFlush.catch(() => {});
       const ss = document.getElementById('sync-status');
-      const stores = ['notas','alunos','users','cfg','historico'].filter(store => _canSyncStore(store));
+      const allStores = ['notas','alunos','users','cfg','historico'];
+      // Permitir reconciliação dirigida de registos locais legados sem alterar
+      // o comportamento normal da sincronização completa.
+      const requestedStores = Array.isArray(opts.stores)
+        ? opts.stores.filter(store => allStores.includes(store))
+        : allStores;
+      const stores = requestedStores.filter(store => _canSyncStore(store));
       const aEnviar = [];
       let totalLocal = 0;
 
