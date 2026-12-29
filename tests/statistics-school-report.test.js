@@ -68,7 +68,7 @@ function createHarness(){
  return {api:context.SGEStatistics,context,persisted,output,students,notes,template};
 }
 function exportedCell(files,path,address){
- const cells=[...files[path].matchAll(/<c\b[^>]*(?:\/>|>[\s\S]*?<\/c>)/gi)];
+ const cells=[...files[path].matchAll(/<c\b[^>]*?(?:\/>|>[\s\S]*?<\/c>)/gi)];
  return cells.find(m=>new RegExp('\\br=["\\x27]'+address+'["\\x27]').test(m[0]))?.[0]||'';
 }
 
