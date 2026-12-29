@@ -16,8 +16,8 @@ function makeStudents(){
   {id:'s7m',classe:'7',turma:'A',sexo:'M',periodo:'Manhã',tipoSala:'Sala normal',formacao:'Regular',curso:'Ciências'},
   {id:'s7f',classe:'7',turma:'A',sexo:'F',_desistidoTri:2},
   {id:'s7f2',classe:'7',turma:'A',sexo:'F'},
-  {id:'s7b',classe:'7',turma:'B',sexo:'M'},
-  {id:'s9m',classe:'9',turma:'B',sexo:'M',obs:'TRANSFERIDA'},
+  {id:'s7b',classe:'7',turma:'B',sexo:'M',periodo:'Manhã'},
+  {id:'s9m',classe:'9',turma:'B',sexo:'M',periodo:'Manhã',obs:'TRANSFERIDA'},
   {id:'eja1f',classe:'EJA1',turma:'C',sexo:'F',periodo:'Noite'}
  ];
 }
@@ -152,27 +152,29 @@ test('agrega todas as classes mesmo quando _estDataAtual contém apenas uma turm
  assert.ok(result.groups.some(g=>g.classCode==='EJA1'&&g.turma==='C'));
 });
 
-test('mantém alunos em recurso separados dos reprovados e exporta-os como sem aprovação',async()=>{
+test('a situação anual de recurso não altera a classificação da pauta trimestral',async()=>{
  const h=createHarness();
- const resource={id:'s9r',classe:'9',turma:'C',sexo:'M'};
+ const resource={id:'s9r',classe:'9',turma:'C',sexo:'M',periodo:'Manhã'};
  h.students.push(resource);
  h.notes.push(...disciplines.map(d=>({id:'s9r__'+d+'__2025_2026',alunoId:'s9r',disciplina:d,anoLectivo:year,mt1:12,mt2:12,mt3:12})));
  h.context.calcSit=a=>a.id==='s9r'?'Recurso':'Transita';
  const result=await h.api.computeAll();
  const group=result.groups.find(g=>g.classCode==='9'&&g.turma==='C');
- assert.equal(group.statistics[2].counts.review.M,1);
- assert.equal(group.statistics[2].counts.failed.M,0);
+ assert.equal(group.statistics[2].counts.review.M,0);
+ assert.equal(group.statistics[2].counts.approved.M,1);
+ assert.equal(group.statistics[2].failed?.M||0,0);
  assert.equal(group.statistics[2].evaluated.M,1);
  assert.equal(group.statistics[2].enrolled.M,1);
  await h.api.save();
  const savedGroup=h.persisted.rows[0].dados.find(g=>g.classe==='9'&&g.turma==='C');
- assert.equal(savedGroup.trimestres[2].em_recurso.MF,1);
- assert.equal(savedGroup.trimestres[2].reprovados.MF,0);
+ assert.equal(savedGroup.trimestres[2].em_recurso.MF,0);
+ assert.equal(savedGroup.trimestres[2].aprovados.MF,1);
  await h.api.exportExcel();
  const zip=await JSZip.loadAsync(await h.output.blob.arrayBuffer());
  const workbook=await zip.file('xl/workbook.xml').async('string'),rels=await zip.file('xl/_rels/workbook.xml.rels').async('string');
  const dataXml=await zip.file(resolveTestSheetPath(workbook,rels,'Dados')).async('string');
- assert.match(exportedCell(dataXml,'AP7'),/<v>1<\/v>/,'O modelo oficial recebe Recurso em S/APROV/REPROVADOS, sem o classificar como aprovado.');
+ assert.match(exportedCell(dataXml,'AN7'),/<v>1<\/v>/,'A pauta do trimestre envia o aprovado para C/APROV.');
+ assert.match(exportedCell(dataXml,'AP7'),/<v>0<\/v>/,'A situação anual de recurso não é importada para S/APROV.');
 });
 
 test('contabiliza sexo desconhecido no MF sem o converter em Masculino',async()=>{
@@ -236,7 +238,7 @@ test('guarda somente agregados por ano lectivo no Supabase',async()=>{
  assert.equal(row.dados.length,4);
  const groupA=row.dados.find(x=>x.classe==='7'&&x.turma==='A');
  assert.deepEqual(JSON.parse(JSON.stringify(groupA.matriculados)),{MF:3,F:2});
- assert.deepEqual(JSON.parse(JSON.stringify(groupA.trimestres[0].aprovados)),{MF:3,F:2});
+ assert.deepEqual(JSON.parse(JSON.stringify(groupA.trimestres[0].aprovados)),{MF:2,F:1});
  assert.ok(!JSON.stringify(row.dados).includes('s7m'));
  assert.equal(h.persisted.upsertOptions.onConflict,'ano_lectivo');
 });
@@ -309,7 +311,7 @@ test('recusa exportar uma turma com turnos incompatíveis',async()=>{
 
 test('recusa classes que não existem no modelo oficial',async()=>{
  const h=createHarness();
- h.students.push({id:'unsupported',classe:'6',turma:'A',sexo:'M'});
+ h.students.push({id:'unsupported',classe:'6',turma:'A',sexo:'M',periodo:'Manhã'});
  let error=null;try{await h.api.exportExcel();}catch(e){error=e;}
  assert.ok(error);
  assert.match(error.message,/não existe no modelo XLSM oficial/);
