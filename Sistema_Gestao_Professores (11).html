@@ -161,7 +161,7 @@ function matchP(name){
  const allProfiles=(Array.isArray(DB.profs)?DB.profs:[]).filter(p=>p&&p.nome);
  const allFT=(Array.isArray(DB.forcaTrabalho)?DB.forcaTrabalho:[])
   .filter(ft=>ft&&ft.ativo!==false&&ft.nome&&
-   (!ft.grupo||ft.grupo==='Professores frente ao aluno'||ft.grupo==='Professores sem horários'));
+   (!ft.grupo||forcaNorm(ft.grupo).includes('professor')));
 
  const resolveProfile=ft=>{
   if(ft&&ft.operacionalProfessorId){
@@ -183,7 +183,12 @@ function matchP(name){
 
  // 1) Nome completo exacto na Força de Trabalho.
  const exactFT=allFT.filter(ft=>forcaNorm(ft.nome)===key);
- if(exactFT.length===1)return resolveProfile(exactFT[0]);
+ if(exactFT.length===1){
+  const exactProfile=resolveProfile(exactFT[0]);
+  if(exactProfile)return exactProfile;
+  // Se a ligação operacional estiver incompleta, não interromper a pesquisa:
+  // o fallback pelo nome no cadastro ainda pode localizar o perfil correcto.
+ }
  if(exactFT.length>1)return null;
 
  // 2) Correspondência aproximada forte na Força de Trabalho, sem aceitar empates.
