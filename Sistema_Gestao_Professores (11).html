@@ -868,7 +868,7 @@ const MAPK=s=>s.key;
 function mk(wb,s,C){if(s.key==='dt')return composeDT(TPLW,wb,C,s.rows);if(s.key==='hor')return composeH(TPLW,wb,s.list,C);if(s.key)return compose(TPLW,wb,s.key,(s.tr||s.rows).filter(r=>r.sep||!r.x),C,null,s.ex);fill(wb,s,s.name)}
 const CTX=()=>({ano:DB.ano,col:DB.cfg.col,cfg:DB.cfg});
 function decodeTemplateBase64(){
- const raw=String(TB64||'').replace(/\\s+/g,'').replace(/-/g,'+').replace(/_/g,'/').replace(/=+$/,'');
+ const raw=String(TB64||'').replace(/\s+/g,'').replace(/-/g,'+').replace(/_/g,'/').replace(/=+$/,'');
  if(!raw||raw.length%4===1)throw new Error('O conteúdo Base64 do modelo Excel está incompleto ou inválido.');
  const normalized=raw+'='.repeat((4-raw.length%4)%4);
  try{return atob(normalized)}catch(e){throw new Error('A codificação Base64 do modelo Excel é inválida: '+(e&&e.message||String(e)))}
