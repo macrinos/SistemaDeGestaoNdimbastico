@@ -784,6 +784,7 @@ test('a autenticação preserva perfis funcionais sem os converter em professore
   assert.match(app, /const isAdminVip = isAdmin && isVip/, 'O acesso à secção de Administração exige perfil admin e estatuto VIP.');
   assert.match(app, /if \(name === 'users' && \(!isAdmin \|\| !isVip\)\)/, 'A navegação directa bloqueia Gestão de Utilizadores para qualquer perfil que não seja Admin VIP.');
   assert.match(app, /if \(tab === 'users' && !isAdminVip\)/, 'A aba Gestão de Utilizadores fica oculta para perfis que não sejam Admin VIP.');
+  assert.match(app, /if \(!isAdminVip && tabUsersPane && tabUsersPane\.classList\.contains\('active'\)\) \{\s*showTab\('dashboard'\);/, 'Uma sessão sem estatuto VIP é retirada da aba users se esta já estiver aberta.');
   assert.match(app, /if \(n === 'users' && !isAdminVip\) return;/, 'O carregamento do conteúdo de Gestão de Utilizadores também exige Admin VIP.');
   assert.match(app, /async function loadUsers\(options=\{\}\) \{\s*if \(!currentUser \|\| currentUser\.role !== 'admin' \|\| !isVip\) return;/, 'A função de leitura da Gestão de Utilizadores não pode ser chamada por administradores não VIP.');
   assert.match(app, /function _carregarTab\(n\) \{[\s\S]*?if \(n === 'users' && !isAdminVip\) return;/, 'O carregador interno também bloqueia a aba users sem estatuto VIP.');
