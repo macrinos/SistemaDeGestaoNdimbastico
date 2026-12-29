@@ -13,7 +13,7 @@ const disciplines=['Português','Matemática','Biologia'];
 
 function makeStudents(){
  return [
-  {id:'s7m',classe:'7',turma:'A',sexo:'M',periodo:'Manhã'},
+  {id:'s7m',classe:'7',turma:'A',sexo:'M',periodo:'Manhã',tipoSala:'Sala normal',formacao:'Regular',curso:'Ciências'},
   {id:'s7f',classe:'7',turma:'A',sexo:'F',_desistidoTri:2},
   {id:'s7f2',classe:'7',turma:'A',sexo:'F'},
   {id:'s7b',classe:'7',turma:'B',sexo:'M'},
@@ -206,7 +206,7 @@ test('preenche o pacote XLSM original sem reconstruir o livro e preserva VBA, f�
  const sourceXml=await outputZip.file(sourcePath).async('string');
  assert.match(exportedCell(dataXml,'B4'),/<t xml:space="preserve">7ª Classe<\/t>/);
  assert.match(exportedCell(dataXml,'C4'),/<t xml:space="preserve">A<\/t>/);
- assert.match(exportedCell(dataXml,'D4'),/<t xml:space="preserve">Diurno<\/t>/);
+ assert.match(exportedCell(dataXml,'D4'),/<t xml:space="preserve">Diurno<\/t>/);\n assert.match(exportedCell(dataXml,'E4'),/<t xml:space="preserve">Sala normal<\/t>/);\n assert.match(exportedCell(dataXml,'F4'),/<t xml:space="preserve">Regular<\/t>/);\n assert.match(exportedCell(dataXml,'G4'),/<t xml:space="preserve">Ciências<\/t>/);
  assert.match(exportedCell(dataXml,'A4'),/<f>IF\(B4="","",ROW\(A4\)-3\)<\/f>/,'A numeração automática da coluna A deve permanecer intacta.');
  assert.match(exportedCell(dataXml,'D7'),/<t xml:space="preserve">Nocturno<\/t>/);
  assert.match(exportedCell(dataXml,'H4'),/<v>3<\/v>/);
