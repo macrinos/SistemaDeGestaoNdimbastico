@@ -46,7 +46,19 @@ function createHarness(){
  const persisted={rows:[],upsertOptions:null};
  const output={blob:null,filename:null,clicked:false,templateUrl:null};
  const document={readyState:'loading',addEventListener(){},getElementById(){return null},createElement(){return {style:{},click(){output.clicked=true;},remove(){},set download(v){output.filename=v;},set href(v){}}},body:{appendChild(){}},head:{appendChild(){}}};
- const context={console:{log(){},warn(){},error(){}},document,URL:{createObjectURL(blob){output.blob=blob;return 'blob:statistics';},revokeObjectURL(){}},setTimeout:fn=>fn(),Date,Map,Set,Promise,Number,String,Array,Object,Math,JSON,RegExp,Blob,JSZip,fetch:async url=>{output.templateUrl=url;return {ok:true,arrayBuffer:async()=>templateBytes.buffer.slice(templateBytes.byteOffset,templateBytes.byteOffset+templateBytes.byteLength)};},S:{ano:year},currentUser:{id:'admin-1'},dbByIdx:async(store,index,value)=>store==='alunos'?students:notes.filter(n=>n.alunoId===value),getAllNotasAno:async()=>notes,_buildNotasMap:arr=>new Map(arr.map(n=>[n.id,n])),_sgeDiscsResultado:a=>a.classe==='EJA1'?['Português','Matemática']:disciplines,getN_map:(map,id,disc,yr)=>map.get(id+'__'+disc+'__'+String(yr).replace('/','_'))||{},calcMT:(mac,npt)=>Math.round(((Number(mac)||0)+(Number(npt)||0))/2),calcMFD:(a,b,c)=>{const vals=[a,b,c].filter(v=>v!==null&&v!==undefined&&v!=='').map(Number);return vals.length?Math.round(vals.reduce((x,y)=>x+y,0)/3):null;},calcSit:(a,m,y)=>{const dd=a.classe==='EJA1'?['Português','Matemática']:disciplines;return dd.some(d=>{const n=context.getN_map(m,a.id,d,y),v=context.calcMFD(n.mt1,n.mt2,n.mt3);return v===null||v<10;})?'Não Transita':'Transita';},_SB:{_clientWrite:{from(table){assert.equal(table,'estatisticas_escolares');return {upsert:async(row,opts)=>{persisted.rows.push(row);persisted.upsertOptions=opts;return {error:null};}};}}},toast(){}};
+ const context={console:{log(){},warn(){},error(){}},document,URL:{createObjectURL(blob){output.blob=blob;return 'blob:statistics';},revokeObjectURL(){}},setTimeout:fn=>fn(),Date,Map,Set,Promise,Number,String,Array,Object,Math,JSON,RegExp,Blob,JSZip,fetch:async url=>{output.templateUrl=url;return {ok:true,arrayBuffer:async()=>templateBytes.buffer.slice(templateBytes.byteOffset,templateBytes.byteOffset+templateBytes.byteLength)};},S:{ano:year},currentUser:{id:'admin-1'},dbByIdx:async(store,index,value)=>store==='alunos'?students:notes.filter(n=>n.alunoId===value),getAllAlunosAno:async()=>students,getAllNotasAno:async()=>notes,_buildNotasMap:arr=>new Map(arr.map(n=>[n.id,n])),_sgeDiscsPautaTrimestral:a=>a.classe==='EJA1'||a.classe==='EJA2'?disciplines.filter(d=>d!=='Ed. Física'):disciplines,_sgeDiscsResultado:a=>a.classe==='EJA1'?['Português','Matemática']:disciplines,getN_map:(map,id,disc,yr)=>map.get(id+'__'+disc+'__'+String(yr).replace('/','_'))||{},calcMT:(mac,npt)=>Math.round(((Number(mac)||0)+(Number(npt)||0))/2),calcMFD:(a,b,c)=>{const vals=[a,b,c].filter(v=>v!==null&&v!==undefined&&v!=='').map(Number);return vals.length?Math.round(vals.reduce((x,y)=>x+y,0)/3):null;},calcSit:(a,m,y)=>{const dd=a.classe==='EJA1'?['Português','Matemática']:disciplines;return dd.some(d=>{const n=context.getN_map(m,a.id,d,y),v=context.calcMFD(n.mt1,n.mt2,n.mt3);return v===null||v<10;})?'Não Transita':'Transita';},_SB:{_clientWrite:{from(table){assert.equal(table,'estatisticas_escolares');return {upsert:async(row,opts)=>{persisted.rows.push(row);persisted.upsertOptions=opts;return {error:null};}};}}},toast(){}};
+ context._sgeClassificarAlunoPautaTrimestral=(a,map,tri,yr,dd)=>{
+  if(a&&a._desistidoTri)return 'dropout';
+  let negatives=0,portuguese=false,mathematics=false;
+  (dd||context._sgeDiscsPautaTrimestral(a)).forEach(d=>{
+   const n=context.getN_map(map,a.id,d,yr),raw=n['mt'+tri],value=raw===null||raw===undefined||raw===''?null:Number(raw);
+   if(value!==null&&Number.isFinite(value)&&value>=10)return;
+   negatives++;
+   if(d==='Português'||d==='Língua Portuguesa')portuguese=true;
+   if(d==='Matemática')mathematics=true;
+  });
+  return negatives>=3||(portuguese&&mathematics)?'failed':'approved';
+ };
  context.window=context;vm.runInNewContext(source,context,{filename:'statistics-school-report.js'});
  return {api:context.SGEStatistics,context,persisted,output,students,notes,templateBytes};
 }
@@ -85,30 +97,30 @@ test('aplica MAC/NPT também ao resultado final da classe de exame',()=>{
  assert.equal(h.api.classifyStudent(a,3,notes,year),'approved');
 });
 
-test('usa MAC/NPT quando MT está vazio',()=>{
+test('a pauta trimestral ignora MAC/NPT quando MT está vazio',()=>{
  const h=createHarness(),a={id:'mac',classe:'7',turma:'A',sexo:'M'};
- const notes=disciplines.map((d,i)=>({id:'mac__'+d+'__2025_2026',alunoId:'mac',disciplina:d,anoLectivo:year,mt1:null,mac1:i<2?8:12,npt1:i<2?8:12}));
+ h.context._sgeDiscsPautaTrimestral=()=>['Biologia','Física','Química'];
+ const notes=['Biologia','Física','Química'].map(d=>({id:'mac__'+d+'__2025_2026',alunoId:'mac',disciplina:d,anoLectivo:year,mt1:null,mac1:12,npt1:12}));
  assert.equal(h.api.classifyStudent(a,1,notes,year),'failed');
 });
 
-test('considera desistente quem não tem notas em todas as disciplinas quando o currículo tem menos de cinco',()=>{
+test('a falta de notas não substitui a marcação oficial de desistência da pauta',()=>{
  const h=createHarness();
  const eja1={id:'eja1-empty',classe:'EJA1',turma:'A',sexo:'F'};
  const eja1OneMissing=[
   {id:'eja1-one__Português__2025_2026',alunoId:'eja1-one',disciplina:'Português',anoLectivo:year,mt1:12}
  ];
- assert.equal(h.api.classifyStudent(eja1,1,[],year),'dropout');
+ assert.equal(h.api.classifyStudent(eja1,1,[],year),'failed');
  assert.equal(h.api.classifyStudent({id:'eja1-one',classe:'EJA1',turma:'A',sexo:'F'},1,eja1OneMissing,year),'approved');
  assert.equal(h.api.classifyStudent({id:'eja2-empty',classe:'EJA2',turma:'A',sexo:'F'},1,[],year),'failed');
- assert.match(appSource,/dd2\.length>0&&semNota>=Math\.min\(5,dd2\.length\)/);
- assert.match(modelSource,/dd\.length>0&&missing>=Math\.min\(5,dd\.length\)/);
+ assert.match(appSource,/function _sgeClassificarAlunoPautaTrimestral/);
 });
 
-test('aplica desistência a partir do trimestre marcado e não retroactivamente',()=>{
+test('a estatística respeita exactamente a marcação de desistência da pauta trimestral',()=>{
  const h=createHarness(),a={id:'marked',classe:'7',turma:'A',sexo:'F',_desistidoTri:2};
  const notes=disciplines.map(d=>({id:'marked__'+d+'__2025_2026',alunoId:'marked',disciplina:d,anoLectivo:year,mt1:12,mt2:12,mt3:12}));
  const map=h.context._buildNotasMap(notes);
- assert.equal(h.api.classifyStudent(a,1,map,year),'approved');
+ assert.equal(h.api.classifyStudent(a,1,map,year),'dropout');
  assert.equal(h.api.classifyStudent(a,2,map,year),'dropout');
  assert.equal(h.api.classifyStudent(a,3,map,year),'dropout');
 });
@@ -123,11 +135,11 @@ test('transferência e falecimento só afectam o período final quando não há 
  assert.equal(h.api.classifyStudent(deceased,3,map,year),'deceased');
 });
 
-test('classificação final da 9.ª Classe usa o resultado oficial de exame/recurso',()=>{
+test('a classificação da 9.ª Classe segue a pauta do trimestre e não a situação anual',()=>{
  const h=createHarness(),a={id:'exam',classe:'9',turma:'A',sexo:'M',official:'Recurso'};
  h.context.calcSit=()=>a.official;
  const notes=disciplines.map(d=>({id:'exam__'+d+'__2025_2026',alunoId:'exam',disciplina:d,anoLectivo:year,mt1:12,mt2:12,mt3:12}));
- assert.equal(h.api.classifyStudent(a,3,notes,year),'review');
+ assert.equal(h.api.classifyStudent(a,3,notes,year),'approved');
 });
 
 test('agrega todas as classes mesmo quando _estDataAtual contém apenas uma turma',async()=>{
@@ -273,7 +285,18 @@ test('preenche o pacote XLSM original sem reconstruir o livro e preserva VBA, f�
  assert.equal(rels,originalRels);
  const otherPath=resolveTestSheetPath(workbook,rels,'I Trimestre');
  const originalOtherPath=resolveTestSheetPath(originalWorkbook,originalRels,'I Trimestre');
- assert.equal(await outputZip.file(otherPath).async('string'),await originalZip.file(originalOtherPath).async('string'),'As restantes folhas devem permanecer byte a byte iguais.');
+ const outputFirst=await outputZip.file(otherPath).async('string');
+ const originalFirst=await originalZip.file(originalOtherPath).async('string');
+ assert.match(exportedCell(outputFirst,'I30'),/<f>SUMIFS\(Dados!H:H,Dados!\$B:\$B,\$D30,Dados!\$D:\$D,"Diurno"\)<\/f>/,'7.ª Classe diurna agrega dados do SGE sem depender da formação preenchida.');
+ assert.match(exportedCell(outputFirst,'I34'),/<f>SUMIFS\(Dados!H:H,Dados!\$B:\$B,\$D34,Dados!\$D:\$D,"Nocturno"\)<\/f>/,'7.ª Classe nocturna agrega dados do SGE sem depender da formação preenchida.');
+ assert.equal(exportedCell(outputFirst,'I13'),exportedCell(originalFirst,'I13'),'As fórmulas gerais do modelo são preservadas.');
+ const originalSecond=await originalZip.file(resolveTestSheetPath(originalWorkbook,originalRels,'II Trimestre')).async('string');
+ const outputSecond=await outputZip.file(resolveTestSheetPath(workbook,rels,'II Trimestre')).async('string');
+ assert.match(exportedCell(outputSecond,'I30'),/<f>SUMIFS\(Dados!X:X,Dados!\$B:\$B,\$D30,Dados!\$D:\$D,"Diurno"\)<\/f>/);
+ const originalThird=await originalZip.file(resolveTestSheetPath(originalWorkbook,originalRels,'III Trimestre')).async('string');
+ const outputThird=await outputZip.file(resolveTestSheetPath(workbook,rels,'III Trimestre')).async('string');
+ assert.match(exportedCell(outputThird,'I30'),/<f>SUMIFS\(Dados!AN:AN,Dados!\$B:\$B,\$D30,Dados!\$D:\$D,"Diurno"\)<\/f>/);
+ assert.equal(exportedCell(outputThird,'I13'),exportedCell(originalThird,'I13'),'As fórmulas de outras classes mantêm-se intactas.');
  assert.doesNotMatch(source,/XLSX\.write|XLSX\.read/);
 });
 test('recusa exportar uma turma com turnos incompatíveis',async()=>{
