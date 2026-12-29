@@ -1414,12 +1414,12 @@ show();
   let pending=false,localDirty=false;
   try{pending=localStorage.getItem(PENDING_KEY)==='1';localDirty=localStorage.getItem(LOCAL_DIRTY_KEY)==='1'}catch(_){}
   if(pending||localDirty||rosterHasOperationalData(DB)){
-   status('A recuperação automática da MCN foi suspensa para preservar dados locais ou alterações pendentes.');
+   status('A recuperação inicial da MCN foi suspensa para preservar dados locais ou alterações pendentes.');
    return false;
   }
   try{
    status('A verificar se a nova base já contém professores…');
-   await validateRemoteAccess();
+   // A sessão e a geração já foram validadas pelo clique explícito em ☁️ Sync.
    await assertTeacherVipSession(client,'base de destino');
    const targetResult=await invoke('get_teacher_roster');
    const targetRoster=targetResult&&targetResult.roster;
@@ -1432,10 +1432,12 @@ show();
      return false;
     }
    }
+   if(!window.confirm('A nova base ainda não contém a lista central de professores. Pretende recuperar agora os professores, horários, atribuições e definições da base MCN? A recuperação não transporta identificadores de contas Auth e não altera as contas existentes.')){
+    throw new Error('Recuperação inicial cancelada. A nova base permanece intacta.');
+   }
    const sourceRoster=await readMcnTeacherRoster();
    if(!sourceRoster||!Array.isArray(sourceRoster.profs)||sourceRoster.profs.length===0){
-    status('A MCN não devolveu registos de professores para recuperar. A nova base permanece intacta.');
-    return false;
+    throw new Error('A MCN não devolveu registos de professores para recuperar. A nova base permanece intacta.');
    }
    const imported=JSON.parse(JSON.stringify(sourceRoster));
    imported.profs=imported.profs.map(teacher=>{
@@ -1468,8 +1470,8 @@ show();
    status('✓ '+DB.profs.length+' professores e respectivos horários, atribuições, direcções de turma e restantes dados foram recuperados da MCN.');
    return true;
   }catch(error){
-   status('A recuperação automática da MCN não foi concluída: '+(error&&error.message||String(error)),true);
-   return false;
+   status('A recuperação inicial da MCN não foi concluída: '+(error&&error.message||String(error)),true);
+   throw error;
   }
  }
  async function saveRemote(options){
@@ -1678,6 +1680,11 @@ show();
   try{
    status('A validar a base activa, a sessão e a segurança no Supabase…');
    await validateRemoteAccess();
+   const restoredFromMcn=await autoRestoreTeacherRosterFromMCN();
+   if(restoredFromMcn){
+    alert('Sincronização concluída: a lista inicial de professores foi recuperada da MCN para a nova base.');
+    return;
+   }
    const refreshed=await refreshRemote({manual:true});
    if(!refreshed)throw new Error('Não foi possível consultar e validar a lista central. Nenhum dado foi enviado.');
    await saveRemote({manual:true});
@@ -1690,7 +1697,7 @@ show();
    if(!nextConfig||String(nextConfig.projectId)!==ACTIVE_PROJECT_ID||nextConfig.supabaseUrl!==ACTIVE_PROJECT_CONFIG.supabaseUrl||nextConfig.supabaseAnonKey!==ACTIVE_PROJECT_CONFIG.supabaseAnonKey)location.reload();
   }
  });
- start().then(()=>autoRestoreTeacherRosterFromMCN()).catch(e=>gate(e.message||String(e)));
+ start().catch(e=>gate(e.message||String(e)));
 })();
 </script>
 </body></html>
