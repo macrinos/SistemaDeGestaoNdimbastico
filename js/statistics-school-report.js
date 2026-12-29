@@ -576,15 +576,15 @@ function updateTemplateCells(xml,updates){
  return updated;
 }
 function clearLiteralNumericCells(xml){
- return xml.replace(/<c\\b[^>]*>([\\s\\S]*?)<\\/c>/gi,(cell,body)=>{
-  if(/<f\\b/i.test(body))return cell;
-  return cell.replace(/<v>\\s*-?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[Ee][+-]?\\d+)?\\s*<\\/v>/i,'');
+ return xml.replace(/<c\b[^>]*>([\s\S]*?)<\/c>/gi,(cell,body)=>{
+  if(/<f\b/i.test(body))return cell;
+  return cell.replace(/<v>\s*-?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?\s*<\/v>/i,'');
  });
 }
 function clearFormulaCachedValues(xml){
- return xml.replace(/<c\\b[^>]*>([\\s\\S]*?)<\\/c>/gi,(cell,body)=>{
-  if(!/<f\\b/i.test(body))return cell;
-  return cell.replace(/<v>[\\s\\S]*?<\\/v>/i,'<v></v>');
+ return xml.replace(/<c\b[^>]*>([\s\S]*?)<\/c>/gi,(cell,body)=>{
+  if(!/<f\b/i.test(body))return cell;
+  return cell.replace(/<v>[\s\S]*?<\/v>/i,'<v></v>');
  });
 }
 function alignCycleFormulaFilters(xml){
