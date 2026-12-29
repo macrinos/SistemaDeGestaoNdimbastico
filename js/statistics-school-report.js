@@ -427,6 +427,24 @@ function xmlAttribute(tag,name){
  const match=tag.match(new RegExp('(?:^|\\s)'+name+'=["\\x27]([^"\\x27]*)["\\x27]','i'));
  return match?match[1]:'';
 }
+function setXmlAttribute(tag,name,value){
+ const pattern=new RegExp('\\s+'+name+'=(["\\x27])[^"\\x27]*\\1','i');
+ if(pattern.test(tag))return tag.replace(pattern,' '+name+'="'+value+'"');
+ return tag.replace(/\/?>$/,' '+name+'="'+value+'"$&');
+}
+function enableTemplateRecalculation(workbookXml){
+ const match=workbookXml.match(/<calcPr\b[^>]*(?:\/>|>[\s\S]*?<\/calcPr>)/i);
+ if(match){
+  const openEnd=match[0].indexOf('>')+1,open=match[0].slice(0,openEnd);
+  const updatedOpen=['calcMode','fullCalcOnLoad','forceFullCalc'].reduce((tag,name)=>setXmlAttribute(tag,name,name==='calcMode'?'auto':'1'),open);
+  return workbookXml.slice(0,match.index)+updatedOpen+match[0].slice(openEnd)+workbookXml.slice(match.index+match[0].length);
+ }
+ const calcPr='<calcPr calcMode="auto" fullCalcOnLoad="1" forceFullCalc="1"/>';
+ const extIndex=workbookXml.search(/<extLst\b/i),closeIndex=workbookXml.search(/<\/workbook>/i);
+ const index=extIndex>=0?extIndex:closeIndex;
+ if(index<0)throw new Error('O XML principal do modelo XLSM está incompleto.');
+ return workbookXml.slice(0,index)+calcPr+workbookXml.slice(index);
+}
 function resolveWorksheetPath(workbookXml,relationshipsXml,sheetName){
  const sheets=[...workbookXml.matchAll(/<sheet\b[^>]*\/?>/gi)];
  const sheet=sheets.map(match=>match[0]).find(tag=>xmlAttribute(tag,'name')===sheetName);
@@ -590,6 +608,7 @@ async function prepareTemplateArchive(zip,data){
  sourceXml=updateTemplateCells(sourceXml,{I1:data.year});
  zip.file(dataPath,dataXml);
  zip.file(sourcePath,sourceXml);
+ zip.file('xl/workbook.xml',enableTemplateRecalculation(workbookXml));
  return {groups:groups.length,capacity,dataPath,sourcePath};
 }
 async function exportExcel(data){
