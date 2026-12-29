@@ -173,33 +173,46 @@ test('contabiliza sexo desconhecido no MF sem o converter em Masculino',async()=
  assert.equal(group.statistics[0].counts.approved.M,0);
 });
 
-test('recalcula os totais da 7.ª, 8.ª e 9.ª Classes quando as notas locais são actualizadas',async()=>{
+test('recalcula e exporta os seis indicadores do I Trimestre para a 7.ª, 8.ª e 9.ª Classes após actualização local',async()=>{
  const h=createHarness();
  await h.api.computeAll();
  for(const cls of ['7','8','9']){
-  const id='fresh-'+cls;
-  h.students.push({id,classe:cls,turma:'Z',sexo:'M',periodo:'Manhã'});
-  disciplines.forEach(d=>h.notes.push({id:id+'__'+d+'__2025_2026',alunoId:id,disciplina:d,anoLectivo:year,mt1:12,mt2:13,mt3:14}));
+  const records=[
+   {id:'fresh-'+cls+'-approved',sexo:'M'},
+   {id:'fresh-'+cls+'-failed',sexo:'F'},
+   {id:'fresh-'+cls+'-dropout',sexo:'M',_desistidoTri:1},
+   {id:'fresh-'+cls+'-deceased',sexo:'F',_falecidoTri:1,obs:'Falecido'}
+  ];
+  records.forEach(a=>h.students.push({...a,classe:cls,turma:'Z',periodo:'Manhã'}));
+  disciplines.forEach(d=>{
+   h.notes.push({id:'fresh-'+cls+'-approved__'+d+'__2025_2026',alunoId:'fresh-'+cls+'-approved',disciplina:d,anoLectivo:year,mt1:12,mt2:13,mt3:14});
+   h.notes.push({id:'fresh-'+cls+'-failed__'+d+'__2025_2026',alunoId:'fresh-'+cls+'-failed',disciplina:d,anoLectivo:year,mt1:8,mt2:8,mt3:8});
+  });
  }
  const refreshed=await h.api.computeAll();
  for(const cls of ['7','8','9']){
   const group=refreshed.groups.find(g=>g.classCode===cls&&g.turma==='Z');
   assert.ok(group,'A turma de teste da '+cls+'.ª Classe deve ser incluída.');
-  assert.equal(group.statistics[0].enrolled.M,1,'Matriculados da '+cls+'.ª Classe actualizados.');
-  assert.equal(group.statistics[0].evaluated.M,1,'Avaliados da '+cls+'ª Classe actualizados.');
-  assert.equal(group.statistics[0].counts.approved.M,1,'Aprovados da '+cls+'ª Classe actualizados.');
-  assert.equal(group.statistics[0].counts.failed.M,0);
-  assert.equal(group.statistics[0].counts.dropout.M,0);
-  assert.equal(group.statistics[0].counts.deceased.M,0);
+  const first=group.statistics[0];
+  assert.equal(first.enrolled.M+first.enrolled.F,4,'Matriculados da '+cls+'.ª Classe actualizados.');
+  assert.equal(first.evaluated.M+first.evaluated.F,2,'Avaliados da '+cls+'.ª Classe actualizados.');
+  assert.equal(first.counts.approved.M,1);
+  assert.equal(first.counts.failed.F,1);
+  assert.equal(first.counts.dropout.M,1);
+  assert.equal(first.counts.deceased.F,1);
  }
  await h.api.exportExcel();
  const zip=await JSZip.loadAsync(await h.output.blob.arrayBuffer());
  const workbook=await zip.file('xl/workbook.xml').async('string'),rels=await zip.file('xl/_rels/workbook.xml.rels').async('string');
  const dataXml=await zip.file(resolveTestSheetPath(workbook,rels,'Dados')).async('string');
- assert.match(exportedCell(dataXml,'H6'),/<v>1<\/v>/,'A 7.ª Classe actualizada deve chegar à coluna de aprovados do I Trimestre.');
- assert.match(exportedCell(dataXml,'H7'),/<v>1<\/v>/,'A 8.ª Classe actualizada deve chegar à coluna de aprovados do I Trimestre.');
- assert.match(exportedCell(dataXml,'H9'),/<v>1<\/v>/,'A 9.ª Classe actualizada deve chegar à coluna de aprovados do I Trimestre.');
+ for(const row of [6,7,9]){
+  assert.match(exportedCell(dataXml,'H'+row),/<v>1<\\/v>/,'C/APROV. MF deve ser exportado.');
+  assert.match(exportedCell(dataXml,'J'+row),/<v>1<\\/v>/,'S/APROV. MF deve ser exportado.');
+  assert.match(exportedCell(dataXml,'L'+row),/<v>1<\\/v>/,'DESISTIDOS MF deve ser exportado.');
+  assert.match(exportedCell(dataXml,'N'+row),/<v>1<\\/v>/,'FALECIDOS MF deve ser exportado.');
+ }
 });
+
 
 test('guarda somente agregados por ano lectivo no Supabase',async()=>{
  const h=createHarness(),saved=await h.api.save();
