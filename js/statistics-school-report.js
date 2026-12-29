@@ -590,12 +590,19 @@ function clearFormulaCachedValues(xml){
 function alignCycleFormulaFilters(xml){
  return xml.replace(/<c\b[^>]*\br=["\x27]([A-Z]+)(30|31|32|34|35|36)["\x27][^>]*>([\s\S]*?)<\/c>/gi,(cell,column,row,body)=>{
   const formula=body.match(/<f\b[^>]*>([\s\S]*?)<\/f>/i);
-  if(!formula||!/SUMIFS\(Dados!/i.test(formula[1]))return cell;
-  const source=formula[1].match(/Dados!([A-Z]+):\1/i);
-  if(!source)return cell;
+  if(!formula)return cell;
   const turn=Number(row)<=32?'Diurno':'Nocturno';
-  const corrected='SUMIFS(Dados!'+source[1]+':'+source[1]+',Dados!$B:$B,$D'+row+',Dados!$D:$D,"'+turn+'")';
-  return cell.replace(formula[0],'<f>'+corrected+'</f>');
+  if(/SUMIFS\(Dados!/i.test(formula[1])){
+   const source=formula[1].match(/Dados!([A-Z]+):\1/i);
+   if(!source)return cell;
+   const corrected='SUMIFS(Dados!'+source[1]+':'+source[1]+',Dados!$B:$B,$D'+row+',Dados!$D:$D,"'+turn+'")';
+   return cell.replace(formula[0],'<f>'+corrected+'</f>');
+  }
+  if(/COUNTIFS\(Dados!/i.test(formula[1])){
+   const corrected=formula[1].replace(/,Dados!\$F:\$F,"[^"]*"/gi,'');
+   return cell.replace(formula[0],'<f>'+corrected+'</f>');
+  }
+  return cell;
  });
 }
 async function prepareTemplateArchive(zip,data){
