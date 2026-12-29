@@ -443,7 +443,7 @@ function resolveWorksheetPath(workbookXml,relationshipsXml,sheetName){
  return parts.join('/');
 }
 function updateTemplateCell(xml,address,value){
- const cells=[...xml.matchAll(/<c\b[^>]*(?:\/>|>[\s\S]*?<\/c>)/gi)];
+ const cells=[...xml.matchAll(/<c\b[^>]*?(?:\/>|>[\s\S]*?<\/c>)/gi)];
  const found=cells.find(match=>xmlAttribute(match[0].slice(0,match[0].indexOf('>')+1),'r')===address);
  if(!found)throw new Error('A célula '+address+' não existe no modelo original; a exportação foi cancelada para preservar a formatação.');
  const full=found[0],openEnd=full.indexOf('>')+1,openTag=full.slice(0,openEnd);
