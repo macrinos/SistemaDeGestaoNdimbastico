@@ -3883,6 +3883,10 @@ function exportHistorico() {
 function applyPermissions() {
   const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
   const isAdminVip = isAdmin && isVip;
+  const tabUsersPane = document.getElementById('tab-users');
+  if (!isAdminVip && tabUsersPane && tabUsersPane.classList.contains('active')) {
+    showTab('dashboard');
+  }
   const effectiveProfileRoles = [currentUser.profileRole,currentUser.role].map(role=>String(role||'').toLowerCase());
   const isAcademicSecretary = effectiveProfileRoles.some(role=>['chefe_secretaria','secretario_administrativo','secretario_pedagogico'].includes(role));
   const isTeacher = String(currentUser.profileRole||currentUser.role||'').toLowerCase() === 'teacher';
