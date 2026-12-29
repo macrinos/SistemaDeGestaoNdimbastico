@@ -859,8 +859,12 @@ function parseXl(ws){
   const endCol=sameRowNext?next.col:col+9;
   const endRow=next&&next.r>r?next.r-1:Infinity;
   let nome=String(marker[1]||'').split(/(?:DISCIPLINA QUE LECCIONA:|HORAS|TEMPOS)/i)[0].trim();
-  if(!nome)nome=String((rows.find(x=>x.r===r)?.cells||[])[col+1]||'').trim();
-  if(!nome)return;
+  if(!nome){
+   const adjacent=String((rows.find(x=>x.r===r)?.cells||[])[col+1]||'').trim();
+   // Não transformar o valor repetido de uma célula-filha mesclada
+   // («NOME DO PROFESSOR:») num nome fictício.
+   if(adjacent&&!/NOME DO PROFESSOR:|DISCIPLINA QUE LECCIONA:/i.test(adjacent))nome=adjacent;
+  }
   const block={nome,disc:'',g:[]};
   let headerAt=-1;
   rows.filter(x=>x.r>r&&x.r<=Math.min(r+12,endRow)).forEach(item=>{
