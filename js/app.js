@@ -2798,40 +2798,53 @@ async function _syncToSupabaseManual(silent) {
     // nesta acção explícita.
     await _flushLogQueue();
 
-    // 2. Enviar primeiro as alterações locais pendentes; notas têm prioridade.
+    // 2. Preparar os dois sentidos da sincronização manual.
     const service = window.SGESync;
     if (!service || typeof service.sincronizarAgora !== 'function' ||
         typeof service.sincronizarTudo !== 'function') {
       throw new Error('O serviço de sincronização manual não está disponível.');
     }
+    const isTeacherSync = !!(currentUser && currentUser.role === 'teacher');
+    const receberDadosRemotos = async () => {
+      let recebido = await service.sincronizarAgora({ manual: true });
+      if (recebido && recebido.requiresBootstrap) {
+        recebido = await service.sincronizarAgora({ manual: true, force: true });
+      }
+      if (!recebido || recebido.ok !== true) {
+        const reason = recebido && recebido.reason === 'offline-or-unavailable'
+          ? 'Não foi possível estabelecer ligação ao Supabase. Os dados já enviados foram preservados.'
+          : recebido && recebido.reason === 'sync-in-progress'
+            ? 'Já existe uma sincronização em curso.'
+            : recebido && recebido.blocked
+              ? 'A validação de segurança não foi concluída. Tente novamente.'
+              : recebido && recebido.reason === 'change-log-backlog'
+                ? 'A recepção foi parcial para proteger o dispositivo. As alterações restantes não foram perdidas; pressione ☁️ Sync novamente para continuar.'
+                : 'A recepção dos dados remotos não foi concluída.';
+        throw new Error(reason);
+      }
+      return recebido;
+    };
+
+    // Professores recebem primeiro o âmbito actualizado do servidor. Isto permite
+    // aplicar alterações de classe/turma e remover filas de escrita que deixaram
+    // de estar autorizadas antes de tentar reenviá-las.
+    if (isTeacherSync) await receberDadosRemotos();
+
+    // 3. Enviar alterações locais pendentes; notas têm prioridade.
     const resultado = await service.sincronizarTudo({ silent: true, pendingOnly: true });
     if (resultado && (resultado.falhas || resultado.offline || resultado.blocked)) {
       throw new Error('Algumas alterações locais não foram confirmadas; continuam guardadas neste dispositivo.');
     }
 
-    // 3. Preservar o envio da fila legada (comunicados/conversas, etc.).
+    // 4. Preservar o envio da fila legada (comunicados/conversas, etc.).
     if (_syncQueue.size) {
       await flushSyncQueue(true, true);
       if (_syncQueue.size) throw new Error('Há registos na fila que não puderam ser confirmados no Supabase.');
     }
 
-    // 4. Só depois de enviar, receber as alterações dos outros dispositivos.
-    let recebido = await service.sincronizarAgora({ manual: true });
-    if (recebido && recebido.requiresBootstrap) {
-      recebido = await service.sincronizarAgora({ manual: true, force: true });
-    }
-    if (!recebido || recebido.ok !== true) {
-      const reason = recebido && recebido.reason === 'offline-or-unavailable'
-        ? 'Não foi possível estabelecer ligação ao Supabase. Os dados já enviados foram preservados.'
-        : recebido && recebido.reason === 'sync-in-progress'
-          ? 'Já existe uma sincronização em curso.'
-          : recebido && recebido.blocked
-            ? 'A validação de segurança não foi concluída. Tente novamente.'
-            : recebido && recebido.reason === 'change-log-backlog'
-              ? 'A recepção foi parcial para proteger o dispositivo. As alterações restantes não foram perdidas; pressione ☁️ Sync novamente para continuar.'
-              : 'A recepção dos dados remotos não foi concluída.';
-      throw new Error(reason);
-    }
+    // Administradores mantêm a ordem anterior; professores já receberam primeiro
+    // para que a cache e as permissões estejam actualizadas antes do envio.
+    if (!isTeacherSync) await receberDadosRemotos();
     try {
       localStorage.setItem(window._sgeProjectStorageKey('sge_sync_secondary_check'), String(Date.now()));
       const historyUserId = String(currentUser && currentUser.id || '').replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -2870,12 +2883,8 @@ async function _syncToSupabaseManual(silent) {
 }
 
 async function syncToSupabase(silent) {
-  // Com sincronização automática activa, o ciclo automático tem sempre
-  // precedência. O clique manual apenas solicita uma execução imediata desse ciclo.
-  if (_getAutoSyncInterval() > 0) {
-    if (!silent) toast('🔄 A sincronização automática está activa; o pedido foi integrado no ciclo automático.', 'info', 3500);
-    return _executarVerificacaoAutoSync(true);
-  }
+  // Um clique explícito em ☁️ Sync deve consultar o servidor imediatamente,
+  // independentemente do intervalo ou do estado da sincronização automática.
   if (_manualSyncInProgress) return;
   _manualSyncInProgress = true;
   try {
@@ -4007,12 +4016,11 @@ function applyPermissions() {
     }
   }
 
-  // FIX: bloqueios de backup/sync apenas para professores (não admins)
+  // O backup continua reservado aos administradores; a sincronização manual
+  // de dados é necessária também nos dispositivos dos professores.
   if (isTeacher) {
     const btnBackup = document.getElementById('btn-backup');
     if (btnBackup) { btnBackup.disabled = true; btnBackup.style.opacity = '0.5'; btnBackup.style.pointerEvents = 'none'; }
-    const btnSyncCloud = document.getElementById('btn-sync-cloud');
-    if (btnSyncCloud) { btnSyncCloud.disabled = true; btnSyncCloud.style.opacity = '0.5'; btnSyncCloud.style.pointerEvents = 'none'; }
     document.querySelectorAll('[id^="btn-print"]').forEach(btn => {
       // As pautas trimestrais seguem as autorizações específicas do Admin VIP.
       // Não aplicar o bloqueio genérico de impressão a uma pauta autorizada.
@@ -16144,12 +16152,13 @@ function aplicarPermissoesParaProfessor() {
   }
   
   const btnSyncCloud = document.getElementById('btn-sync-cloud');
-  if (btnSyncCloud) {
-    if (!permBtns.includes('btn-sync-cloud')) {
-      btnSyncCloud.disabled = true;
-      btnSyncCloud.style.opacity = '0.5';
-      btnSyncCloud.style.pointerEvents = 'none';
-    }
+  // O Sync é uma operação de leitura autorizada por RLS para professores:
+  // não pode ficar dependente da lista de botões de edição configurada pelo admin.
+  if (btnSyncCloud && !(currentUser && currentUser.role === 'teacher') &&
+      !permBtns.includes('btn-sync-cloud')) {
+    btnSyncCloud.disabled = true;
+    btnSyncCloud.style.opacity = '0.5';
+    btnSyncCloud.style.pointerEvents = 'none';
   }
   
   document.querySelectorAll('[id^="btn-print"]').forEach(btn => {
