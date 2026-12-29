@@ -442,17 +442,63 @@ function resolveWorksheetPath(workbookXml,relationshipsXml,sheetName){
  target.split('/').forEach(part=>{if(!part||part==='.')return;if(part==='..')parts.pop();else parts.push(part);});
  return parts.join('/');
 }
+function columnNumberFromCell(address){
+ const letters=String(address||'').match(/^[A-Z]+/i);
+ if(!letters)return 0;
+ return letters[0].toUpperCase().split('').reduce((n,char)=>n*26+char.charCodeAt(0)-64,0);
+}
+function templateCellStyle(xml,address){
+ const column=columnNumberFromCell(address),row=Number(String(address).match(/\d+$/)?.[0]||0);
+ let selected='',distance=Infinity;
+ const cells=[...xml.matchAll(/<c\b[^>]*?(?:\/>|>[\s\S]*?<\/c>)/gi)];
+ cells.forEach(match=>{
+  const open=match[0].slice(0,match[0].indexOf('>')+1),ref=xmlAttribute(open,'r');
+  if(columnNumberFromCell(ref)!==column)return;
+  const style=xmlAttribute(open,'s');
+  if(!style)return;
+  const cellRow=Number(String(ref).match(/\d+$/)?.[0]||0),delta=Math.abs(cellRow-row);
+  if(delta<distance){selected=style;distance=delta;}
+ });
+ if(selected)return selected;
+ const columns=[...xml.matchAll(/<col\b[^>]*\/?>/gi)].map(match=>match[0]);
+ const columnTag=columns.find(tag=>{
+  const min=Number(xmlAttribute(tag,'min')),max=Number(xmlAttribute(tag,'max'));
+  return column>=min&&column<=max;
+ });
+ return columnTag?xmlAttribute(columnTag,'style'):'';
+}
+function makeTemplateCell(address,value,style){
+ let attrs=' r="'+address+'"'+(style?' s="'+style+'"':'');
+ if(typeof value==='number'&&Number.isFinite(value))return '<c'+attrs+'><v>'+String(value)+'</v></c>';
+ attrs+=' t="inlineStr"';
+ return '<c'+attrs+'><is><t xml:space="preserve">'+xmlEscape(value)+'</t></is></c>';
+}
+function insertTemplateCellIntoRow(rowXml,cellXml,address){
+ const openEnd=rowXml.indexOf('>')+1,bodyEnd=rowXml.lastIndexOf('</row>');
+ if(bodyEnd<openEnd)throw new Error('A linha do modelo não está em formato editável.');
+ const body=rowXml.slice(openEnd,bodyEnd),targetColumn=columnNumberFromCell(address);
+ const cells=[...body.matchAll(/<c\b[^>]*?(?:\/>|>[\s\S]*?<\/c>)/gi)];
+ const next=cells.find(match=>{
+  const open=match[0].slice(0,match[0].indexOf('>')+1);
+  return columnNumberFromCell(xmlAttribute(open,'r'))>targetColumn;
+ });
+ const index=next?next.index:body.length;
+ return rowXml.slice(0,openEnd)+body.slice(0,index)+cellXml+body.slice(index)+rowXml.slice(bodyEnd);
+}
 function updateTemplateCells(xml,updates){
- const pending=new Set(Object.keys(updates));
- const updated=xml.replace(/<c\b[^>]*?(?:\/>|>[\s\S]*?<\/c>)/gi,full=>{
-  const openEnd=full.indexOf('>')+1,openTag=full.slice(0,openEnd);
-  const address=xmlAttribute(openTag,'r');
-  if(!pending.has(address))return full;
-  pending.delete(address);
+ const pending=new Map(Object.entries(updates).filter(([,value])=>value!==null&&value!==undefined&&value!==''));
+ const rowCells=new Map();
+ let updated=xml.replace(/<c\b[^>]*?(?:\/>|>[\s\S]*?<\/c>)/gi,full=>{
+  const openEnd=full.indexOf('>')+1,openTag=full.slice(0,openEnd),address=xmlAttribute(openTag,'r');
+  if(!Object.prototype.hasOwnProperty.call(updates,address))return full;
   const body=full.endsWith('/>')?'':full.slice(openEnd,full.lastIndexOf('</c>'));
-  if(/<f(?:\s|>)/i.test(body))throw new Error('A célula '+address+' contém uma fórmula original e não pode ser substituída.');
-  let nextOpen=openTag.replace(/\/>$/,'>').replace(/\s+t=(?:"[^"]*"|'[^']*')/i,'');
   const value=updates[address];
+  if(/<f(?:\s|>)/i.test(body)){
+   if(value===null||value===undefined||value==='')return full;
+   throw new Error('A célula '+address+' contém uma fórmula original e não pode ser substituída.');
+  }
+  pending.delete(address);
+  let nextOpen=openTag.replace(/\/>$/,'>').replace(/\s+t=(?:"[^"]*"|'[^']*')/i,'');
   let inner='';
   if(value!==null&&value!==undefined&&value!==''){
    if(typeof value==='number'&&Number.isFinite(value))inner='<v>'+String(value)+'</v>';
@@ -463,7 +509,50 @@ function updateTemplateCells(xml,updates){
   }
   return '<c'+nextOpen.slice(2,-1)+'>'+inner+'</c>';
  });
- if(pending.size)throw new Error('Célula(s) do modelo original não encontrada(s): '+[...pending].slice(0,5).join(', ')+'. A exportação foi cancelada para preservar a formatação.');
+ if(!pending.size)return updated;
+ const byRow=new Map();
+ for(const [address,value] of pending){
+  const row=Number(String(address).match(/\d+$/)?.[0]||0);
+  if(!row)throw new Error('Referência de célula inválida: '+address+'.');
+  if(!byRow.has(row))byRow.set(row,[]);
+  byRow.get(row).push({address,value,style:templateCellStyle(xml,address)});
+ }
+ const rowTags=[...updated.matchAll(/<row\b[^>]*?(?:\/>|>[\s\S]*?<\/row>)/gi)];
+ const existingRows=new Map();
+ rowTags.forEach(match=>{
+  const open=match[0].slice(0,match[0].indexOf('>')+1),row=Number(xmlAttribute(open,'r'));
+  if(row)existingRows.set(row,match[0]);
+ });
+ const missingRows=[];
+ for(const [row,items] of byRow){
+  items.sort((a,b)=>columnNumberFromCell(a.address)-columnNumberFromCell(b.address));
+  let rowXml=existingRows.get(row);
+  if(rowXml){
+   for(const item of items)rowXml=insertTemplateCellIntoRow(rowXml,makeTemplateCell(item.address,item.value,item.style),item.address);
+   updated=updated.replace(existingRows.get(row),rowXml);
+  }else missingRows.push({row,items});
+ }
+ if(missingRows.length){
+  const sample=rowTags[0]?.[0];
+  if(!sample)throw new Error('O modelo original não contém linhas para inserir os dados.');
+  const sampleOpen=sample.slice(0,sample.indexOf('>')+1).replace(/\/>$/,'>');
+  const rowAttributes=sampleOpen.slice(4,-1).replace(/\s+r=(["'])[^"']*\1/i,'');
+  const newRows=missingRows.sort((a,b)=>a.row-b.row).map(({row,items})=>{
+   const cells=items.map(item=>makeTemplateCell(item.address,item.value,item.style)).join('');
+   return '<row r="'+row+'"'+rowAttributes+'>'+cells+'</row>';
+  });
+  updated=updated.replace(/<sheetData\b[^>]*>([\s\S]*?)<\/sheetData>/i,(whole,body)=>{
+   let result=body;
+   newRows.forEach(rowXml=>{
+    const rowNumber=Number(xmlAttribute(rowXml.slice(0,rowXml.indexOf('>')+1),'r'));
+    const rows=[...result.matchAll(/<row\b[^>]*?(?:\/>|>[\s\S]*?<\/row>)/gi)];
+    const next=rows.find(match=>Number(xmlAttribute(match[0].slice(0,match[0].indexOf('>')+1),'r'))>rowNumber);
+    const index=next?next.index:result.length;
+    result=result.slice(0,index)+rowXml+result.slice(index);
+   });
+   return whole.replace(body,result);
+  });
+ }
  return updated;
 }
 async function prepareTemplateArchive(zip,data){
