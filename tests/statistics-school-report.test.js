@@ -13,7 +13,7 @@ const disciplines=['Português','Matemática','Biologia'];
 
 function makeStudents(){
  return [
-  {id:'s7m',classe:'7',turma:'A',sexo:'M',periodo:'Manhã'},
+  {id:'s7m',classe:'7',turma:'A',sexo:'M',periodo:'Manhã',tipoSala:'Sala normal',formacao:'Regular',curso:'Ciências'},
   {id:'s7f',classe:'7',turma:'A',sexo:'F',_desistidoTri:2},
   {id:'s7f2',classe:'7',turma:'A',sexo:'F'},
   {id:'s7b',classe:'7',turma:'B',sexo:'M'},
@@ -207,6 +207,10 @@ test('preenche o pacote XLSM original sem reconstruir o livro e preserva VBA, f�
  assert.match(exportedCell(dataXml,'B4'),/<t xml:space="preserve">7ª Classe<\/t>/);
  assert.match(exportedCell(dataXml,'C4'),/<t xml:space="preserve">A<\/t>/);
  assert.match(exportedCell(dataXml,'D4'),/<t xml:space="preserve">Diurno<\/t>/);
+ assert.match(exportedCell(dataXml,'E4'),/<t xml:space="preserve">Sala normal<\/t>/);
+ assert.match(exportedCell(dataXml,'F4'),/<t xml:space="preserve">Regular<\/t>/);
+ assert.match(exportedCell(dataXml,'G4'),/<t xml:space="preserve">Ciências<\/t>/);
+ assert.match(exportedCell(dataXml,'A4'),/<f>IF\(B4="","",ROW\(A4\)-3\)<\/f>/,'A numeração automática da coluna A deve permanecer intacta.');
  assert.match(exportedCell(dataXml,'D7'),/<t xml:space="preserve">Nocturno<\/t>/);
  assert.match(exportedCell(dataXml,'H4'),/<v>3<\/v>/);
  assert.match(exportedCell(dataXml,'I4'),/<v>2<\/v>/);
@@ -277,7 +281,7 @@ test('a classificação principal utiliza o motor comum e separa transferidos/fa
 test('a invalidação da cache estatística continua ligada a alterações de alunos e notas',()=>{
  assert.match(appSource,/async function _sgeInvalidateStatisticsCache\(\)/);
  assert.match(appSource,/startsWith\('sge_stats_turma_v2\|'/);
- assert.match(appSource,/if\(store==='alunos'\|\|store==='notas'\)_sgeInvalidateStatisticsCache\(\)/);
+ assert.match(appSource,/if\(store==='alunos'\|\|store==='notas'\)\s*\{\s*if\s*\(!options\s*\|\|\s*options\.skipStatisticsCacheInvalidation\s*!==\s*true\)\s*_sgeInvalidateStatisticsCache\(\);\s*\}/);
 });
 
 test('a aba Estatística carrega SheetJS, JSZip e as versões actualizadas dos módulos',()=>{
