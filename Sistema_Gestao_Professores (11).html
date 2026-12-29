@@ -153,47 +153,60 @@ async function injectShapes(buf,wb){const z=await JSZip.loadAsync(buf);for(let i
 const nz=s=>(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z ]/g,' ').replace(/\s+/g,' ').trim();
 const tk=s=>nz(s).split(' ').filter(t=>t.length>1&&!['de','da','do','dos','das'].includes(t)).map(t=>t.replace('yoleth','yolete').replace('katepa','catepa'));
 function matchP(name){
- // A importação de horários deve reconhecer primeiro o nome canónico do perfil,
- // mesmo quando o professor ainda não tem ligação operacional na Força de Trabalho.
+ // Resolver o nome do horário primeiro contra a lista oficial da Força de Trabalho.
+ // O registo operacional pode conter o nome completo mesmo quando a ligação ao perfil
+ // (operacionalProfessorId) está ausente ou desactualizada.
  const key=forcaNorm(name);
  if(!key)return null;
  const allProfiles=(Array.isArray(DB.profs)?DB.profs:[]).filter(p=>p&&p.nome);
- // A correspondência exacta do nome tem prioridade sobre o campo "função".
- // Esse campo pode estar vazio, desactualizado ou conter uma designação local
- // diferente de "Professor", sem deixar de identificar o mesmo registo.
- const exact=allProfiles.filter(p=>forcaNorm(p.nome)===key);
- if(exact.length===1)return exact[0];
- if(exact.length>1)return null;
- const profiles=allProfiles.filter(p=>{
-  const func=forcaNorm(p.func||'');
-  return !func||func.includes('professor');
- });
+ const allFT=(Array.isArray(DB.forcaTrabalho)?DB.forcaTrabalho:[])
+  .filter(ft=>ft&&ft.ativo!==false&&ft.nome&&
+   (!ft.grupo||ft.grupo==='Professores frente ao aluno'||ft.grupo==='Professores sem horários'));
 
- // Também aceitar a ligação operacional, mas sem exigir que o professor pertença
- // a apenas dois grupos específicos: a ligação ao perfil é a referência principal.
- const linked=[];
- (DB.forcaTrabalho||[]).filter(ft=>ft.ativo!==false&&ft.operacionalProfessorId).forEach(ft=>{
-  const p=profiles.find(x=>String(x.id)===String(ft.operacionalProfessorId));
-  if(!p)return;
-  const score=planNomeScore(name,ft.nome);
-  if(score.hits>=2&&(score.score>=0.8||score.anchors))linked.push({p,score:score.score,hits:score.hits});
- });
- // A pesquisa directa no cadastro é sempre feita, mesmo que existam registos
- // operacionais incompletos; assim um candidato incompleto não bloqueia o fallback.
- profiles.forEach(p=>{
-  const score=planNomeScore(name,p.nome);
-  if(score.hits>=2&&(score.score>=0.8||score.anchors))linked.push({p,score:score.score,hits:score.hits});
- });
- const unique=new Map();
- linked.forEach(x=>{
-  const id=String(x.p.id);
-  const prev=unique.get(id);
-  if(!prev||x.score>prev.score||(x.score===prev.score&&x.hits>prev.hits))unique.set(id,x);
- });
- const candidates=[...unique.values()].sort((a,b)=>b.score-a.score||b.hits-a.hits);
- if(!candidates.length)return null;
- if(candidates.length>1&&candidates[0].score===candidates[1].score&&candidates[0].hits===candidates[1].hits)return null;
- return candidates[0].p;
+ const resolveProfile=ft=>{
+  if(ft&&ft.operacionalProfessorId){
+   const linked=allProfiles.filter(p=>String(p.id)===String(ft.operacionalProfessorId));
+   if(linked.length===1)return linked[0];
+   if(linked.length>1)return null;
+  }
+  if(!ft||!ft.nome)return null;
+  const exact=allProfiles.filter(p=>forcaNorm(p.nome)===forcaNorm(ft.nome));
+  if(exact.length===1)return exact[0];
+  if(exact.length>1)return null;
+  const scored=allProfiles.map(p=>({p,...planNomeScore(ft.nome,p.nome)}))
+   .filter(x=>x.hits>=2&&x.score>=0.8)
+   .sort((a,b)=>b.score-a.score||b.hits-a.hits);
+  if(!scored.length)return null;
+  if(scored.length>1&&scored[0].score===scored[1].score&&scored[0].hits===scored[1].hits)return null;
+  return scored[0].p;
+ };
+
+ // 1) Nome completo exacto na Força de Trabalho.
+ const exactFT=allFT.filter(ft=>forcaNorm(ft.nome)===key);
+ if(exactFT.length===1)return resolveProfile(exactFT[0]);
+ if(exactFT.length>1)return null;
+
+ // 2) Correspondência aproximada forte na Força de Trabalho, sem aceitar empates.
+ const scoredFT=allFT.map(ft=>({ft,...planNomeScore(name,ft.nome)}))
+  .filter(x=>x.hits>=2&&(x.score>=0.8||x.anchors))
+  .sort((a,b)=>b.score-a.score||b.hits-a.hits);
+ if(scoredFT.length){
+  if(scoredFT.length>1&&scoredFT[0].score===scoredFT[1].score&&scoredFT[0].hits===scoredFT[1].hits)return null;
+  const p=resolveProfile(scoredFT[0].ft);
+  if(p)return p;
+ }
+
+ // 3) Fallback no cadastro de perfis, sem filtrar pelo campo função:
+ // há perfis válidos com função vazia ou designação administrativa divergente.
+ const exactProfiles=allProfiles.filter(p=>forcaNorm(p.nome)===key);
+ if(exactProfiles.length===1)return exactProfiles[0];
+ if(exactProfiles.length>1)return null;
+ const scoredProfiles=allProfiles.map(p=>({p,...planNomeScore(name,p.nome)}))
+  .filter(x=>x.hits>=2&&(x.score>=0.8||x.anchors))
+  .sort((a,b)=>b.score-a.score||b.hits-a.hits);
+ if(!scoredProfiles.length)return null;
+ if(scoredProfiles.length>1&&scoredProfiles[0].score===scoredProfiles[1].score&&scoredProfiles[0].hits===scoredProfiles[1].hits)return null;
+ return scoredProfiles[0].p;
 }
 const FUNC=['Professor','Serviço Administrativo','Professor Doente','Director do Colégio','Subdirector Administrativo','Subdirector Pedagógico','Chefe de Secretaria'],DIRF=FUNC.slice(3),DOC=()=>DB.profs.filter(p=>!p.func),short=n=>{const w=(n||'').trim().split(/\s+/);return w.length>2?w[0]+' '+w[w.length-1]:n};
 const dtLabel=p=>{const e=Object.entries(DB.dtm).find(([,v])=>v==p.id);return e?e[0]:''};
