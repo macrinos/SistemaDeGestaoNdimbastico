@@ -634,7 +634,7 @@
       for (const d of (cfgSnap.docs || [])) {
         const data = d.data ? d.data() : d;
         const id   = (data && data.k) ? data.k : d.id;
-        if (!id) continue;
+        if (!id || /^mapa_financeiro_/.test(String(id))) continue;
         await _dbPut('cfg', { ...data, k: id, id });
 
         // Definições principais
@@ -996,7 +996,8 @@
       for (const ch of snap.docChanges()) {
         const data = ch.doc.data ? ch.doc.data() : ch.doc;
         const id   = (data && data.k) ? data.k : ch.doc.id;
-        if (!id) continue;
+        // Não importar, actualizar nem apagar a cópia local dos pagamentos.
+        if (!id || /^mapa_financeiro_/.test(String(id))) continue;
 
         if (ch.type === 'removed') {
           await _dbDel('cfg', id).catch(() => {});
