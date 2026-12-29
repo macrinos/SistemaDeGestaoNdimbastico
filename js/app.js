@@ -425,6 +425,10 @@ const dbGet = async (store, key) => {
 };
 const dbPutInternal = async (store, obj, remote = false, options = {}) => {
   const syncApi = window.SGESync;
+  // O Mapa Financeiro é informação operacional local: nunca entra na fila
+  // universal nem recebe marcadores de sincronização.
+  const localOnlyFinancialMap = store === 'cfg' &&
+    /^mapa_financeiro_/.test(String(obj && (obj.k || obj.id) || ''));
   // A supressão legada continua válida para outras stores, mas nunca pode
   // classificar uma gravação local de nota como remota.
   const remoto = !!remote || (!!window.__SGE_SUPPRESS_AUTO_SYNC && store !== 'notas');
@@ -440,10 +444,10 @@ const dbPutInternal = async (store, obj, remote = false, options = {}) => {
       } catch (error) { reject(error); }
     });
   }
-  const preparado = (!remoto && syncApi && typeof syncApi.prepararGravacaoLocal === 'function')
+  const preparado = (!remoto && !localOnlyFinancialMap && syncApi && typeof syncApi.prepararGravacaoLocal === 'function')
     ? syncApi.prepararGravacaoLocal(store, obj, anterior) : obj;
   const result = await tx(store, 'readwrite', objectStore => objectStore.put(preparado));
-  if (!remoto && preparado !== obj && syncApi && typeof syncApi.registarAlteracao === 'function') {
+  if (!remoto && !localOnlyFinancialMap && preparado !== obj && syncApi && typeof syncApi.registarAlteracao === 'function') {
     await Promise.resolve(syncApi.registarAlteracao(store, preparado)).catch(error => {
       console.warn('[SGE] Não foi possível persistir a fila de sincronização:', error);
     });
@@ -3018,7 +3022,7 @@ async function syncFromSupabase(silent, options) {
       ...aSnap.docs.map(d => { const x=d.data?d.data():d; const id=x&&(x.id||d.id); return _importarSeNovo('alunos', id, {...x,id}); }),
       ...nSnap.docs.map(d => { const x=d.data?d.data():d; const id=x&&(x.id||d.id); return _importarSeNovo('notas', id, {...x,id}); }),
       ...uSnap.docs.map(d => { const x=d.data?d.data():d; return (x&&x.id)?_sgeUpsertRemoteUser(x):Promise.resolve(false); }),
-      ...cSnap.docs.map(d => { const x=d.data?d.data():d; return (x&&x.k)?_importarSeNovo('cfg',x.k,x):Promise.resolve(false); }),
+      ...cSnap.docs.map(d => { const x=d.data?d.data():d; return (x&&x.k&&!/^mapa_financeiro_/.test(String(x.k)))?_importarSeNovo('cfg',x.k,x):Promise.resolve(false); }),
       ...hSnap.docs.map(d => { const x=d.data?d.data():d; const id=x&&(x.id||d.id); return _importarSeNovo('historico', id, {...x,id}); }),
     ];
     const resultados = await Promise.all(ops);
