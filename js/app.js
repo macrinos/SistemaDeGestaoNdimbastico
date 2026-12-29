@@ -4828,6 +4828,7 @@ function _sgeDiscsPautaTrimestral(aluno) {
   if (!aluno || !['EJA1','EJA2'].includes(String(aluno.classe || ''))) return lista;
   return lista.filter(d => !_sgeIsEducacaoFisica(d));
 }
+window._sgeDiscsPautaTrimestral = _sgeDiscsPautaTrimestral;
 
 // Currículos fixos dos dois modelos oficiais de exame.
 // A língua é a opção já resolvida por discs(); PE não entra no EJA.
@@ -9688,6 +9689,24 @@ function _sgeAlunoDesistidoPorNotas(aluno, disciplinas, notas, ano, usarMapa) {
   // Ter notas em poucas disciplinas não significa que o aluno tenha desistido.
   return !!(aluno && aluno._desistidoTri);
 }
+function _sgeClassificarAlunoPautaTrimestral(aluno, notasMap, trimestre, ano, disciplinas) {
+  const lista = Array.isArray(disciplinas) ? disciplinas : _sgeDiscsPautaTrimestral(aluno);
+  if (_sgeAlunoDesistidoPorNotas(aluno, lista, notasMap, ano, true)) return 'dropout';
+  let negativas = 0, negativaPortugues = false, negativaMatematica = false;
+  lista.forEach(disciplina => {
+    const nota = getN_map(notasMap, aluno.id, disciplina, ano);
+    const raw = nota['mt' + Number(trimestre)];
+    const valor = raw === null || raw === undefined || raw === '' ? null : Number(raw);
+    const negativa = valor === null || !Number.isFinite(valor) || valor < 10;
+    if (!negativa) return;
+    negativas++;
+    const nome = _normDisc(disciplina);
+    if (nome === 'Língua Portuguesa') negativaPortugues = true;
+    if (nome === 'Matemática') negativaMatematica = true;
+  });
+  return negativas >= 3 || (negativaPortugues && negativaMatematica) ? 'failed' : 'approved';
+}
+window._sgeClassificarAlunoPautaTrimestral = _sgeClassificarAlunoPautaTrimestral;
 function _sgeLigarBotaoDesistidos(id, recarregar) {
   const btn = document.getElementById(id);
   if (!btn) return;
@@ -9772,14 +9791,8 @@ async function loadPT(){
       }
     }).join('');
     
-    let sit;
-    if (isDesistido) {
-      sit = 'Desistido/a';
-    } else if (disciplinasNegativas >= 3 || (negativaPortugues && negativaMatematica)) {
-      sit = 'Não Apto/a';
-    } else {
-      sit = 'Apto/a';
-    }
+    const pautaStatus = _sgeClassificarAlunoPautaTrimestral(a, notasMap, triNum, S.ano, dd);
+    const sit = pautaStatus === 'failed' ? 'Não Apto/a' : pautaStatus === 'dropout' ? 'Desistido/a' : 'Apto/a';
     
     const sitC = sit.includes('Não') || sit === 'Desistido/a' ? '#dc2626' : '#16a34a';
     
