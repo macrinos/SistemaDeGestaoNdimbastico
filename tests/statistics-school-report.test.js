@@ -361,7 +361,7 @@ test('a invalidação da cache estatística continua ligada a alterações de al
 test('a aba Estatística carrega SheetJS, JSZip e as versões actualizadas dos módulos',()=>{
  const lazy=fs.readFileSync(new URL('../js/sge-lazy-loader.js',import.meta.url),'utf8');
  assert.match(lazy,/estatistica: \[\.\.\.XLSX_LIB, \.\.\.JSZIP_LIB/);
- assert.match(lazy,/statistics-xlsm-original-package-v1-20261229/);
+ assert.match(lazy,/statistics-pauta-source-v2-20261229/);
  assert.match(lazy,/statistics-export-official-xlsm-v1-20261229/);
 });
 
