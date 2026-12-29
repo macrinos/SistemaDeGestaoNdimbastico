@@ -207,6 +207,7 @@ test('preenche o pacote XLSM original sem reconstruir o livro e preserva VBA, f�
  assert.match(exportedCell(dataXml,'B4'),/<t xml:space="preserve">7ª Classe<\/t>/);
  assert.match(exportedCell(dataXml,'C4'),/<t xml:space="preserve">A<\/t>/);
  assert.match(exportedCell(dataXml,'D4'),/<t xml:space="preserve">Diurno<\/t>/);
+ assert.match(exportedCell(dataXml,'A4'),/<f>IF\(B4="","",ROW\(A4\)-3\)<\/f>/,'A numeração automática da coluna A deve permanecer intacta.');
  assert.match(exportedCell(dataXml,'D7'),/<t xml:space="preserve">Nocturno<\/t>/);
  assert.match(exportedCell(dataXml,'H4'),/<v>3<\/v>/);
  assert.match(exportedCell(dataXml,'I4'),/<v>2<\/v>/);
