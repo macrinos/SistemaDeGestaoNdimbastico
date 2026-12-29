@@ -1665,6 +1665,7 @@ show();
    try{
     localStorage.setItem(KEY,JSON.stringify(DB));
     if(cloudRosterReady)localStorage.setItem(ROSTER_STATE_KEY,JSON.stringify({userId:activeUserId,generation:remoteGeneration,updatedAt}));
+    else if(!rosterHasOperationalData(DB))localStorage.removeItem(LOCAL_DIRTY_KEY);
    }catch(_){}
    status('✓ Definições guardadas na base de dados e neste navegador.');
    alert('Definições guardadas com sucesso na base de dados.');
