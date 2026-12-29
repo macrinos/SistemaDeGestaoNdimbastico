@@ -278,7 +278,7 @@ test('a classificação principal utiliza o motor comum e separa transferidos/fa
 test('a invalidação da cache estatística continua ligada a alterações de alunos e notas',()=>{
  assert.match(appSource,/async function _sgeInvalidateStatisticsCache\(\)/);
  assert.match(appSource,/startsWith\('sge_stats_turma_v2\|'/);
- assert.match(appSource,/if\(store==='alunos'\|\|store==='notas'\)_sgeInvalidateStatisticsCache\(\)/);
+ assert.match(appSource,/if\(store==='alunos'\|\|store==='notas'\)\s*\{\s*if\s*\(!options\s*\|\|\s*options\.skipStatisticsCacheInvalidation\s*!==\s*true\)\s*_sgeInvalidateStatisticsCache\(\);\s*\}/);
 });
 
 test('a aba Estatística carrega SheetJS, JSZip e as versões actualizadas dos módulos',()=>{
