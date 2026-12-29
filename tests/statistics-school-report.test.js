@@ -40,37 +40,29 @@ function makeNotes(){
  add('eja1f','Ed. Física',1,0);
  return notes;
 }
-function templateWorkbook(){
- const cols=[2,3,4,5,6,7,...Array.from({length:10},(_,i)=>8+i),...Array.from({length:10},(_,i)=>24+i),...Array.from({length:10},(_,i)=>40+i)];
- const col=i=>{let n=i,o='';while(n){const r=(n-1)%26;o=String.fromCharCode(65+r)+o;n=Math.floor((n-1)/26);}return o;};
- const rows=[];
- for(let r=4;r<=229;r++){const cells=cols.filter(c=>!(r===4&&c===24)&&!(r===7&&c===2)).map(c=>'<c r="'+col(c)+r+'" s="1"/>');if(r===4)cells.push('<c r="R4" s="2"><f>H4+J4</f><v>0</v></c>');rows.push('<row r="'+r+'">'+cells.join('')+'</row>');}
- return {files:{
- 'xl/vbaProject.bin':Uint8Array.from([1,2,3,4]),
- 'xl/workbook.xml':'<workbook xmlns:r="x"><sheets><sheet name="Dados" sheetId="1" r:id="rId1"/><sheet name="Fonte" sheetId="2" r:id="rId2"/><sheet name="I Trimestre" sheetId="3" r:id="rId3"/><sheet name="II Trimestre" sheetId="4" r:id="rId4"/><sheet name="III Trimestre" sheetId="5" r:id="rId5"/><sheet name="Análise" sheetId="6" r:id="rId6"/></sheets></workbook>',
- 'xl/_rels/workbook.xml.rels':'<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Target="worksheets/sheet2.xml"/><Relationship Id="rId3" Target="worksheets/sheet3.xml"/><Relationship Id="rId4" Target="worksheets/sheet4.xml"/><Relationship Id="rId5" Target="worksheets/sheet5.xml"/><Relationship Id="rId6" Target="worksheets/sheet6.xml"/></Relationships>',
- 'xl/worksheets/sheet1.xml':'<worksheet><sheetData>'+rows.join('')+'</sheetData></worksheet>',
- 'xl/worksheets/sheet2.xml':'<worksheet><sheetData><row r="1"><c r="I1" s="3"/></row></sheetData></worksheet>',
- 'xl/worksheets/sheet3.xml':'<worksheet><sheetData><row r="1"><c r="A1"><v>123</v></c></row></sheetData></worksheet>',
- 'xl/worksheets/sheet4.xml':'<worksheet/>','xl/worksheets/sheet5.xml':'<worksheet/>','xl/worksheets/sheet6.xml':'<worksheet/>'
- }};
-}
 function createHarness(){
- const students=makeStudents(),notes=makeNotes(),template=templateWorkbook(),persisted={rows:[],upsertOptions:null};
- const output={blob:null,filename:null,clicked:false,templateUrl:null,files:null};
- const archive=files=>({
-  file(name,content){if(arguments.length>1){files[name]=content;return this;}if(!Object.prototype.hasOwnProperty.call(files,name))return null;return {async:async type=>type==='uint8array'?Uint8Array.from(files[name]):String(files[name])};},
-  generateAsync:async()=>{output.files={...files};return Uint8Array.from([9,8,7]);}
- });
- const JSZip={loadAsync:async input=>archive(input instanceof Uint8Array?output.files:template.files)};
+ const students=makeStudents(),notes=makeNotes();
+ const templateBytes=fs.readFileSync(new URL('../modelo/Colégio Nº4016 BLA -Raúl David -  Matrícula e Aproveitamento - 2025-2026 .xlsm',import.meta.url));
+ const persisted={rows:[],upsertOptions:null};
+ const output={blob:null,filename:null,clicked:false,templateUrl:null};
  const document={readyState:'loading',addEventListener(){},getElementById(){return null},createElement(){return {style:{},click(){output.clicked=true;},remove(){},set download(v){output.filename=v;},set href(v){}}},body:{appendChild(){}},head:{appendChild(){}}};
- const context={console:{log(){},warn(){},error(){}},document,URL:{createObjectURL(blob){output.blob=blob;return 'blob:statistics';},revokeObjectURL(){}},setTimeout:fn=>fn(),Date,Map,Set,Promise,Number,String,Array,Object,Math,JSON,RegExp,Blob,JSZip,fetch:async url=>{output.templateUrl=url;return {ok:true,arrayBuffer:async()=>new ArrayBuffer(8)};},S:{ano:year},currentUser:{id:'admin-1'},dbByIdx:async(store,index,value)=>store==='alunos'?students:notes.filter(n=>n.alunoId===value),getAllNotasAno:async()=>notes,_buildNotasMap:arr=>new Map(arr.map(n=>[n.id,n])),_sgeDiscsResultado:a=>a.classe==='EJA1'?['Português','Matemática']:disciplines,getN_map:(map,id,disc,yr)=>map.get(id+'__'+disc+'__'+String(yr).replace('/','_'))||{},calcMT:(mac,npt)=>Math.round(((Number(mac)||0)+(Number(npt)||0))/2),calcMFD:(a,b,c)=>{const vals=[a,b,c].filter(v=>v!==null&&v!==undefined&&v!=='').map(Number);return vals.length?Math.round(vals.reduce((x,y)=>x+y,0)/3):null;},calcSit:(a,m,y)=>{const dd=a.classe==='EJA1'?['Português','Matemática']:disciplines;return dd.some(d=>{const n=context.getN_map(m,a.id,d,y),v=context.calcMFD(n.mt1,n.mt2,n.mt3);return v===null||v<10;})?'Não Transita':'Transita';},_SB:{_clientWrite:{from(table){assert.equal(table,'estatisticas_escolares');return {upsert:async(row,opts)=>{persisted.rows.push(row);persisted.upsertOptions=opts;return {error:null};}};}}},toast(){}};
+ const context={console:{log(){},warn(){},error(){}},document,URL:{createObjectURL(blob){output.blob=blob;return 'blob:statistics';},revokeObjectURL(){}},setTimeout:fn=>fn(),Date,Map,Set,Promise,Number,String,Array,Object,Math,JSON,RegExp,Blob,JSZip,fetch:async url=>{output.templateUrl=url;return {ok:true,arrayBuffer:async()=>templateBytes.buffer.slice(templateBytes.byteOffset,templateBytes.byteOffset+templateBytes.byteLength)};},S:{ano:year},currentUser:{id:'admin-1'},dbByIdx:async(store,index,value)=>store==='alunos'?students:notes.filter(n=>n.alunoId===value),getAllNotasAno:async()=>notes,_buildNotasMap:arr=>new Map(arr.map(n=>[n.id,n])),_sgeDiscsResultado:a=>a.classe==='EJA1'?['Português','Matemática']:disciplines,getN_map:(map,id,disc,yr)=>map.get(id+'__'+disc+'__'+String(yr).replace('/','_'))||{},calcMT:(mac,npt)=>Math.round(((Number(mac)||0)+(Number(npt)||0))/2),calcMFD:(a,b,c)=>{const vals=[a,b,c].filter(v=>v!==null&&v!==undefined&&v!=='').map(Number);return vals.length?Math.round(vals.reduce((x,y)=>x+y,0)/3):null;},calcSit:(a,m,y)=>{const dd=a.classe==='EJA1'?['Português','Matemática']:disciplines;return dd.some(d=>{const n=context.getN_map(m,a.id,d,y),v=context.calcMFD(n.mt1,n.mt2,n.mt3);return v===null||v<10;})?'Não Transita':'Transita';},_SB:{_clientWrite:{from(table){assert.equal(table,'estatisticas_escolares');return {upsert:async(row,opts)=>{persisted.rows.push(row);persisted.upsertOptions=opts;return {error:null};}};}}},toast(){}};
  context.window=context;vm.runInNewContext(source,context,{filename:'statistics-school-report.js'});
- return {api:context.SGEStatistics,context,persisted,output,students,notes,template};
+ return {api:context.SGEStatistics,context,persisted,output,students,notes,templateBytes};
 }
-function exportedCell(files,path,address){
- const cells=[...files[path].matchAll(/<c\b[^>]*?(?:\/>|>[\s\S]*?<\/c>)/gi)];
- return cells.find(m=>new RegExp('\\br=["\\x27]'+address+'["\\x27]').test(m[0]))?.[0]||'';
+function exportedCell(xml,address){
+ const cells=[...xml.matchAll(/<c\b[^>]*?(?:\/>|>[\s\S]*?<\/c>)/gi)];
+ return cells.find(match=>new RegExp('\\br=["\\x27]'+address+'["\\x27]').test(match[0]))?.[0]||'';
+}
+function resolveTestSheetPath(workbookXml,relationshipsXml,name){
+ const attr=(tag,key)=>tag.match(new RegExp('(?:^|\\s)'+key+'=["\\x27]([^"\\x27]*)["\\x27]','i'))?.[1]||'';
+ const sheet=[...workbookXml.matchAll(/<sheet\b[^>]*\/?>/gi)].map(m=>m[0]).find(x=>attr(x,'name')===name);
+ assert.ok(sheet,'Folha '+name+' presente');
+ const id=attr(sheet,'r:id');
+ const rel=[...relationshipsXml.matchAll(/<Relationship\b[^>]*\/?>/gi)].map(m=>m[0]).find(x=>attr(x,'Id')===id);
+ assert.ok(rel,'Relação da folha '+name+' presente');
+ const target=attr(rel,'Target');
+ return target.startsWith('/')?target.slice(1):'xl/'+target;
 }
 
 test('classifica dois negativos não nucleares, três negativos e Português+Matemática',()=>{
@@ -165,7 +157,10 @@ test('mantém alunos em recurso separados dos reprovados e exporta-os como sem a
  assert.equal(savedGroup.trimestres[2].em_recurso.MF,1);
  assert.equal(savedGroup.trimestres[2].reprovados.MF,0);
  await h.api.exportExcel();
- assert.match(exportedCell(h.output.files,'xl/worksheets/sheet1.xml','AP7'),/<v>1<\/v>/,'O modelo oficial recebe Recurso em S/APROV/REPROVADOS, sem o classificar como aprovado.');
+ const zip=await JSZip.loadAsync(await h.output.blob.arrayBuffer());
+ const workbook=await zip.file('xl/workbook.xml').async('string'),rels=await zip.file('xl/_rels/workbook.xml.rels').async('string');
+ const dataXml=await zip.file(resolveTestSheetPath(workbook,rels,'Dados')).async('string');
+ assert.match(exportedCell(dataXml,'AP7'),/<v>1<\/v>/,'O modelo oficial recebe Recurso em S/APROV/REPROVADOS, sem o classificar como aprovado.');
 });
 
 test('contabiliza sexo desconhecido no MF sem o converter em Masculino',async()=>{
@@ -198,22 +193,35 @@ test('preenche o pacote XLSM original sem reconstruir o livro e preserva VBA, f�
  assert.ok(h.output.blob);assert.equal(h.output.clicked,true);
  assert.equal(h.output.filename,'matricula_aproveitamento_2025_2026.xlsm');
  assert.match(h.output.templateUrl,/modelo\/Col%C3%A9gio/);
- const files=h.output.files,original=h.template.files;
- assert.match(exportedCell(files,'xl/worksheets/sheet1.xml','B4'),/<t xml:space="preserve">7ª Classe<\/t>/);
- assert.match(exportedCell(files,'xl/worksheets/sheet1.xml','C4'),/<t xml:space="preserve">A<\/t>/);
- assert.match(exportedCell(files,'xl/worksheets/sheet1.xml','D4'),/<t xml:space="preserve">Diurno<\/t>/);
- assert.match(exportedCell(files,'xl/worksheets/sheet1.xml','D7'),/<t xml:space="preserve">Nocturno<\/t>/);
- assert.match(exportedCell(files,'xl/worksheets/sheet1.xml','H4'),/<v>3<\/v>/);
- assert.match(exportedCell(files,'xl/worksheets/sheet1.xml','X4'),/<v>1<\/v>/,'Célula em falta do II Trimestre deve ser criada.');
- assert.match(exportedCell(files,'xl/worksheets/sheet1.xml','B7'),/<t xml:space="preserve">1º Ano<\/t>/,'Célula em falta numa linha já existente deve ser criada.');
- assert.match(exportedCell(files,'xl/worksheets/sheet1.xml','I4'),/<v>2<\/v>/);
- assert.doesNotMatch(exportedCell(files,'xl/worksheets/sheet1.xml','B8'),/<t>|<v>/);
- assert.match(exportedCell(files,'xl/worksheets/sheet1.xml','R4'),/<f>H4\+J4<\/f>/);
- assert.match(exportedCell(files,'xl/worksheets/sheet2.xml','I1'),/<t xml:space="preserve">2025\/2026<\/t>/);
- assert.deepEqual(Array.from(files['xl/vbaProject.bin']),Array.from(original['xl/vbaProject.bin']));
- assert.equal(files['xl/workbook.xml'],original['xl/workbook.xml']);
- assert.equal(files['xl/_rels/workbook.xml.rels'],original['xl/_rels/workbook.xml.rels']);
- assert.equal(files['xl/worksheets/sheet3.xml'],original['xl/worksheets/sheet3.xml']);
+ const outputZip=await JSZip.loadAsync(await h.output.blob.arrayBuffer());
+ const originalZip=await JSZip.loadAsync(h.templateBytes);
+ const workbook=await outputZip.file('xl/workbook.xml').async('string');
+ const rels=await outputZip.file('xl/_rels/workbook.xml.rels').async('string');
+ const originalWorkbook=await originalZip.file('xl/workbook.xml').async('string');
+ const originalRels=await originalZip.file('xl/_rels/workbook.xml.rels').async('string');
+ const dataPath=resolveTestSheetPath(workbook,rels,'Dados'),sourcePath=resolveTestSheetPath(workbook,rels,'Fonte');
+ const originalDataPath=resolveTestSheetPath(originalWorkbook,originalRels,'Dados');
+ const dataXml=await outputZip.file(dataPath).async('string');
+ const originalDataXml=await originalZip.file(originalDataPath).async('string');
+ const sourceXml=await outputZip.file(sourcePath).async('string');
+ assert.match(exportedCell(dataXml,'B4'),/<t xml:space="preserve">7ª Classe<\/t>/);
+ assert.match(exportedCell(dataXml,'C4'),/<t xml:space="preserve">A<\/t>/);
+ assert.match(exportedCell(dataXml,'D4'),/<t xml:space="preserve">Diurno<\/t>/);
+ assert.match(exportedCell(dataXml,'D7'),/<t xml:space="preserve">Nocturno<\/t>/);
+ assert.match(exportedCell(dataXml,'H4'),/<v>3<\/v>/);
+ assert.match(exportedCell(dataXml,'I4'),/<v>2<\/v>/);
+ assert.match(exportedCell(dataXml,'X4'),/<v>1<\/v>/,'A célula em falta do II Trimestre deve ser criada.');
+ assert.match(exportedCell(dataXml,'B7'),/<t xml:space="preserve">1º Ano<\/t>/,'A célula em falta numa linha existente deve ser criada.');
+ assert.doesNotMatch(exportedCell(dataXml,'B8'),/<t>|<v>/);
+ const formulaSignature=xml=>[...xml.matchAll(/<c\b[^>]*?(?:>[\s\S]*?<f\b[^>]*>([\s\S]*?)<\/f>[\s\S]*?<\/c>)/gi)].map(m=>({ref:m[0].match(/\br=["\x27]([^"\x27]+)["\x27]/)?.[1],formula:m[1]}));
+ assert.deepEqual(formulaSignature(dataXml),formulaSignature(originalDataXml),'As fórmulas da folha Dados devem permanecer inalteradas.');
+ assert.match(sourceXml,/<t xml:space="preserve">2025\/2026<\/t>/);
+ assert.deepEqual(Array.from(await outputZip.file('xl/vbaProject.bin').async('uint8array')),Array.from(await originalZip.file('xl/vbaProject.bin').async('uint8array')));
+ assert.equal(workbook,originalWorkbook);
+ assert.equal(rels,originalRels);
+ const otherPath=resolveTestSheetPath(workbook,rels,'I Trimestre');
+ const originalOtherPath=resolveTestSheetPath(originalWorkbook,originalRels,'I Trimestre');
+ assert.equal(await outputZip.file(otherPath).async('string'),await originalZip.file(originalOtherPath).async('string'),'As restantes folhas devem permanecer byte a byte iguais.');
  assert.doesNotMatch(source,/XLSX\.write|XLSX\.read/);
 });
 test('recusa exportar uma turma com turnos incompatíveis',async()=>{
@@ -290,20 +298,4 @@ test('reset continua a eliminar os snapshots estatísticos',()=>{
  assert.match(migration,/DELETE FROM public\.estatisticas_escolares/i);
 });
 
-test('o XLSM real contém as folhas e o projecto VBA do modelo oficial',async()=>{
- const file=new URL('../modelo/Colégio Nº4016 BLA -Raúl David -  Matrícula e Aproveitamento - 2025-2026 .xlsm',import.meta.url);
- const zip=await JSZip.loadAsync(fs.readFileSync(file));
- assert.ok(zip.file('xl/vbaProject.bin'));
- const workbook=await zip.file('xl/workbook.xml').async('string');
- const rels=await zip.file('xl/_rels/workbook.xml.rels').async('string');
- const attr=(tag,name)=>tag.match(new RegExp('(?:^|\\s)'+name+'=["\\x27]([^"\\x27]*)["\\x27]','i'))?.[1]||'';
- for(const name of ['Dados','Fonte','I Trimestre','II Trimestre','III Trimestre','Análise']){
-  const sheet=[...workbook.matchAll(/<sheet\b[^>]*\/?>/gi)].map(m=>m[0]).find(x=>attr(x,'name')===name);
-  assert.ok(sheet,'Folha '+name+' presente');
-  const id=attr(sheet,'r:id');
-  const rel=[...rels.matchAll(/<Relationship\b[^>]*\/?>/gi)].map(m=>m[0]).find(x=>attr(x,'Id')===id);
-  assert.ok(rel,'Relação da folha '+name+' presente');
-  const target=attr(rel,'Target'),path=target.startsWith('/')?target.slice(1):'xl/'+target;
-  assert.ok(zip.file(path),'XML da folha '+name+' presente');
- }
-});
+
