@@ -217,7 +217,10 @@ test('preenche o pacote XLSM original sem reconstruir o livro e preserva VBA, f�
  assert.deepEqual(formulaSignature(dataXml),formulaSignature(originalDataXml),'As fórmulas da folha Dados devem permanecer inalteradas.');
  assert.match(sourceXml,/<t xml:space="preserve">2025\/2026<\/t>/);
  assert.deepEqual(Array.from(await outputZip.file('xl/vbaProject.bin').async('uint8array')),Array.from(await originalZip.file('xl/vbaProject.bin').async('uint8array')));
- assert.match(workbook,/<calcPr\b[^>]*calcMode="auto"[^>]*fullCalcOnLoad="1"[^>]*forceFullCalc="1"[^>]*\/?>/i,'O Excel deve recalcular as fórmulas ao abrir o ficheiro preenchido.');
+ const calcPr=workbook.match(/<calcPr\b[^>]*(?:\/>|>[\s\S]*?<\/calcPr>)/i)?.[0]||'';
+ assert.match(calcPr,/calcMode="auto"/i);
+ assert.match(calcPr,/fullCalcOnLoad="1"/i);
+ assert.match(calcPr,/forceFullCalc="1"/i,'O Excel deve recalcular as fórmulas ao abrir o ficheiro preenchido.');
  const withoutCalc=xml=>xml.replace(/<calcPr\b[^>]*(?:\/>|>[\s\S]*?<\/calcPr>)/gi,'');
  assert.equal(withoutCalc(workbook),withoutCalc(originalWorkbook),'O restante XML do livro deve permanecer igual ao modelo original.');
  assert.equal(rels,originalRels);
