@@ -169,9 +169,9 @@ function matchHorarioProfessor(name){
  else{
   const scored=ftList.map(item=>({ft:item,...planNomeScore(name,item.nome)}))
    .filter(x=>x.hits>=2&&(x.score>=0.8||x.anchors))
-   .sort((a,b)=>b.score-a.score||b.hits-a.hits);
+   .sort((a,b)=>Number(!!b.anchors)-Number(!!a.anchors)||b.score-a.score||b.hits-a.hits);
   if(!scored.length)return null;
-  if(scored.length>1&&scored[0].score===scored[1].score&&scored[0].hits===scored[1].hits)return null;
+  if(scored.length>1&&scored[0].score===scored[1].score&&scored[0].hits===scored[1].hits&&!!scored[0].anchors===!!scored[1].anchors)return null;
   ft=scored[0].ft;
  }
  if(ft.operacionalProfessorId){
@@ -219,9 +219,9 @@ function matchP(name){
   if(exact.length>1)return null;
   const scored=allProfiles.map(p=>({p,...planNomeScore(ft.nome,p.nome)}))
    .filter(x=>x.hits>=2&&x.score>=0.8)
-   .sort((a,b)=>b.score-a.score||b.hits-a.hits);
+   .sort((a,b)=>Number(!!b.anchors)-Number(!!a.anchors)||b.score-a.score||b.hits-a.hits);
   if(!scored.length)return null;
-  if(scored.length>1&&scored[0].score===scored[1].score&&scored[0].hits===scored[1].hits)return null;
+  if(scored.length>1&&scored[0].score===scored[1].score&&scored[0].hits===scored[1].hits&&!!scored[0].anchors===!!scored[1].anchors)return null;
   return scored[0].p;
  };
 
@@ -238,9 +238,9 @@ function matchP(name){
  // 2) Correspondência aproximada forte na Força de Trabalho, sem aceitar empates.
  const scoredFT=allFT.map(ft=>({ft,...planNomeScore(name,ft.nome)}))
   .filter(x=>x.hits>=2&&(x.score>=0.8||x.anchors))
-  .sort((a,b)=>b.score-a.score||b.hits-a.hits);
+  .sort((a,b)=>Number(!!b.anchors)-Number(!!a.anchors)||b.score-a.score||b.hits-a.hits);
  if(scoredFT.length){
-  if(scoredFT.length>1&&scoredFT[0].score===scoredFT[1].score&&scoredFT[0].hits===scoredFT[1].hits)return null;
+  if(scoredFT.length>1&&scoredFT[0].score===scoredFT[1].score&&scoredFT[0].hits===scoredFT[1].hits&&!!scoredFT[0].anchors===!!scoredFT[1].anchors)return null;
   const p=resolveProfile(scoredFT[0].ft);
   if(p)return p;
  }
@@ -252,9 +252,9 @@ function matchP(name){
  if(exactProfiles.length>1)return null;
  const scoredProfiles=allProfiles.map(p=>({p,...planNomeScore(name,p.nome)}))
   .filter(x=>x.hits>=2&&(x.score>=0.8||x.anchors))
-  .sort((a,b)=>b.score-a.score||b.hits-a.hits);
+  .sort((a,b)=>Number(!!b.anchors)-Number(!!a.anchors)||b.score-a.score||b.hits-a.hits);
  if(!scoredProfiles.length)return null;
- if(scoredProfiles.length>1&&scoredProfiles[0].score===scoredProfiles[1].score&&scoredProfiles[0].hits===scoredProfiles[1].hits)return null;
+ if(scoredProfiles.length>1&&scoredProfiles[0].score===scoredProfiles[1].score&&scoredProfiles[0].hits===scoredProfiles[1].hits&&!!scoredProfiles[0].anchors===!!scoredProfiles[1].anchors)return null;
  return scoredProfiles[0].p;
 }
 const FUNC=['Professor','Serviço Administrativo','Professor Doente','Director do Colégio','Subdirector Administrativo','Subdirector Pedagógico','Chefe de Secretaria'],DIRF=FUNC.slice(3),DOC=()=>DB.profs.filter(p=>!p.func),short=n=>{const w=(n||'').trim().split(/\s+/);return w.length>2?w[0]+' '+w[w.length-1]:n};
