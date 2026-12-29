@@ -269,6 +269,16 @@ test('o modelo complementar utiliza o currículo oficial, incluindo as exclusõe
  assert.match(appSource,/const dd=alunos\.length>0\?_sgeDiscsResultado\(alunos\[0\]\)/);
 });
 
+test('o botão Todas as Turmas exporta o XLSM oficial e nunca reconstrói um XLSX',()=>{
+ assert.match(modelSource,/async function exportExcel\(\)\{[\s\S]*?window\.SGEStatistics\.exportExcel\(\)/);
+ assert.match(modelSource,/closest\('#btn-print-est'\)/);
+ assert.doesNotMatch(modelSource,/X\.utils\.book_new\(\)|X\.writeFile\(wb/);
+ const lazy=fs.readFileSync(new URL('../js/sge-lazy-loader.js',import.meta.url),'utf8');
+ const sw=fs.readFileSync(new URL('../sw.js',import.meta.url),'utf8');
+ assert.match(lazy,/statistics-model-78\.js\?v=statistics-export-official-xlsm-v1-20261229/);
+ assert.match(sw,/statistics-model-78\.js-v2-official-xlsm-export-20261229/);
+});
+
 test('a classificação principal utiliza o motor comum e separa transferidos/falecidos dos reprovados',()=>{
  assert.match(appSource,/window\.SGEStatistics/);
  assert.match(appSource,/count\.deceased\[sex\]\+\+|count\.transferred\[sex\]\+\+/);
@@ -288,7 +298,7 @@ test('a aba Estatística carrega SheetJS, JSZip e as versões actualizadas dos m
  const lazy=fs.readFileSync(new URL('../js/sge-lazy-loader.js',import.meta.url),'utf8');
  assert.match(lazy,/estatistica: \[\.\.\.XLSX_LIB, \.\.\.JSZIP_LIB/);
  assert.match(lazy,/statistics-xlsm-original-package-v1-20261229/);
- assert.match(lazy,/unified-statistics-status-v2-20261228/);
+ assert.match(lazy,/statistics-export-official-xlsm-v1-20261229/);
 });
 
 test('o service worker guarda o modelo XLSM para utilização offline',()=>{

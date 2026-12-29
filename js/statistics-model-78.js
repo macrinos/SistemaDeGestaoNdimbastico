@@ -144,27 +144,12 @@ function aoaSheet(X,rows,widths){
  const ws=X.utils.aoa_to_sheet(rows);if(widths)ws['!cols']=widths.map(w=>({wch:w}));return ws;
 }
 async function exportExcel(){
- const d=makeData(),X=window.XLSX;if(!d||!X){if(!X)toast('Biblioteca XLSX não disponível.');return false;}
- const teachers=await getTeacherMap(d);
- const wb=X.utils.book_new(),st=S(),rows1=[];
- rows1.push(['ESTATÍSTICA ESCOLAR — MATRÍCULA INICIAL']);rows1.push([st.cab1||'',st.cab2||'',st.cab3||'',st.cab4||'',st.escola||'']);rows1.push(['Ano Lectivo',st.ano||'','Nº de Turmas',d.classes.size,'Alunos',d.alunos.length]);rows1.push(['MATRÍCULA INICIAL','Nº TURMAS','MATRÍCULAS','','5 anos','','6 anos','','7 anos','','8 anos','','9 anos','','10 anos','','11 anos','','12 anos','','13 anos','','14 anos','','15 anos','','16 anos','','17 anos','','18 anos','','19 anos','','20 anos','','21 anos','','22 anos','','23 anos','','24+','']);
- rows1.push(['','','MF','F',...Array.from({length:20},()=>['MF','F']).flat()]);
- rows1.push(['Alunos matriculados',d.classes.size,d.sexTotals.M,d.sexTotals.F,...d.ages.concat(['24+']).flatMap(n=>[d.ageStats[n].M,d.ageStats[n].F])]);
- X.utils.book_append_sheet(wb,aoaSheet(X,rows1,[22,12,18,10,10,...Array(40).fill(8)]),'Matrícula Inicial');
- const rows3=[['MATRÍCULA E APROVEITAMENTO'],['Trimestre','C/Aprov. M','C/Aprov. F','S/Aprov. M','S/Aprov. F','Desistidos M','Desistidos F','Falecidos M','Falecidos F','Transferidos M','Transferidos F','Avaliados M','Avaliados F','Matriculados M','Matriculados F','% c/aprov. M','% c/aprov. F','% s/aprov. M','% s/aprov. F','% rendimento M','% rendimento F','% abandono M','% abandono F']];
- d.triStats.forEach(x=>{const t=x.totals;rows3.push([x.tri+'º Trimestre',t.TRANSITA.M,t.TRANSITA.F,t['NÃO TRANSITA'].M,t['NÃO TRANSITA'].F,t.DESISTIDO.M,t.DESISTIDO.F,t.FALECIDO.M,t.FALECIDO.F,t.TRANSFERIDO.M,t.TRANSFERIDO.F,x.evaluated.M,x.evaluated.F,x.enrolled.M,x.enrolled.F,...[x.success.M,x.success.F,x.failure.M,x.failure.F,x.yield.M,x.yield.F,x.abandonment.M,x.abandonment.F].map(v=>Math.round(v*100)/100)]);});
- const ws3=aoaSheet(X,rows3,[18,...Array(22).fill(14)]);for(let r=2;r<rows3.length;r++)for(let c=15;c<=22;c++){const a=X.utils.encode_cell({r,c});if(ws3[a])ws3[a].z='0%';}X.utils.book_append_sheet(wb,ws3,'Matrícula e Aproveitamento');
- const rows4=[['ESTATÍSTICAS POR DISCIPLINA'],['Trimestre','Disciplina','Professor(a)','Positivas M','Positivas F','Negativas M','Negativas F','Avaliados M','Avaliados F','Média','Mediana','Aproveitamento M','Aproveitamento F']];
- d.byTri.forEach((arr,i)=>{arr.forEach(x=>rows4.push([(i+1)+'º Trimestre',x.disc,teachers[x.disc]||'',x.pos.M,x.pos.F,x.neg.M,x.neg.F,x.evals.M,x.evals.F,x.average,x.median,x.achievement.M,x.achievement.F]));const z=disciplineTotal(d,i+1);rows4.push([(i+1)+'º Trimestre','TOTAL GERAL','',z.pos.M,z.pos.F,z.neg.M,z.neg.F,z.evals.M,z.evals.F,z.average,z.median,z.achievement.M,z.achievement.F]);});
- const ws4=aoaSheet(X,rows4,[18,26,30,...Array(10).fill(14)]);for(let r=2;r<rows4.length;r++)for(let c=11;c<=12;c++){const a=X.utils.encode_cell({r,c});if(ws4[a])ws4[a].z='0%';}X.utils.book_append_sheet(wb,ws4,'Por Disciplina');
- const rows5=[['RESUMO COMPARATIVO POR DISCIPLINA'],['Disciplina','T1 Positivas','T1 Negativas','T2 Positivas','T2 Negativas','T3 Positivas','T3 Negativas']];
- d.dd.forEach((disc,i)=>rows5.push([disc,...d.byTri.flatMap(arr=>[arr[i].pos.M,arr[i].neg.M])]));
- X.utils.book_append_sheet(wb,aoaSheet(X,rows5,[28,15,15,15,15,15,15]),'Estat. Resumo');
- const rows6=[['DADOS PARA GRÁFICOS'],['Indicador','T1','T2','T3'],['C/Aprov.',...d.triStats.map(x=>x.totals.TRANSITA.M)],['S/Aprov.',...d.triStats.map(x=>x.totals['NÃO TRANSITA'].M)],['Desistidos',...d.triStats.map(x=>x.totals.DESISTIDO.M)],['Falecidos',...d.triStats.map(x=>x.totals.FALECIDO.M)],['Transferidos',...d.triStats.map(x=>x.totals.TRANSFERIDO.M)],[],['MÉDIAS POR DISCIPLINA'],['Disciplina','T1','T2','T3']];
- d.dd.forEach((disc,i)=>rows6.push([disc,...d.byTri.map(arr=>arr[i].average)]));
- X.utils.book_append_sheet(wb,aoaSheet(X,rows6,[28,14,14,14]),'Dados Gráficos');
- X.writeFile(wb,'estatistica_complementar_'+String(st.ano||'sge').replace('/','_')+'.xlsx');
- toast('Estatística exportada com '+wb.SheetNames.length+' folhas.','success');return true;
+ if(!window.SGEStatistics||typeof window.SGEStatistics.exportExcel!=='function'){
+  toast('O exportador do modelo XLSM oficial ainda não está disponível. Reabra a área Estatística e tente novamente.');
+  return false;
+ }
+ await window.SGEStatistics.exportExcel();
+ return true;
 }
 async function printReport(){
  const w=window.open('','_blank','width=1280,height=900');if(!w){toast('Permita janelas pop-up para imprimir.');return true;}
@@ -175,9 +160,10 @@ async function printReport(){
 }
 function modelApplicable(){const d=makeData();return !!d;}
 function clickHandler(e){
- const btn=e.target&&e.target.closest?e.target.closest('#btn-exp-excel-est,#btn-print-est'):null;if(!btn||!modelApplicable())return;
+ const btn=e.target&&e.target.closest?e.target.closest('#btn-print-est'):null;
+ if(!btn)return;
  e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();
- if(btn.id==='btn-exp-excel-est')exportExcel().catch(e=>{console.error(e);toast('Falha ao exportar estatísticas: '+(e.message||e));});else printReport().catch(e=>{console.error(e);toast('Falha ao preparar impressão: '+(e.message||e));});
+ printReport().catch(e=>{console.error(e);toast('Falha ao preparar impressão: '+(e.message||e));});
 }
 function init(){
  const scheduleRender=()=>{clearTimeout(renderTimer);renderTimer=setTimeout(render,280);};
