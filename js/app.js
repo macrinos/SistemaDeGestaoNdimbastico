@@ -3951,13 +3951,6 @@ function applyPermissions() {
       return;
     }
 
-    // Só o Admin VIP pode visualizar Gestão de Utilizadores.
-    if (tab === 'users' && !isAdminVip) {
-      btn.style.display = 'none';
-      btn.classList.add('disabled');
-      return;
-    }
-
     // Só Definições da Escola permanece reservada ao Admin VIP.
     if (isAdmin && !isVip && tab === 'definicoes') {
       btn.style.display = 'none';
