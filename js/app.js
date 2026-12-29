@@ -3939,7 +3939,20 @@ function applyPermissions() {
   document.querySelectorAll('.nav-btn').forEach(btn => {
     const tab = btn.dataset.tab;
 
+    if (tab === 'users' && !isAdminVip) {
+      btn.style.display = 'none';
+      btn.classList.add('disabled');
+      return;
+    }
+
     if (tab === 'mapafinanceiro' && !isAdminVip) {
+      btn.style.display = 'none';
+      btn.classList.add('disabled');
+      return;
+    }
+
+    // Só o Admin VIP pode visualizar Gestão de Utilizadores.
+    if (tab === 'users' && !isAdminVip) {
       btn.style.display = 'none';
       btn.classList.add('disabled');
       return;
@@ -5563,6 +5576,10 @@ function showTab(name){
   const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
   const isTeacher = currentUser.role === 'teacher';
   if (name === 'mapafinanceiro' && (!isAdmin || !isVip)) { toast('Mapa Financeiro reservado ao Administrador VIP.','warning'); return; }
+  if (name === 'users' && (!isAdmin || !isVip)) {
+    toast('A Gestão de Utilizadores está reservada ao Administrador VIP.','warning');
+    return;
+  }
 
   // O Controlo de Consumo de Logs e as Definições da Escola continuam VIP-only.
   if (name === 'log-consumption' && !isAdmin) {
@@ -5616,6 +5633,8 @@ function onLoad(n) {
     window.SGELogControls.load();
   }
   const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
+  const isAdminVip = isAdmin && isVip;
+  if (n === 'users' && !isAdminVip) return;
   if (n === 'log-consumption' && !isAdmin) return;
   if (n === 'mapafinanceiro' && (!isAdmin || !isVip)) return;
   if (isAdmin && !isVip && n === 'definicoes') return;
