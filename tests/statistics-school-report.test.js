@@ -173,6 +173,34 @@ test('contabiliza sexo desconhecido no MF sem o converter em Masculino',async()=
  assert.equal(group.statistics[0].counts.approved.M,0);
 });
 
+test('recalcula os totais da 7.ª, 8.ª e 9.ª Classes quando as notas locais são actualizadas',async()=>{
+ const h=createHarness();
+ await h.api.computeAll();
+ for(const cls of ['7','8','9']){
+  const id='fresh-'+cls;
+  h.students.push({id,classe:cls,turma:'Z',sexo:'M',periodo:'Manhã'});
+  disciplines.forEach(d=>h.notes.push({id:id+'__'+d+'__2025_2026',alunoId:id,disciplina:d,anoLectivo:year,mt1:12,mt2:13,mt3:14}));
+ }
+ const refreshed=await h.api.computeAll();
+ for(const cls of ['7','8','9']){
+  const group=refreshed.groups.find(g=>g.classCode===cls&&g.turma==='Z');
+  assert.ok(group,'A turma de teste da '+cls+'.ª Classe deve ser incluída.');
+  assert.equal(group.statistics[0].enrolled.M,1,'Matriculados da '+cls+'.ª Classe actualizados.');
+  assert.equal(group.statistics[0].evaluated.M,1,'Avaliados da '+cls+'ª Classe actualizados.');
+  assert.equal(group.statistics[0].counts.approved.M,1,'Aprovados da '+cls+'ª Classe actualizados.');
+  assert.equal(group.statistics[0].counts.failed.M,0);
+  assert.equal(group.statistics[0].counts.dropout.M,0);
+  assert.equal(group.statistics[0].counts.deceased.M,0);
+ }
+ await h.api.exportExcel();
+ const zip=await JSZip.loadAsync(await h.output.blob.arrayBuffer());
+ const workbook=await zip.file('xl/workbook.xml').async('string'),rels=await zip.file('xl/_rels/workbook.xml.rels').async('string');
+ const dataXml=await zip.file(resolveTestSheetPath(workbook,rels,'Dados')).async('string');
+ assert.match(exportedCell(dataXml,'H6'),/<v>1<\\/v>/,'A 7.ª Classe actualizada deve chegar à coluna de aprovados do I Trimestre.');
+ assert.match(exportedCell(dataXml,'H7'),/<v>1<\\/v>/,'A 8.ª Classe actualizada deve chegar à coluna de aprovados do I Trimestre.');
+ assert.match(exportedCell(dataXml,'H9'),/<v>1<\\/v>/,'A 9.ª Classe actualizada deve chegar à coluna de aprovados do I Trimestre.');
+});
+
 test('guarda somente agregados por ano lectivo no Supabase',async()=>{
  const h=createHarness(),saved=await h.api.save();
  assert.equal(saved.ok,true);
