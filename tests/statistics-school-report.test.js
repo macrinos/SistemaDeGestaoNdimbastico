@@ -316,14 +316,14 @@ test('preenche o pacote XLSM original sem reconstruir o livro e preserva VBA, f�
  const sheetXmls=[];
  for(const name of ['I Trimestre','II Trimestre','III Trimestre','Copiar']){
   const xml=await outputZip.file(resolveTestSheetPath(workbook,rels,name)).async('string');
-  const numericConstants=[...xml.matchAll(/<c\\b[^>]*\\br=["\\x27]([^"\\x27]+)["\\x27][^>]*>([\\s\\S]*?)<\\/c>/gi)]
-   .filter(match=>!/<f\\b/i.test(match[2])&&/<v>\\s*-?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[Ee][+-]?\\d+)?\\s*<\\/v>/i.test(match[2]));
+  const numericConstants=[...xml.matchAll(/<c\b[^>]*\br=["\x27]([^"\x27]+)["\x27][^>]*>([\s\S]*?)<\/c>/gi)]
+   .filter(match=>!/<f\b/i.test(match[2])&&/<v>\s*-?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?\s*<\/v>/i.test(match[2]));
   assert.equal(numericConstants.length,0,name+' não pode conservar números fixos do modelo.');
   sheetXmls.push(xml);
  }
  for(const xml of [dataXml,...sheetXmls,sourceXml]){
-  const staleFormulaValues=[...xml.matchAll(/<c\\b[^>]*>([\\s\\S]*?)<\\/c>/gi)]
-   .filter(match=>/<f\\b/i.test(match[1])&&/<v>\\s*[^<\\s][\\s\\S]*?<\\/v>/i.test(match[1]));
+  const staleFormulaValues=[...xml.matchAll(/<c\b[^>]*>([\s\S]*?)<\/c>/gi)]
+   .filter(match=>/<f\b/i.test(match[1])&&/<v>\s*[^<\s][\s\S]*?<\/v>/i.test(match[1]));
   assert.equal(staleFormulaValues.length,0,'Nenhuma fórmula pode conservar resultados em cache do modelo.');
  }
  assert.equal(exportedCell(sheetXmls[0],'Q30').includes('<v>'),false,'Transferências de entrada sem origem oficial não podem conservar números antigos.');
