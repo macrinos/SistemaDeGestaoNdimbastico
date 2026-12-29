@@ -91,10 +91,10 @@ test('classifica dois negativos não nucleares, três negativos e Português+Mat
  }
 });
 
-test('aplica MAC/NPT também ao resultado final da classe de exame',()=>{
+test('a pauta da classe de exame também usa exclusivamente a MT do trimestre',()=>{
  const h=createHarness(),a={id:'exam-mac',classe:'9',turma:'A',sexo:'M'};
  const notes=disciplines.map(d=>({id:'exam-mac__'+d+'__2025_2026',alunoId:'exam-mac',disciplina:d,anoLectivo:year,mt1:null,mt2:null,mt3:null,mac1:12,npt1:12,mac2:12,npt2:12,mac3:12,npt3:12}));
- assert.equal(h.api.classifyStudent(a,3,notes,year),'approved');
+ assert.equal(h.api.classifyStudent(a,3,notes,year),'failed');
 });
 
 test('a pauta trimestral ignora MAC/NPT quando MT está vazio',()=>{
