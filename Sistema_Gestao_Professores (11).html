@@ -157,13 +157,17 @@ function matchP(name){
  // mesmo quando o professor ainda não tem ligação operacional na Força de Trabalho.
  const key=forcaNorm(name);
  if(!key)return null;
- const profiles=(DB.profs||[]).filter(p=>{
-  const func=forcaNorm(p.func||'');
-  return p&&p.nome&&(!func||func.includes('professor'));
- });
- const exact=profiles.filter(p=>forcaNorm(p.nome)===key);
+ const allProfiles=(Array.isArray(DB.profs)?DB.profs:[]).filter(p=>p&&p.nome);
+ // A correspondência exacta do nome tem prioridade sobre o campo "função".
+ // Esse campo pode estar vazio, desactualizado ou conter uma designação local
+ // diferente de "Professor", sem deixar de identificar o mesmo registo.
+ const exact=allProfiles.filter(p=>forcaNorm(p.nome)===key);
  if(exact.length===1)return exact[0];
  if(exact.length>1)return null;
+ const profiles=allProfiles.filter(p=>{
+  const func=forcaNorm(p.func||'');
+  return !func||func.includes('professor');
+ });
 
  // Também aceitar a ligação operacional, mas sem exigir que o professor pertença
  // a apenas dois grupos específicos: a ligação ao perfil é a referência principal.
