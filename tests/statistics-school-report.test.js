@@ -68,7 +68,7 @@ function exportedCell(xml,address){
 }
 function formulaOf(xml,address){
  const cell=exportedCell(xml,address);
- return cell.match(/<f\\b[^>]*>([\\s\\S]*?)<\\/f>/i)?.[1]||'';
+ return cell.match(/<f\b[^>]*>([\s\S]*?)<\/f>/i)?.[1]||'';
 }
 
 function resolveTestSheetPath(workbookXml,relationshipsXml,name){
