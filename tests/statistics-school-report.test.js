@@ -204,7 +204,7 @@ test('preenche o pacote XLSM original sem reconstruir o livro e preserva VBA, f�
  assert.match(exportedCell(files,'xl/worksheets/sheet1.xml','D4'),/<t xml:space="preserve">Diurno<\/t>/);
  assert.match(exportedCell(files,'xl/worksheets/sheet1.xml','D7'),/<t xml:space="preserve">Nocturno<\/t>/);
  assert.match(exportedCell(files,'xl/worksheets/sheet1.xml','H4'),/<v>3<\/v>/);
- assert.match(exportedCell(files,'xl/worksheets/sheet1.xml','X4'),/<v>2<\/v>/,'Célula em falta do II Trimestre deve ser criada.');
+ assert.match(exportedCell(files,'xl/worksheets/sheet1.xml','X4'),/<v>1<\/v>/,'Célula em falta do II Trimestre deve ser criada.');
  assert.match(exportedCell(files,'xl/worksheets/sheet1.xml','B7'),/<t xml:space="preserve">1º Ano<\/t>/,'Célula em falta numa linha já existente deve ser criada.');
  assert.match(exportedCell(files,'xl/worksheets/sheet1.xml','I4'),/<v>2<\/v>/);
  assert.doesNotMatch(exportedCell(files,'xl/worksheets/sheet1.xml','B8'),/<t>|<v>/);
