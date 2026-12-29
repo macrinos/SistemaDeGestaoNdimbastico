@@ -3555,8 +3555,11 @@
     let removidos = 0, falhas = 0;
     for (const doc of snapshot.docs || []) {
       const data = doc.data ? doc.data() : doc;
-      const id = String((data && (data.k || data.id)) || doc.id || '');
-      if (!/^mapa_financeiro_/.test(id)) continue;
+      // O ID real da linha Supabase é a referência de eliminação mais segura;
+      // k/id do payload servem apenas como fallback para snapshots compatíveis.
+      const id = String(doc.id || (data && (data.k || data.id)) || '');
+      const recordKey = String((data && (data.k || data.id)) || id);
+      if (!/^mapa_financeiro_/.test(id) && !/^mapa_financeiro_/.test(recordKey)) continue;
       try {
         await fb.deleteDoc(fb.doc(fb.collection(fb.db, 'cfg'), id));
         removidos++;
