@@ -2830,6 +2830,19 @@ async function _syncToSupabaseManual(silent) {
     // de estar autorizadas antes de tentar reenviá-las.
     if (isTeacherSync) await receberDadosRemotos();
 
+    // O Admin VIP pode ter alunos antigos no IndexedDB que nunca entraram
+    // na sync_queue (por exemplo, dados locais anteriores à migração Supabase).
+    // Reconciliar todos os alunos locais por ID antes do envio incremental:
+    // os já existentes e iguais não são reenviados; os ausentes são criados;
+    // versões remotas mais recentes continuam a prevalecer.
+    const isVipAdminSync = !!(currentUser && currentUser.role === 'admin' && isVip === true);
+    if (isVipAdminSync) {
+      const alunosLocais = await service.sincronizarTudo({ silent: true, stores: ['alunos'] });
+      if (alunosLocais && (alunosLocais.falhas || alunosLocais.offline || alunosLocais.blocked)) {
+        throw new Error('Não foi possível reconciliar os alunos existentes no IndexedDB com a base Supabase. Os dados locais foram preservados.');
+      }
+    }
+
     // 3. Enviar alterações locais pendentes; notas têm prioridade.
     const resultado = await service.sincronizarTudo({ silent: true, pendingOnly: true });
     if (resultado && (resultado.falhas || resultado.offline || resultado.blocked)) {
