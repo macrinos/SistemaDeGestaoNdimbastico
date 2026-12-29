@@ -601,7 +601,7 @@ async function prepareTemplateArchive(zip,data){
   const room=firstGroupValue(students,['tipoSala','tipo_sala','tipoSalaAula','tipoSalaDeAula','tipo_de_sala']);
   const formation=firstGroupValue(students,['formacao','formação','formacaoCurso','formacao_curso']);
   const course=firstGroupValue(students,['curso','especialidade','cursoEspecialidade','curso_especialidade']);
-  [templateClassLabel(group.classCode),group.turma,turn,room,formation,course].forEach((value,i)=>{updates[excelColumn(i+2)+row]=value;});
+  [templateClassLabel(group.classCode),group.turma,turn,room,formation,course].forEach((value,i)=>{updates[excelColumn(i+1)+row]=value;});
   const cols=[8,24,40];
   [0,1,2].forEach(triIndex=>{
    const values=templatePeriodValues(group.statistics[triIndex]);
