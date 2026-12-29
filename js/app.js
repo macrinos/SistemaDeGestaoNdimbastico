@@ -3034,8 +3034,8 @@ async function syncFromSupabase(silent, options) {
       if (ss) ss.textContent = '✅ Dados recebidos (' + importados + ' novos) – ' + new Date().toLocaleTimeString('pt-AO');
       toast('✅ Dados recebidos da BD! (' + importados + ' registos novos)', 'success');
       loadDash();
-      if (currentUser && currentUser.role === 'admin' && document.querySelector('#tab-users.active')) {
-        if (isVip && window.SGEUserAdmin && typeof window.SGEUserAdmin.loadUsers === 'function') window.SGEUserAdmin.loadUsers();
+      if (currentUser && currentUser.role === 'admin' && isVip && document.querySelector('#tab-users.active')) {
+        if (window.SGEUserAdmin && typeof window.SGEUserAdmin.loadUsers === 'function') window.SGEUserAdmin.loadUsers();
         else loadUsers();
       }
     } else {
@@ -4386,7 +4386,7 @@ async function loadCart(){
 
 // ========== USERS MANAGEMENT ==========
 async function loadUsers(options={}) {
-  if (!currentUser || currentUser.role !== 'admin') return;
+  if (!currentUser || currentUser.role !== 'admin' || !isVip) return;
 
   // O listener _iniciarListenerUsersPendentes já mantém o IndexedDB sincronizado.
   // Ao abrir a aba manualmente, fazer apenas uma leitura pontual da BD
@@ -5744,6 +5744,8 @@ window.addEventListener('storage',event=>{
 });
 function _carregarTab(n) {
   const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
+  const isAdminVip = isAdmin && isVip;
+  if (n === 'users' && !isAdminVip) return;
   if (n === 'log-consumption' && !isAdmin) return;
   if (n === 'mapafinanceiro' && (!isAdmin || !isVip)) return;
   if (isAdmin && !isVip && n === 'definicoes') return;
@@ -18467,7 +18469,7 @@ if (_origLoadUsersForPatch) {
 
 async function _injectResetSenhaSection() {
   const pane = document.getElementById('tab-users');
-  if (!pane || !currentUser || currentUser.role !== 'admin') return;
+  if (!pane || !currentUser || currentUser.role !== 'admin' || !isVip) return;
 
   const users = await dbAll('users');
   const html = _renderResetSenhaUsers(users);
