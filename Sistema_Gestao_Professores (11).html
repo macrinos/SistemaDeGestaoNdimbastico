@@ -833,52 +833,59 @@ async function xAllMaps(){
 function parseXl(ws){
  const rows=[];
  ws.eachRow({includeEmpty:true},(row,r)=>{
-  const cells=[],markerCells=[];
+  const cells=[],markerCells=[],seenMarkers=new Set();
   row.eachCell({includeEmpty:true},(cell,i)=>{
    const value=txt(cell.value).trim();
    cells[i]=value;
-   // Células-filhas mescladas podem repetir o valor da célula-mestre.
-   // Mantemos esses valores na grelha, mas excluímo-los dos marcadores.
-   markerCells[i]=(cell.isMerged&&cell.master!==cell)?'':value;
+   // O ExcelJS pode expor o texto da célula-mestre também nas células
+   // mescladas. Deduplicamos por linha sem depender de cell.master.
+   const markers=[...value.matchAll(/NOME DO PROFESSOR:\s*([^]*?)(?=NOME DO PROFESSOR:|$)/gi)];
+   const unique=[];
+   markers.forEach(marker=>{
+    const key=String(marker[0]||'').replace(/\s+/g,' ').trim().toLocaleLowerCase();
+    if(key&&!seenMarkers.has(key)){seenMarkers.add(key);unique.push(marker[0]);}
+   });
+   markerCells[i]=unique.join(' ');
   });
   rows.push({r,cells,markerCells});
  });
- // Recolher os marcadores de toda a folha, por ordem de linha e coluna.
- // O limite do bloco seguinte também funciona quando começa noutra linha.
+ // Recolher um marcador por bloco, mesmo quando o texto se repete
+ // nas células abrangidas por uma mesclagem.
  const starts=[];
  rows.forEach(({r,markerCells})=>markerCells.forEach((value,col)=>{
-  const raw=String(value||'');
-  [...raw.matchAll(/NOME DO PROFESSOR:\\s*([^]*?)(?=NOME DO PROFESSOR:|$)/gi)]
+  [...String(value||'').matchAll(/NOME DO PROFESSOR:\s*([^]*?)(?=NOME DO PROFESSOR:|$)/gi)]
    .forEach(marker=>starts.push({r,col,marker}));
  }));
  const B=[];
  starts.forEach((start,index)=>{
-  const {r,col,marker}=start;
-  const next=starts[index+1]||null;
+  const {r,col,marker}=start,next=starts[index+1]||null;
   const sameRowNext=!!(next&&next.r===r&&next.col>col);
   const endCol=sameRowNext?next.col:col+9;
   const endRow=next&&next.r>r?next.r-1:Infinity;
   let nome=String(marker[1]||'').split(/(?:DISCIPLINA QUE LECCIONA:|HORAS|TEMPOS)/i)[0].trim();
   if(!nome){
    const adjacent=String((rows.find(x=>x.r===r)?.cells||[])[col+1]||'').trim();
-   // Não transformar o valor repetido de uma célula-filha mesclada
-   // («NOME DO PROFESSOR:») num nome fictício.
    if(adjacent&&!/NOME DO PROFESSOR:|DISCIPLINA QUE LECCIONA:/i.test(adjacent))nome=adjacent;
   }
   const block={nome,disc:'',g:[]};
   let headerAt=-1;
   rows.filter(x=>x.r>r&&x.r<=Math.min(r+12,endRow)).forEach(item=>{
-   const blockText=item.cells.slice(col,endCol).filter(Boolean).join(' ');
-   if(/HORAS/i.test(blockText)&&/TEMPOS/i.test(blockText))headerAt=item.r;
+   const horas=String(item.cells[col]||'').trim().toLocaleUpperCase();
+   const tempos=String(item.cells[col+1]||'').trim().toLocaleUpperCase();
+   if(horas==='HORAS'&&tempos==='TEMPOS')headerAt=item.r;
    for(let j=col;j<endCol;j++){
-    const text=String(item.cells[j]||'');
-    if(/DISCIPLINA QUE LECCIONA:/i.test(text))block.disc=text.replace(/^.*?DISCIPLINA QUE LECCIONA:\\s*/i,'').split(/NOME DO PROFESSOR:/i)[0].trim();
+    const value=String(item.cells[j]||'');
+    if(/DISCIPLINA QUE LECCIONA:/i.test(value))
+     block.disc=value.replace(/^.*?DISCIPLINA QUE LECCIONA:\s*/i,'').split(/NOME DO PROFESSOR:/i)[0].trim();
    }
   });
   if(headerAt>=0)rows.filter(x=>x.r>headerAt&&x.r<=Math.min(headerAt+14,endRow)).forEach(item=>{
-   for(let j=col;j<endCol&&block.g.length<6;j++)if(/^\\d+º$/.test(String(item.cells[j]||'')))block.g.push([item.cells[j-1]||'',...[1,2,3,4,5].map(k=>item.cells[j+k]||'')]);
+   if(block.g.length>=6)return;
+   const tempo=String(item.cells[col+1]||'').trim();
+   if(/^\d+º$/.test(tempo))
+    block.g.push([item.cells[col]||'',...[1,2,3,4,5].map(k=>item.cells[col+1+k]||'')]);
   });
-  if(block.g.length)B.push(block);
+  if(block.g.length===6)B.push(block);
  });
  return B;
 }
