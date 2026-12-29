@@ -305,6 +305,8 @@ test('preenche o pacote XLSM original sem reconstruir o livro e preserva VBA, f�
  const originalFirst=await originalZip.file(originalOtherPath).async('string');
  assert.match(exportedCell(outputFirst,'I30'),/<f>SUMIFS\(Dados!H:H,Dados!\$B:\$B,\$D30,Dados!\$D:\$D,"Diurno"\)<\/f>/,'7.ª Classe diurna agrega dados do SGE sem depender da formação preenchida.');
  assert.match(exportedCell(outputFirst,'I34'),/<f>SUMIFS\(Dados!H:H,Dados!\$B:\$B,\$D34,Dados!\$D:\$D,"Nocturno"\)<\/f>/,'7.ª Classe nocturna agrega dados do SGE sem depender da formação preenchida.');
+ assert.equal(formulaOf(outputFirst,'Y30'),'COUNTIFS(Dados!$B:$B,$D30,Dados!$D:$D,"Diurno",Dados!$E:$E,"Sala")','A contagem de turmas também não depende do campo formação.');
+
  assert.equal(formulaOf(outputFirst,'I13'),formulaOf(originalFirst,'I13'),'As fórmulas gerais do modelo são preservadas.');
  const originalSecond=await originalZip.file(resolveTestSheetPath(originalWorkbook,originalRels,'II Trimestre')).async('string');
  const outputSecond=await outputZip.file(resolveTestSheetPath(workbook,rels,'II Trimestre')).async('string');
@@ -314,7 +316,7 @@ test('preenche o pacote XLSM original sem reconstruir o livro e preserva VBA, f�
  assert.match(exportedCell(outputThird,'I30'),/<f>SUMIFS\(Dados!AN:AN,Dados!\$B:\$B,\$D30,Dados!\$D:\$D,"Diurno"\)<\/f>/);
  assert.equal(formulaOf(outputThird,'I13'),formulaOf(originalThird,'I13'),'As fórmulas de outras classes mantêm-se intactas.');
  const sheetXmls=[];
- for(const name of ['I Trimestre','II Trimestre','III Trimestre','Copiar']){
+ for(const name of ['I Trimestre','II Trimestre','III Trimestre','Copiar','Análise']){
   const xml=await outputZip.file(resolveTestSheetPath(workbook,rels,name)).async('string');
   const numericConstants=[...xml.matchAll(/<c\b[^>]*\br=["\x27]([^"\x27]+)["\x27][^>]*>([\s\S]*?)<\/c>/gi)]
    .filter(match=>!/<f\b/i.test(match[2])&&/<v>\s*-?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?\s*<\/v>/i.test(match[2]));
