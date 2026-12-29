@@ -3546,7 +3546,9 @@
   }
 
   async function _limparPagamentosFinanceirosRemotos(fb) {
-    if (!_isAdmin() || !fb || typeof fb.getDocs !== 'function' || typeof fb.deleteDoc !== 'function') {
+    const user = _currentUser();
+    if (!user || user.role !== 'admin' || user.isVip !== true ||
+        !fb || typeof fb.getDocs !== 'function' || typeof fb.deleteDoc !== 'function') {
       return { removidos: 0, falhas: 0 };
     }
     const snapshot = await (fb.getDocsFromServer || fb.getDocs)(fb.collection(fb.db, 'cfg'));
