@@ -519,14 +519,26 @@
           .filter(row => row && row.id && String(row.anoLectivo || '') === String(ano) &&
             !remoteNotaIds.has(String(row.id)))
           .map(row => String(row.id)));
+        for (const item of await _dbAll('sync_queue').catch(() => [])) {
+          if (!item || !item.id || !item.recordId) continue;
+          const stale = item.store === 'alunos' ? staleAlunoIds : item.store === 'notas' ? staleNotaIds : null;
+          if (!stale || !stale.has(String(item.recordId))) continue;
+          _localWriteQueue.delete(item.table + '/' + item.recordId);
+          await _dbDel('sync_queue', item.id).catch(() => {});
+        }
+        for (const item of await _dbAll('sync_deletions').catch(() => [])) {
+          if (!item || !item.id || !item.recordId) continue;
+          const stale = item.store === 'alunos' ? staleAlunoIds : item.store === 'notas' ? staleNotaIds : null;
+          if (stale && stale.has(String(item.recordId))) {
+            await _dbDel('sync_deletions', item.id).catch(() => {});
+          }
+        }
         for (const id of staleAlunoIds) {
           _localWriteQueue.delete('alunos/' + id);
-          await _dbDel('sync_queue', 'alunos/' + id).catch(() => {});
           await _dbDel('alunos', id, { skipStatisticsCacheInvalidation: true }).catch(() => {});
         }
         for (const id of staleNotaIds) {
           _localWriteQueue.delete('notas/' + id);
-          await _dbDel('sync_queue', 'notas/' + id).catch(() => {});
           await _dbDel('notas', id, { skipStatisticsCacheInvalidation: true }).catch(() => {});
         }
         if ((staleAlunoIds.size || staleNotaIds.size) && typeof window._sgeInvalidateStatisticsCache === 'function') {
