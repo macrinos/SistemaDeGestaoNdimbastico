@@ -573,7 +573,8 @@ Deno.serve(async(req:Request)=>{
    if(action==="restore_mcn_teacher_roster"){
     if(!isVip)return response(403,{error:"A recuperação inicial da MCN só pode ser executada pelo Administrador VIP."});
     if(!roster.profs.length)return response(400,{error:"A recuperação da MCN exige pelo menos um professor."});
-    if(roster.profs.some((t:any)=>!!t.authUserId))return response(400,{error:"A recuperação entre bases não pode transportar identificadores de contas Auth da MCN."});
+    const sourceRows=[...roster.profs,...(Array.isArray(roster.forcaTrabalho)?roster.forcaTrabalho:[])];
+    if(sourceRows.some((t:any)=>t&&typeof t==="object"&&!!t.authUserId))return response(400,{error:"A recuperação entre bases não pode transportar identificadores de contas Auth da MCN."});
     const existing=old?.data&&typeof old.data==="object"&&!Array.isArray(old.data)?old.data:null;
     if(old?.data!==null&&old?.data!==undefined&&!existing)return response(409,{error:"O roster de destino tem um formato inesperado. Nada foi substituído."});
     const hasContent=(value:any)=>Array.isArray(value)?value.length>0:value&&typeof value==="object"?Object.keys(value).length>0:value!==null&&value!==undefined&&String(value).trim()!=="";
