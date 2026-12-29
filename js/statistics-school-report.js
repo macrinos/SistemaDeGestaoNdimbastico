@@ -575,6 +575,18 @@ function updateTemplateCells(xml,updates){
  }
  return updated;
 }
+function clearLiteralNumericCells(xml){
+ return xml.replace(/<c\\b[^>]*>([\\s\\S]*?)<\\/c>/gi,(cell,body)=>{
+  if(/<f\\b/i.test(body))return cell;
+  return cell.replace(/<v>\\s*-?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[Ee][+-]?\\d+)?\\s*<\\/v>/i,'');
+ });
+}
+function clearFormulaCachedValues(xml){
+ return xml.replace(/<c\\b[^>]*>([\\s\\S]*?)<\\/c>/gi,(cell,body)=>{
+  if(!/<f\\b/i.test(body))return cell;
+  return cell.replace(/<v>[\\s\\S]*?<\\/v>/i,'<v></v>');
+ });
+}
 function alignCycleFormulaFilters(xml){
  return xml.replace(/<c\b[^>]*\br=["\x27]([A-Z]+)(30|31|32|34|35|36)["\x27][^>]*>([\s\S]*?)<\/c>/gi,(cell,column,row,body)=>{
   const formula=body.match(/<f\b[^>]*>([\s\S]*?)<\/f>/i);
@@ -594,16 +606,19 @@ async function prepareTemplateArchive(zip,data){
  const sourcePath=resolveWorksheetPath(workbookXml,relationshipsXml,'Fonte');
  const dataFile=zip.file(dataPath),sourceFile=zip.file(sourcePath);
  if(!dataFile||!sourceFile)throw new Error('Não foi possível abrir as folhas Dados e Fonte do modelo original.');
- let dataXml=await dataFile.async('string');
- let sourceXml=await sourceFile.async('string');
- const cycleSheets=['I Trimestre','II Trimestre','III Trimestre'];
- for(const sheetName of cycleSheets){
+ const workbookSheets=['Dados','I Trimestre','II Trimestre','III Trimestre','Análise','Fonte','Copiar'];
+ for(const sheetName of workbookSheets){
   const sheetPath=resolveWorksheetPath(workbookXml,relationshipsXml,sheetName);
   const sheetFile=zip.file(sheetPath);
   if(!sheetFile)throw new Error('A folha '+sheetName+' não existe no modelo XLSM oficial.');
-  const sheetXml=await sheetFile.async('string');
-  zip.file(sheetPath,alignCycleFormulaFilters(sheetXml));
+  let sheetXml=await sheetFile.async('string');
+  sheetXml=clearLiteralNumericCells(sheetXml);
+  sheetXml=clearFormulaCachedValues(sheetXml);
+  if(['I Trimestre','II Trimestre','III Trimestre'].includes(sheetName))sheetXml=alignCycleFormulaFilters(sheetXml);
+  zip.file(sheetPath,sheetXml);
  }
+ let dataXml=await dataFile.async('string');
+ let sourceXml=await sourceFile.async('string');
  const groups=data.groups.slice().sort((a,b)=>classSort(a.classCode,b.classCode)||String(a.turma).localeCompare(String(b.turma),'pt',{numeric:true}));
  const firstRow=4,lastRow=229,capacity=lastRow-firstRow+1;
  if(groups.length>capacity)throw new Error('O modelo suporta '+capacity+' turmas, mas foram encontradas '+groups.length+'. A exportação foi cancelada para não perder dados.');
