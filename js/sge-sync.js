@@ -255,7 +255,7 @@
   // IndexedDB esteja completa (por exemplo, depois de limpeza/reinstalação).
   function _syncCacheVerificationKey(cursorKey, ano) {
     const year = String(ano || 'all').replace(/[^a-zA-Z0-9_-]/g, '_');
-    return cursorKey + '_cache_verified_' + year + '_teacher_note_class_v2';
+    return cursorKey + '_cache_verified_' + year + '_teacher_note_class_v3';
   }
 
   function _isMissingNotesSyncRpc(error) {
@@ -271,6 +271,7 @@
       const localIds = new Set((local || [])
         .filter(row => row && row.id && (!ano || String(row.anoLectivo || '') === String(ano)))
         .map(row => String(row.id)));
+      const remoteIds = new Set();
       let from = 0;
       let useScopedRpc = item.table === 'notas' && typeof client.rpc === 'function';
       while (true) {
@@ -297,10 +298,19 @@
         }
         const page = data || [];
         for (const row of page) {
-          if (!row || !row.id || !localIds.has(String(row.id))) return true;
+          if (!row || !row.id) continue;
+          const id = String(row.id);
+          remoteIds.add(id);
+          if (!localIds.has(id)) return true;
         }
         if (page.length < 500) break;
         from += page.length;
+      }
+      // A cache local também pode conter dados de outra conta/perfil
+      // (por exemplo, um dispositivo anteriormente utilizado por um admin).
+      // Obrigar reconstrução quando existirem registos locais fora do âmbito RLS.
+      for (const id of localIds) {
+        if (!remoteIds.has(id)) return true;
       }
     }
     return false;
@@ -493,6 +503,36 @@
         _fetchNotasVisiveis(ano),
         _fetch('users'),
       ]);
+
+      // A IndexedDB é partilhada pelo dispositivo. Ao iniciar sessão como
+      // professor, remover do ano activo os alunos/notas que o RLS não devolveu,
+      // evitando que dados anteriormente descarregados por outro perfil fiquem
+      // visíveis nesta conta. As filas locais desses registos também são limpas.
+      if (_isTeacher() && ano) {
+        const remoteAlunoIds = new Set((alunosSnap.docs || []).map(row => String(row.id)));
+        const remoteNotaIds = new Set((notasSnap.docs || []).map(row => String(row.id)));
+        const staleAlunoIds = new Set((localAlunos || [])
+          .filter(row => row && row.id && String(row.anoLectivo || '') === String(ano) &&
+            !remoteAlunoIds.has(String(row.id)))
+          .map(row => String(row.id)));
+        const staleNotaIds = new Set((localNotas || [])
+          .filter(row => row && row.id && String(row.anoLectivo || '') === String(ano) &&
+            !remoteNotaIds.has(String(row.id)))
+          .map(row => String(row.id)));
+        for (const id of staleAlunoIds) {
+          _localWriteQueue.delete('alunos/' + id);
+          await _dbDel('sync_queue', 'alunos/' + id).catch(() => {});
+          await _dbDel('alunos', id, { skipStatisticsCacheInvalidation: true }).catch(() => {});
+        }
+        for (const id of staleNotaIds) {
+          _localWriteQueue.delete('notas/' + id);
+          await _dbDel('sync_queue', 'notas/' + id).catch(() => {});
+          await _dbDel('notas', id, { skipStatisticsCacheInvalidation: true }).catch(() => {});
+        }
+        if ((staleAlunoIds.size || staleNotaIds.size) && typeof window._sgeInvalidateStatisticsCache === 'function') {
+          await window._sgeInvalidateStatisticsCache();
+        }
+      }
 
       // Contagem total do servidor
       const totalSrv =
