@@ -153,18 +153,41 @@ async function injectShapes(buf,wb){const z=await JSZip.loadAsync(buf);for(let i
 const nz=s=>(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z ]/g,' ').replace(/\s+/g,' ').trim();
 const tk=s=>nz(s).split(' ').filter(t=>t.length>1&&!['de','da','do','dos','das'].includes(t)).map(t=>t.replace('yoleth','yolete').replace('katepa','catepa'));
 function matchP(name){
- const source=planTokens(name).filter(t=>t.length>=3);
- if(source.length<2)return null;
- const candidates=[];
- (DB.forcaTrabalho||[]).filter(ft=>ft.ativo!==false&&['Professores frente ao aluno','Professores sem horários'].includes(ft.grupo)).forEach(ft=>{
-  const score=planNomeScore(name,ft.nome),p=(DB.profs||[]).find(x=>String(x.id)===String(ft.operacionalProfessorId||''));
-  if(p&&(!p.func||p.func==='Professor')&&score.hits>=2)candidates.push({p,score:score.score,hits:score.hits});
+ // A importação de horários deve reconhecer primeiro o nome canónico do perfil,
+ // mesmo quando o professor ainda não tem ligação operacional na Força de Trabalho.
+ const key=forcaNorm(name);
+ if(!key)return null;
+ const profiles=(DB.profs||[]).filter(p=>{
+  const func=forcaNorm(p.func||'');
+  return p&&p.nome&&(!func||func.includes('professor'));
  });
- if(!candidates.length)(DB.profs||[]).filter(p=>(!p.func||p.func==='Professor')&&p.nome).forEach(p=>{
-  const score=planNomeScore(name,p.nome);if(score.hits>=2)candidates.push({p,score:score.score,hits:score.hits});
+ const exact=profiles.filter(p=>forcaNorm(p.nome)===key);
+ if(exact.length===1)return exact[0];
+ if(exact.length>1)return null;
+
+ // Também aceitar a ligação operacional, mas sem exigir que o professor pertença
+ // a apenas dois grupos específicos: a ligação ao perfil é a referência principal.
+ const linked=[];
+ (DB.forcaTrabalho||[]).filter(ft=>ft.ativo!==false&&ft.operacionalProfessorId).forEach(ft=>{
+  const p=profiles.find(x=>String(x.id)===String(ft.operacionalProfessorId));
+  if(!p)return;
+  const score=planNomeScore(name,ft.nome);
+  if(score.hits>=2&&(score.score>=0.8||score.anchors))linked.push({p,score:score.score,hits:score.hits});
  });
+ // A pesquisa directa no cadastro é sempre feita, mesmo que existam registos
+ // operacionais incompletos; assim um candidato incompleto não bloqueia o fallback.
+ profiles.forEach(p=>{
+  const score=planNomeScore(name,p.nome);
+  if(score.hits>=2&&(score.score>=0.8||score.anchors))linked.push({p,score:score.score,hits:score.hits});
+ });
+ const unique=new Map();
+ linked.forEach(x=>{
+  const id=String(x.p.id);
+  const prev=unique.get(id);
+  if(!prev||x.score>prev.score||(x.score===prev.score&&x.hits>prev.hits))unique.set(id,x);
+ });
+ const candidates=[...unique.values()].sort((a,b)=>b.score-a.score||b.hits-a.hits);
  if(!candidates.length)return null;
- candidates.sort((a,b)=>b.score-a.score||b.hits-a.hits);
  if(candidates.length>1&&candidates[0].score===candidates[1].score&&candidates[0].hits===candidates[1].hits)return null;
  return candidates[0].p;
 }
