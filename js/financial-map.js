@@ -108,19 +108,66 @@
     }
     return rows;
   }
+  function tokenHasSingleTypo(left, right) {
+    if (left === right) return false;
+    if (Math.abs(left.length - right.length) > 1 || Math.min(left.length, right.length) < 4) return false;
+    let i = 0, j = 0, edits = 0;
+    while (i < left.length && j < right.length) {
+      if (left[i] === right[j]) { i++; j++; continue; }
+      edits++;
+      if (edits > 1) return false;
+      if (left.length > right.length) i++;
+      else if (right.length > left.length) j++;
+      else { i++; j++; }
+    }
+    if (i < left.length || j < right.length) edits++;
+    return edits === 1;
+  }
+  function compareStudentNames(sourceName, studentName) {
+    const source = normalizeName(sourceName).split(' ').filter(Boolean);
+    const target = normalizeName(studentName).split(' ').filter(Boolean);
+    if (!source.length || source.length !== target.length) return null;
+    if (source.every((token, index) => token === target[index])) return 'exact';
+    let typoCount = 0;
+    for (let i = 0; i < source.length; i++) {
+      if (source[i] === target[i]) continue;
+      if (!tokenHasSingleTypo(source[i], target[i])) return null;
+      typoCount++;
+      if (typoCount > 1) return null;
+    }
+    return typoCount === 1 ? 'fuzzy' : null;
+  }
   function matchStudent(source, students) {
-    const nameKey = normalizeName(source.name);
-    const candidates = students.filter(student => normalizeName(student && student.nome) === nameKey);
-    if (!candidates.length) return { student: null, reason: 'Nome não encontrado na lista oficial' };
-    const sourceProcess = normalizeProcess(source.process);
+    const list = Array.isArray(students) ? students : [];
+    const nameMatches = list.map(student => ({
+      student,
+      quality: compareStudentNames(source && source.name, student && student.nome)
+    })).filter(item => item.quality);
+    const exact = nameMatches.filter(item => item.quality === 'exact');
+    const candidates = exact.length ? exact : nameMatches;
+    const sourceProcess = normalizeProcess(source && source.process);
     if (sourceProcess) {
-      const confirmed = candidates.filter(student => normalizeProcess(student && student.processo) === sourceProcess);
-      if (confirmed.length === 1) return { student: confirmed[0], reason: '' };
-      if (confirmed.length > 1) return { student: null, reason: 'Nome e processo correspondem a mais de um aluno' };
+      const processMatches = list.filter(student => normalizeProcess(student && student.processo) === sourceProcess);
+      if (processMatches.length > 1) return { student: null, reason: 'O número de matrícula/processo corresponde a mais de um aluno' };
+      if (processMatches.length === 1) {
+        const confirmed = processMatches[0];
+        const quality = compareStudentNames(source && source.name, confirmed && confirmed.nome);
+        if (!quality) return { student: null, reason: 'O processo corresponde, mas o nome é demasiado diferente do nome oficial' };
+        return { student: confirmed, reason: quality === 'fuzzy' ? 'Nome associado com tolerância a um erro ortográfico e processo confirmado' : '' };
+      }
+      if (!candidates.length) return { student: null, reason: 'Nome não encontrado na lista oficial e matrícula/processo sem correspondência' };
       return { student: null, reason: 'O nome corresponde, mas o número de matrícula/processo é diferente' };
     }
-    if (candidates.length === 1) return { student: candidates[0], reason: 'Nome único; ficheiro sem matrícula para confirmação' };
-    return { student: null, reason: 'Nome repetido e matrícula ausente; correspondência ambígua' };
+    if (candidates.length === 1) {
+      return {
+        student: candidates[0].student,
+        reason: candidates[0].quality === 'fuzzy'
+          ? 'Nome associado com tolerância a um erro ortográfico; ficheiro sem matrícula para confirmação'
+          : 'Nome único; ficheiro sem matrícula para confirmação'
+      };
+    }
+    if (candidates.length > 1) return { student: null, reason: 'Nome repetido ou correspondência aproximada ambígua; matrícula necessária' };
+    return { student: null, reason: 'Nome não encontrado na lista oficial' };
   }
   async function readRecord(force) {
     const year = yearKey();
@@ -215,7 +262,15 @@
     if (!window.currentUser || window.currentUser.role !== 'admin' || window.currentUser.isVip !== true || !document.getElementById('tab-mapafinanceiro')?.classList.contains('active')) {
       throw new Error('A importação do Mapa Financeiro está reservada ao Administrador VIP.');
     }
-    if (!window.XLSX) throw new Error('A biblioteca Excel ainda não está carregada.');
+    if (!window.XLSX) {
+      if (!window.SGELazy || typeof window.SGELazy.loadFeature !== 'function') {
+        throw new Error('Não foi possível inicializar o carregador da biblioteca Excel. Actualize a aplicação e tente novamente.');
+      }
+      await window.SGELazy.loadFeature('financial-map-xlsx', ['https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js']);
+    }
+    if (!window.XLSX || !window.XLSX.read || !window.XLSX.utils || typeof window.XLSX.utils.sheet_to_json !== 'function') {
+      throw new Error('A biblioteca Excel não ficou disponível. Verifique a ligação à internet e tente novamente.');
+    }
     busy = true;
     const button = $('mf-import');
     if (button) { button.disabled = true; button.textContent = '⏳ A importar…'; }
