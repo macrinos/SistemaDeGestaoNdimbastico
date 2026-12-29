@@ -3034,8 +3034,8 @@ async function syncFromSupabase(silent, options) {
       if (ss) ss.textContent = '✅ Dados recebidos (' + importados + ' novos) – ' + new Date().toLocaleTimeString('pt-AO');
       toast('✅ Dados recebidos da BD! (' + importados + ' registos novos)', 'success');
       loadDash();
-      if (currentUser && currentUser.role === 'admin' && document.querySelector('#tab-users.active')) {
-        if (isVip && window.SGEUserAdmin && typeof window.SGEUserAdmin.loadUsers === 'function') window.SGEUserAdmin.loadUsers();
+      if (currentUser && currentUser.role === 'admin' && isVip && document.querySelector('#tab-users.active')) {
+        if (window.SGEUserAdmin && typeof window.SGEUserAdmin.loadUsers === 'function') window.SGEUserAdmin.loadUsers();
         else loadUsers();
       }
     } else {
@@ -3883,6 +3883,10 @@ function exportHistorico() {
 function applyPermissions() {
   const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
   const isAdminVip = isAdmin && isVip;
+  const tabUsersPane = document.getElementById('tab-users');
+  if (!isAdminVip && tabUsersPane && tabUsersPane.classList.contains('active')) {
+    showTab('dashboard');
+  }
   const effectiveProfileRoles = [currentUser.profileRole,currentUser.role].map(role=>String(role||'').toLowerCase());
   const isAcademicSecretary = effectiveProfileRoles.some(role=>['chefe_secretaria','secretario_administrativo','secretario_pedagogico'].includes(role));
   const isTeacher = String(currentUser.profileRole||currentUser.role||'').toLowerCase() === 'teacher';
@@ -3938,6 +3942,12 @@ function applyPermissions() {
   
   document.querySelectorAll('.nav-btn').forEach(btn => {
     const tab = btn.dataset.tab;
+
+    if (tab === 'users' && !isAdminVip) {
+      btn.style.display = 'none';
+      btn.classList.add('disabled');
+      return;
+    }
 
     if (tab === 'mapafinanceiro' && !isAdminVip) {
       btn.style.display = 'none';
@@ -4380,7 +4390,7 @@ async function loadCart(){
 
 // ========== USERS MANAGEMENT ==========
 async function loadUsers(options={}) {
-  if (!currentUser || currentUser.role !== 'admin') return;
+  if (!currentUser || currentUser.role !== 'admin' || !isVip) return;
 
   // O listener _iniciarListenerUsersPendentes já mantém o IndexedDB sincronizado.
   // Ao abrir a aba manualmente, fazer apenas uma leitura pontual da BD
@@ -5563,6 +5573,10 @@ function showTab(name){
   const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
   const isTeacher = currentUser.role === 'teacher';
   if (name === 'mapafinanceiro' && (!isAdmin || !isVip)) { toast('Mapa Financeiro reservado ao Administrador VIP.','warning'); return; }
+  if (name === 'users' && (!isAdmin || !isVip)) {
+    toast('A Gestão de Utilizadores está reservada ao Administrador VIP.','warning');
+    return;
+  }
 
   // O Controlo de Consumo de Logs e as Definições da Escola continuam VIP-only.
   if (name === 'log-consumption' && !isAdmin) {
@@ -5616,6 +5630,8 @@ function onLoad(n) {
     window.SGELogControls.load();
   }
   const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
+  const isAdminVip = isAdmin && isVip;
+  if (n === 'users' && !isAdminVip) return;
   if (n === 'log-consumption' && !isAdmin) return;
   if (n === 'mapafinanceiro' && (!isAdmin || !isVip)) return;
   if (isAdmin && !isVip && n === 'definicoes') return;
@@ -5732,6 +5748,8 @@ window.addEventListener('storage',event=>{
 });
 function _carregarTab(n) {
   const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
+  const isAdminVip = isAdmin && isVip;
+  if (n === 'users' && !isAdminVip) return;
   if (n === 'log-consumption' && !isAdmin) return;
   if (n === 'mapafinanceiro' && (!isAdmin || !isVip)) return;
   if (isAdmin && !isVip && n === 'definicoes') return;
@@ -18455,7 +18473,7 @@ if (_origLoadUsersForPatch) {
 
 async function _injectResetSenhaSection() {
   const pane = document.getElementById('tab-users');
-  if (!pane || !currentUser || currentUser.role !== 'admin') return;
+  if (!pane || !currentUser || currentUser.role !== 'admin' || !isVip) return;
 
   const users = await dbAll('users');
   const html = _renderResetSenhaUsers(users);
