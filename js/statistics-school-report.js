@@ -449,7 +449,7 @@ function updateTemplateCell(xml,address,value){
  const full=found[0],openEnd=full.indexOf('>')+1,openTag=full.slice(0,openEnd);
  const body=full.endsWith('/>')?'':full.slice(openEnd,full.lastIndexOf('</c>'));
  if(/<f(?:\s|>)/i.test(body))throw new Error('A célula '+address+' contém uma fórmula original e não pode ser substituída.');
- let nextOpen=openTag.replace(/\s+t=(["'])[^"']*\1/i,'');
+ let nextOpen=openTag.replace(/\/>$/,'>').replace(/\s+t=(['])[^']*\1/i,'');
  let inner='';
  if(value!==null&&value!==undefined&&value!==''){
   if(typeof value==='number'&&Number.isFinite(value))inner='<v>'+String(value)+'</v>';
