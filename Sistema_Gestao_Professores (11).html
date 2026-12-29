@@ -152,6 +152,50 @@ async function injectShapes(buf,wb){const z=await JSZip.loadAsync(buf);for(let i
 
 const nz=s=>(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z ]/g,' ').replace(/\s+/g,' ').trim();
 const tk=s=>nz(s).split(' ').filter(t=>t.length>1&&!['de','da','do','dos','das'].includes(t)).map(t=>t.replace('yoleth','yolete').replace('katepa','catepa'));
+function matchHorarioProfessor(name){
+ // O importador de horários também deve conseguir recuperar um perfil em falta
+ // a partir de um registo inequívoco da Força de Trabalho, sem criar duplicados.
+ const found=matchP(name);
+ if(found)return found;
+ const key=forcaNorm(name);
+ if(!key)return null;
+ const ftList=(Array.isArray(DB.forcaTrabalho)?DB.forcaTrabalho:[])
+  .filter(ft=>ft&&ft.ativo!==false&&ft.nome&&
+   (!ft.grupo||forcaNorm(ft.grupo).includes('professor')));
+ const exact=ftList.filter(ft=>forcaNorm(ft.nome)===key);
+ let ft=null;
+ if(exact.length===1)ft=exact[0];
+ else if(exact.length>1)return null;
+ else{
+  const scored=ftList.map(item=>({ft:item,...planNomeScore(name,item.nome)}))
+   .filter(x=>x.hits>=2&&(x.score>=0.8||x.anchors))
+   .sort((a,b)=>b.score-a.score||b.hits-a.hits);
+  if(!scored.length)return null;
+  if(scored.length>1&&scored[0].score===scored[1].score&&scored[0].hits===scored[1].hits)return null;
+  ft=scored[0].ft;
+ }
+ if(ft.operacionalProfessorId){
+  const linked=(DB.profs||[]).filter(p=>String(p.id)===String(ft.operacionalProfessorId));
+  if(linked.length===1)return linked[0];
+  if(linked.length>1)return null;
+ }
+ const exactProfiles=(DB.profs||[]).filter(p=>p&&p.nome&&forcaNorm(p.nome)===forcaNorm(ft.nome));
+ if(exactProfiles.length===1){ft.operacionalProfessorId=exactProfiles[0].id;return exactProfiles[0];}
+ if(exactProfiles.length>1)return null;
+ // A Força de Trabalho é a fonte oficial; se o professor existe nela mas
+ // ainda não tem perfil operacional, cria-se um perfil mínimo e liga-se o ID.
+ const p=mkP({
+  nome:ft.nome,ag:ft.agente||'',ss:ft.segurançaSocial||'',
+  sexo:ft.sexo||'M',turno:'',inicio:ft.inicioFuncoes||'',
+  cat:ft.categoria||'',hab:ft.habilitacoes||'',
+  esp:ft.especialidade||'',inst:ft.instituicao||'',
+  obs:ft.observacoes||'',fm:['','',ft.instituicaoMedia||''],
+  func:''
+ });
+ ft.operacionalProfessorId=p.id;
+ ft.correspondencia='perfil-criado-na-importacao-de-horario';
+ return p;
+}
 function matchP(name){
  // Resolver o nome do horário primeiro contra a lista oficial da Força de Trabalho.
  // O registo operacional pode conter o nome completo mesmo quando a ligação ao perfil
@@ -1339,7 +1383,7 @@ async function importarMapasComplementares(inp){
 }
 
 async function impH(inp){let B=[];try{for(const f of inp.files){if(/\.docx$/i.test(f.name)){if(!window.mammoth)return alert('Leitor Word indisponível (verifique a Internet).');B.push(...await parseDocx(f))}else{const wb=new ExcelJS.Workbook();await wb.xlsx.load(await f.arrayBuffer());wb.eachSheet(ws=>B.push(...parseXl(ws)))}}}catch(e){return alert('Erro ao ler o ficheiro: '+e.message)}
- let ok=0,no=0;const miss=[];B.forEach(b=>{const hor=b.g.map(g=>g.slice(1)),hrs=b.g.map(g=>g[0]),p=b.nome?matchP(b.nome):null;if(p){p.hor=hor;p.hrs=hrs;ok++}else{DB.hs.push({nome:b.nome,disc:b.disc,hor,hrs});no++;if(b.nome)miss.push(b.nome)}});
+ let ok=0,no=0;const miss=[];B.forEach(b=>{const hor=b.g.map(g=>g.slice(1)),hrs=b.g.map(g=>g[0]),p=b.nome?matchHorarioProfessor(b.nome):null;if(p){p.hor=hor;p.hrs=hrs;ok++}else{DB.hs.push({nome:b.nome,disc:b.disc,hor,hrs});no++;if(b.nome)miss.push(b.nome)}});
  save();inp.value='';show();alert(`${B.length} horário(s) lido(s): ${ok} associado(s) a professores e actualizados em todos os mapas; ${no} sem correspondência (ficam em «Sem nome», onde pode indicar o professor).`+(miss.length?'\nNão encontrados: '+miss.join('; '):''))}
 DB.profs.forEach(p=>{p.ds=p.ds.map(x=>x==='E.M.C.'?'E.M.C':x)});
 const I4D=['Colégio Nº 4016 BLA Raúl David','D.E.C. Nº 124/15 de 18 de Março','Município da Catumbela','Telef.:923480541/924112951/923866869'];I4D.forEach((v,k)=>{if(!DB.cfg['i'+(k+1)])DB.cfg['i'+(k+1)]=v});
