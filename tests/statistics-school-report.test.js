@@ -212,6 +212,8 @@ test('preenche o pacote XLSM original sem reconstruir o livro e preserva VBA, f�
  assert.match(exportedCell(dataXml,'I4'),/<v>2<\/v>/);
  assert.match(exportedCell(dataXml,'X4'),/<v>1<\/v>/,'A célula em falta do II Trimestre deve ser criada.');
  assert.match(exportedCell(dataXml,'B7'),/<t xml:space="preserve">1º Ano<\/t>/,'A célula em falta numa linha existente deve ser criada.');
+ assert.match(exportedCell(dataXml,'X4'),/s="172"/,'A célula inserida deve herdar o estilo da coluna do modelo.');
+ assert.match(exportedCell(dataXml,'B7'),/s="167"/,'A célula inserida deve herdar o estilo da coluna do modelo.');
  assert.doesNotMatch(exportedCell(dataXml,'B8'),/<t>|<v>/);
  const formulaSignature=xml=>[...xml.matchAll(/<c\b[^>]*?(?:\/>|>[\s\S]*?<\/c>)/gi)].map(m=>{const formula=m[0].match(/<f\b[^>]*?(?:\/>|>[\s\S]*?<\/f>)/i);return formula?{ref:m[0].match(/\br=["\x27]([^"\x27]+)["\x27]/)?.[1],formula:formula[0]}:null;}).filter(Boolean);
  assert.deepEqual(formulaSignature(dataXml),formulaSignature(originalDataXml),'As fórmulas da folha Dados devem permanecer inalteradas.');
