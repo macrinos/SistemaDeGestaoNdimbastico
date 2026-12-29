@@ -385,16 +385,6 @@ async function render(){
   setPersistStatus('⚠️ '+(e.message||e),false);
  }finally{renderBusy=false;}
 }
-function excelCell(ws,address,value){
- const previous=ws[address]||{},style=previous.s;
- const cell={...previous};
- delete cell.f;
- if(value===null||value===undefined||value===''){cell.t='s';cell.v='';}
- else if(typeof value==='number'&&Number.isFinite(value)){cell.t='n';cell.v=value;}
- else{cell.t='s';cell.v=String(value);}
- if(style!==undefined)cell.s=style;
- ws[address]=cell;
-}
 function excelColumn(index){
  let value=index+1,out='';
  while(value){const rem=(value-1)%26;out=String.fromCharCode(65+rem)+out;value=Math.floor((value-1)/26);}
@@ -430,15 +420,62 @@ function templatePeriodValues(row){
   total('transferred'),female('transferred')
  ];
 }
-function prepareTemplateWorkbook(workbook,data){
- const XLSX=window.XLSX;
- const ws=workbook.Sheets&&workbook.Sheets.Dados;
- if(!ws||!workbook.Sheets['I Trimestre']||!workbook.Sheets['II Trimestre']||!workbook.Sheets['III Trimestre']||!workbook.Sheets['Análise']||!workbook.Sheets.Fonte)throw new Error('O modelo XLSM não contém todas as folhas esperadas.');
+function xmlEscape(value){
+ return String(value).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
+}
+function xmlAttribute(tag,name){
+ const match=tag.match(new RegExp('(?:^|\\\\s)'+name+'=["\\\\']([^"\\\\']*)["\\\\']','i'));
+ return match?match[1]:'';
+}
+function resolveWorksheetPath(workbookXml,relationshipsXml,sheetName){
+ const sheets=[...workbookXml.matchAll(/<sheet\b[^>]*\/?>/gi)];
+ const sheet=sheets.map(match=>match[0]).find(tag=>xmlAttribute(tag,'name')===sheetName);
+ if(!sheet)throw new Error('O modelo XLSM não contém a folha '+sheetName+'.');
+ const relationshipId=xmlAttribute(sheet,'r:id');
+ const relationship=[...relationshipsXml.matchAll(/<Relationship\b[^>]*\/?>/gi)].map(match=>match[0]).find(tag=>xmlAttribute(tag,'Id')===relationshipId);
+ if(!relationship)throw new Error('Não foi possível localizar a relação da folha '+sheetName+'.');
+ let target=xmlAttribute(relationship,'Target');
+ if(!target)throw new Error('A relação da folha '+sheetName+' não tem destino.');
+ if(target.startsWith('/'))target=target.slice(1);
+ else target='xl/'+target;
+ const parts=[];
+ target.split('/').forEach(part=>{if(!part||part==='.')return;if(part==='..')parts.pop();else parts.push(part);});
+ return parts.join('/');
+}
+function updateTemplateCell(xml,address,value){
+ const cells=[...xml.matchAll(/<c\b[^>]*(?:\/>|>[\s\S]*?<\/c>)/gi)];
+ const found=cells.find(match=>xmlAttribute(match[0].slice(0,match[0].indexOf('>')+1),'r')===address);
+ if(!found)throw new Error('A célula '+address+' não existe no modelo original; a exportação foi cancelada para preservar a formatação.');
+ const full=found[0],openEnd=full.indexOf('>')+1,openTag=full.slice(0,openEnd);
+ const body=full.endsWith('/>')?'':full.slice(openEnd,full.lastIndexOf('</c>'));
+ if(/<f(?:\s|>)/i.test(body))throw new Error('A célula '+address+' contém uma fórmula original e não pode ser substituída.');
+ let nextOpen=openTag.replace(/\s+t=(["'])[^"']*\1/i,'');
+ let inner='';
+ if(value!==null&&value!==undefined&&value!==''){
+  if(typeof value==='number'&&Number.isFinite(value))inner='<v>'+String(value)+'</v>';
+  else{
+   nextOpen=nextOpen.replace(/>$/,' t="inlineStr">');
+   inner='<is><t xml:space="preserve">'+xmlEscape(value)+'</t></is>';
+  }
+ }
+ const replacement='<c'+nextOpen.slice(2,-1)+'>'+inner+'</c>';
+ return xml.slice(0,found.index)+replacement+xml.slice(found.index+full.length);
+}
+async function prepareTemplateArchive(zip,data){
+ const workbookFile=zip.file('xl/workbook.xml'),relationshipsFile=zip.file('xl/_rels/workbook.xml.rels');
+ if(!workbookFile||!relationshipsFile)throw new Error('O pacote XLSM original está incompleto.');
+ const [workbookXml,relationshipsXml]=await Promise.all([workbookFile.async('string'),relationshipsFile.async('string')]);
+ const dataPath=resolveWorksheetPath(workbookXml,relationshipsXml,'Dados');
+ const sourcePath=resolveWorksheetPath(workbookXml,relationshipsXml,'Fonte');
+ const dataFile=zip.file(dataPath),sourceFile=zip.file(sourcePath);
+ if(!dataFile||!sourceFile)throw new Error('Não foi possível abrir as folhas Dados e Fonte do modelo original.');
+ let dataXml=await dataFile.async('string');
+ let sourceXml=await sourceFile.async('string');
  const groups=data.groups.slice().sort((a,b)=>classSort(a.classCode,b.classCode)||String(a.turma).localeCompare(String(b.turma),'pt',{numeric:true}));
  const firstRow=4,lastRow=229,capacity=lastRow-firstRow+1;
  if(groups.length>capacity)throw new Error('O modelo suporta '+capacity+' turmas, mas foram encontradas '+groups.length+'. A exportação foi cancelada para não perder dados.');
  const inputColumns=[2,3,4,5,6,7,...Array.from({length:10},(_,i)=>8+i),...Array.from({length:10},(_,i)=>24+i),...Array.from({length:10},(_,i)=>40+i)];
- for(let row=firstRow;row<=lastRow;row++)inputColumns.forEach(col=>excelCell(ws,excelColumn(col-1)+row,''));
+ for(let row=firstRow;row<=lastRow;row++)inputColumns.forEach(col=>{dataXml=updateTemplateCell(dataXml,excelColumn(col-1)+row,'');});
  groups.forEach((group,index)=>{
   const row=firstRow+index,students=group.students||[];
   if(!ORDER.includes(String(group.classCode)))throw new Error('A classe '+String(group.classCode)+' não existe no modelo XLSM oficial.');
@@ -447,40 +484,43 @@ function prepareTemplateWorkbook(workbook,data){
   const room=firstGroupValue(students,['tipoSala','tipo_sala','tipoSalaAula','tipoSalaDeAula','tipo_de_sala']);
   const formation=firstGroupValue(students,['formacao','formação','formacaoCurso','formacao_curso']);
   const course=firstGroupValue(students,['curso','especialidade','cursoEspecialidade','curso_especialidade']);
-  [templateClassLabel(group.classCode),group.turma,turn,room,formation,course].forEach((v,i)=>excelCell(ws,excelColumn(i+1)+row,v));
+  [templateClassLabel(group.classCode),group.turma,turn,room,formation,course].forEach((value,i)=>{dataXml=updateTemplateCell(dataXml,excelColumn(i+1)+row,value);});
   const cols=[8,24,40];
-  [0,1,2].forEach((triIndex)=>{
+  [0,1,2].forEach(triIndex=>{
    const values=templatePeriodValues(group.statistics[triIndex]);
-   values.forEach((v,i)=>excelCell(ws,excelColumn(cols[triIndex]-1+i)+row,v));
+   values.forEach((value,i)=>{dataXml=updateTemplateCell(dataXml,excelColumn(cols[triIndex]-1+i)+row,value);});
   });
  });
- excelCell(workbook.Sheets.Fonte,'I1',data.year);
- workbook.Workbook=workbook.Workbook||{};
- workbook.Workbook.CalcPr={...(workbook.Workbook.CalcPr||{}),calcMode:'auto',fullCalcOnLoad:true,forceFullCalc:true};
- return {groups:groups.length,capacity};
+ sourceXml=updateTemplateCell(sourceXml,'I1',data.year);
+ zip.file(dataPath,dataXml);
+ zip.file(sourcePath,sourceXml);
+ return {groups:groups.length,capacity,dataPath,sourcePath};
 }
 async function exportExcel(data){
- const XLSX=window.XLSX;
- if(!XLSX||typeof XLSX.read!=='function'||typeof XLSX.write!=='function')throw new Error('Biblioteca XLSX não está disponível.');
  if(!window.JSZip||typeof window.JSZip.loadAsync!=='function')throw new Error('Biblioteca ZIP necessária para preservar o modelo XLSM não está disponível.');
  if(!data.groups.length)throw new Error('Não existem turmas para exportar no ano lectivo activo.');
  const templateUrl='/modelo/Col%C3%A9gio%20N%C2%BA4016%20BLA%20-Ra%C3%BAl%20David%20-%20%20Matr%C3%ADcula%20e%20Aproveitamento%20-%202025-2026%20.xlsm';
  const response=await fetch(templateUrl,{cache:'no-store'});
  if(!response.ok)throw new Error('Não foi possível carregar o modelo oficial XLSM ('+response.status+').');
  const templateBuffer=await response.arrayBuffer();
- const wb=XLSX.read(templateBuffer,{type:'array',bookVBA:true,cellStyles:true,cellFormula:true});
- if(!wb.vbaraw)throw new Error('O modelo XLSM foi carregado sem o projecto VBA. A exportação foi cancelada para não remover macros.');
- const prepared=prepareTemplateWorkbook(wb,data);
- const output=XLSX.write(wb,{bookType:'xlsm',type:'array',bookVBA:true,cellStyles:true,compression:true});
- const zip=await window.JSZip.loadAsync(output);
- if(!zip.file('xl/vbaProject.bin'))throw new Error('O ficheiro exportado não preservou o projecto VBA do modelo.');
+ const zip=await window.JSZip.loadAsync(templateBuffer);
+ const originalVbaFile=zip.file('xl/vbaProject.bin');
+ if(!originalVbaFile)throw new Error('O modelo XLSM original não contém o projecto VBA. A exportação foi cancelada.');
+ const originalVba=await originalVbaFile.async('uint8array');
+ const prepared=await prepareTemplateArchive(zip,data);
+ const output=await zip.generateAsync({type:'uint8array',compression:'DEFLATE',compressionOptions:{level:6}});
+ const verifiedZip=await window.JSZip.loadAsync(output);
+ const exportedVbaFile=verifiedZip.file('xl/vbaProject.bin');
+ if(!exportedVbaFile)throw new Error('O ficheiro exportado não preservou o projecto VBA original.');
+ const exportedVba=await exportedVbaFile.async('uint8array');
+ if(originalVba.length!==exportedVba.length||originalVba.some((byte,index)=>byte!==exportedVba[index]))throw new Error('O projecto VBA foi alterado durante a exportação. O download foi cancelado.');
  const blob=new Blob([output],{type:'application/vnd.ms-excel.sheet.macroEnabled.12'});
  const file='matricula_aproveitamento_'+String(data.year).replace(/[^0-9A-Za-z_-]+/g,'_')+'.xlsm';
  const url=window.URL.createObjectURL(blob),anchor=document.createElement('a');
  anchor.href=url;anchor.download=file;anchor.style.display='none';
  document.body.appendChild(anchor);anchor.click();anchor.remove();
  setTimeout(()=>window.URL.revokeObjectURL(url),1000);
- if(typeof window.toast==='function')window.toast('Modelo oficial XLSM preenchido com '+prepared.groups+' turma(s), preservando fórmulas e macros.','success');
+ if(typeof window.toast==='function')window.toast('Modelo original XLSM preenchido com '+prepared.groups+' turma(s), sem reconstruir o livro e preservando as macros.','success');
 }
 async function handleExport(e){
  const btn=e.target&&e.target.closest?e.target.closest('#btn-exp-excel-est'):null;
