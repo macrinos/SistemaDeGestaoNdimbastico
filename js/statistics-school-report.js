@@ -474,6 +474,7 @@ function makeTemplateCell(address,value,style){
  return '<c'+attrs+'><is><t xml:space="preserve">'+xmlEscape(value)+'</t></is></c>';
 }
 function insertTemplateCellIntoRow(rowXml,cellXml,address){
+ if(rowXml.endsWith('/>'))return rowXml.slice(0,-2)+'>'+cellXml+'</row>';
  const openEnd=rowXml.indexOf('>')+1,bodyEnd=rowXml.lastIndexOf('</row>');
  if(bodyEnd<openEnd)throw new Error('A linha do modelo não está em formato editável.');
  const body=rowXml.slice(openEnd,bodyEnd),targetColumn=columnNumberFromCell(address);
