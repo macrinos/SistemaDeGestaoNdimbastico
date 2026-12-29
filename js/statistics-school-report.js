@@ -614,6 +614,7 @@ async function prepareTemplateArchive(zip,data){
   const row=firstRow+index,students=group.students||[];
   if(!ORDER.includes(String(group.classCode)))throw new Error('A classe '+String(group.classCode)+' não existe no modelo XLSM oficial.');
   const turn=templateTurn(students);
+  if(!turn)throw new Error('Não foi possível identificar o turno da turma '+String(group.classCode)+' / '+String(group.turma)+'. A exportação foi cancelada para evitar totais incompletos.');
   if(turn==='Misto')throw new Error('A turma '+String(group.classCode)+' / '+String(group.turma)+' contém alunos dos turnos Diurno e Nocturno. Separe ou corrija os períodos antes de exportar.');
   const room=firstGroupValue(students,['tipoSala','tipo_sala','tipoSalaAula','tipoSalaDeAula','tipo_de_sala']);
   const formation=firstGroupValue(students,['formacao','formação','formacaoCurso','formacao_curso']);
