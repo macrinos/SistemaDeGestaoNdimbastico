@@ -2870,12 +2870,8 @@ async function _syncToSupabaseManual(silent) {
 }
 
 async function syncToSupabase(silent) {
-  // Com sincronização automática activa, o ciclo automático tem sempre
-  // precedência. O clique manual apenas solicita uma execução imediata desse ciclo.
-  if (_getAutoSyncInterval() > 0) {
-    if (!silent) toast('🔄 A sincronização automática está activa; o pedido foi integrado no ciclo automático.', 'info', 3500);
-    return _executarVerificacaoAutoSync(true);
-  }
+  // Um clique explícito em ☁️ Sync deve consultar o servidor imediatamente,
+  // independentemente do intervalo ou do estado da sincronização automática.
   if (_manualSyncInProgress) return;
   _manualSyncInProgress = true;
   try {
@@ -4007,12 +4003,11 @@ function applyPermissions() {
     }
   }
 
-  // FIX: bloqueios de backup/sync apenas para professores (não admins)
+  // O backup continua reservado aos administradores; a sincronização manual
+  // de dados é necessária também nos dispositivos dos professores.
   if (isTeacher) {
     const btnBackup = document.getElementById('btn-backup');
     if (btnBackup) { btnBackup.disabled = true; btnBackup.style.opacity = '0.5'; btnBackup.style.pointerEvents = 'none'; }
-    const btnSyncCloud = document.getElementById('btn-sync-cloud');
-    if (btnSyncCloud) { btnSyncCloud.disabled = true; btnSyncCloud.style.opacity = '0.5'; btnSyncCloud.style.pointerEvents = 'none'; }
     document.querySelectorAll('[id^="btn-print"]').forEach(btn => {
       // As pautas trimestrais seguem as autorizações específicas do Admin VIP.
       // Não aplicar o bloqueio genérico de impressão a uma pauta autorizada.
@@ -16144,12 +16139,13 @@ function aplicarPermissoesParaProfessor() {
   }
   
   const btnSyncCloud = document.getElementById('btn-sync-cloud');
-  if (btnSyncCloud) {
-    if (!permBtns.includes('btn-sync-cloud')) {
-      btnSyncCloud.disabled = true;
-      btnSyncCloud.style.opacity = '0.5';
-      btnSyncCloud.style.pointerEvents = 'none';
-    }
+  // O Sync é uma operação de leitura autorizada por RLS para professores:
+  // não pode ficar dependente da lista de botões de edição configurada pelo admin.
+  if (btnSyncCloud && !(currentUser && currentUser.role === 'teacher') &&
+      !permBtns.includes('btn-sync-cloud')) {
+    btnSyncCloud.disabled = true;
+    btnSyncCloud.style.opacity = '0.5';
+    btnSyncCloud.style.pointerEvents = 'none';
   }
   
   document.querySelectorAll('[id^="btn-print"]').forEach(btn => {
