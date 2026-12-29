@@ -488,7 +488,6 @@ function insertTemplateCellIntoRow(rowXml,cellXml,address){
 }
 function updateTemplateCells(xml,updates){
  const pending=new Map(Object.entries(updates).filter(([,value])=>value!==null&&value!==undefined&&value!==''));
- const rowCells=new Map();
  let updated=xml.replace(/<c\b[^>]*?(?:\/>|>[\s\S]*?<\/c>)/gi,full=>{
   const openEnd=full.indexOf('>')+1,openTag=full.slice(0,openEnd),address=xmlAttribute(openTag,'r');
   if(!Object.prototype.hasOwnProperty.call(updates,address))return full;
