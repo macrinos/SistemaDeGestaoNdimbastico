@@ -306,9 +306,28 @@
     $('mf-cls')?.addEventListener('change', () => { refreshTurmas(); render().catch(console.error); });
     $('mf-trm')?.addEventListener('change', () => render().catch(console.error));
     $('mf-tri')?.addEventListener('change', () => render().catch(console.error));
-    $('mf-import')?.addEventListener('click', async () => {
-      try { await importFile($('mf-file')?.files?.[0]); }
-      catch (error) { if (typeof window.toast === 'function') window.toast(error.message || 'Falha na importação.', 'error'); }
+    $('mf-import')?.addEventListener('click', () => {
+      const input = $('mf-file');
+      if (!input) {
+        if (typeof window.toast === 'function') window.toast('O selector de ficheiros do Mapa Financeiro não está disponível.', 'error');
+        return;
+      }
+      // Abrir o selector dentro do gesto do utilizador; a importação só começa
+      // depois de o browser comunicar a escolha do ficheiro.
+      input.click();
+    });
+    $('mf-file')?.addEventListener('change', async event => {
+      const input = event.currentTarget;
+      const file = input && input.files && input.files[0];
+      if (!file) return;
+      try {
+        await importFile(file);
+      } catch (error) {
+        if (typeof window.toast === 'function') window.toast(error.message || 'Falha na importação.', 'error');
+      } finally {
+        // Permite seleccionar novamente o mesmo ficheiro numa importação posterior.
+        input.value = '';
+      }
     });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind, { once: true });
