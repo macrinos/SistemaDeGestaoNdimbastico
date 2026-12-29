@@ -551,11 +551,15 @@ function updateTemplateCells(xml,updates){
   }else missingRows.push({row,items});
  }
  if(missingRows.length){
-  const sample=rowTags[0]?.[0];
-  if(!sample)throw new Error('O modelo original não contém linhas para inserir os dados.');
-  const sampleOpen=sample.slice(0,sample.indexOf('>')+1).replace(/\/>$/,'>');
-  const rowAttributes=sampleOpen.slice(4,-1).replace(/\s+r=(["'])[^"']*\1/i,'');
+  if(!rowTags.length)throw new Error('O modelo original não contém linhas para inserir os dados.');
   const newRows=missingRows.sort((a,b)=>a.row-b.row).map(({row,items})=>{
+   const sample=rowTags.reduce((best,match)=>{
+    const open=match[0].slice(0,match[0].indexOf('>')+1),sampleRow=Number(xmlAttribute(open,'r'));
+    return !best||Math.abs(sampleRow-row)<best.distance?{tag:match[0],distance:Math.abs(sampleRow-row)}:best;
+   },null)?.tag;
+   if(!sample)throw new Error('Não foi possível encontrar uma linha de referência para inserir a linha '+row+'.');
+   const sampleOpen=sample.slice(0,sample.indexOf('>')+1).replace(/\/>$/,'>');
+   const rowAttributes=sampleOpen.slice(4,-1).replace(/\s+r=(["'])[^"']*\1/i,'');
    const cells=items.map(item=>makeTemplateCell(item.address,item.value,item.style)).join('');
    return '<row r="'+row+'"'+rowAttributes+'>'+cells+'</row>';
   });
