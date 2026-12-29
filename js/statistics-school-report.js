@@ -624,8 +624,8 @@ async function prepareTemplateArchive(zip,data){
   if(['I Trimestre','II Trimestre','III Trimestre'].includes(sheetName))sheetXml=alignCycleFormulaFilters(sheetXml);
   zip.file(sheetPath,sheetXml);
  }
- let dataXml=await dataFile.async('string');
- let sourceXml=await sourceFile.async('string');
+ let dataXml=await zip.file(dataPath).async('string');
+ let sourceXml=await zip.file(sourcePath).async('string');
  const groups=data.groups.slice().sort((a,b)=>classSort(a.classCode,b.classCode)||String(a.turma).localeCompare(String(b.turma),'pt',{numeric:true}));
  const firstRow=4,lastRow=229,capacity=lastRow-firstRow+1;
  if(groups.length>capacity)throw new Error('O modelo suporta '+capacity+' turmas, mas foram encontradas '+groups.length+'. A exportação foi cancelada para não perder dados.');
