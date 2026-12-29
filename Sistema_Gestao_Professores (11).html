@@ -867,11 +867,18 @@ function dl(b,n){const a=document.createElement('a');a.href=URL.createObjectURL(
 const MAPK=s=>s.key;
 function mk(wb,s,C){if(s.key==='dt')return composeDT(TPLW,wb,C,s.rows);if(s.key==='hor')return composeH(TPLW,wb,s.list,C);if(s.key)return compose(TPLW,wb,s.key,(s.tr||s.rows).filter(r=>r.sep||!r.x),C,null,s.ex);fill(wb,s,s.name)}
 const CTX=()=>({ano:DB.ano,col:DB.cfg.col,cfg:DB.cfg});
+function decodeTemplateBase64(){
+ const raw=String(TB64||'').replace(/\s+/g,'').replace(/-/g,'+').replace(/_/g,'/').replace(/=+$/,'');
+ if(!raw||raw.length%4===1)throw new Error('O conteúdo Base64 do modelo Excel está incompleto ou inválido.');
+ const normalized=raw+'='.repeat((4-raw.length%4)%4);
+ try{return atob(normalized)}catch(e){throw new Error('A codificação Base64 do modelo Excel é inválida: '+(e&&e.message||String(e)))}
+}
+
 async function toggleTableView(){
  if(!window.TPLW){
   if(!window.ExcelJS){alert('A biblioteca necessária para carregar a vista oficial não está disponível. Verifique a ligação à Internet e actualize a página.');return;}
   try{
-   const wb=new ExcelJS.Workbook(),bin=atob(TB64),u=new Uint8Array(bin.length);
+   const wb=new ExcelJS.Workbook(),bin=decodeTemplateBase64(),u=new Uint8Array(bin.length);
    for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
    await wb.xlsx.load(u.buffer);window.TPLW=wb;
   }catch(e){alert('Não foi possível carregar o modelo da vista em tabela: '+(e&&e.message||String(e)));return;}
@@ -1402,7 +1409,7 @@ function syncI4(){info4.splice(0,4,DB.cfg.i1,DB.cfg.i2,DB.cfg.i3,DB.cfg.i4)}sync
 if((DB.ver||0)<3){DB.profs.forEach(p=>{if(/Tchiputo/.test(p.nome))p.sexo='M'});DB.extra=Array.isArray(DB.extra)?DB.extra:[];DB.ver=3;save(1)}
 if((DB.ver||0)<4){DB.profs.forEach(p=>{if(!p.func&&!p.ds[1]&&p.adic&&p.adic!=='0'){const a=/^lab/i.test(p.adic)?'Ed. Laboral':cd(p.adic);if(a&&a!==p.ds[0]&&DISC.includes(a))p.ds[1]=a}});DB.ver=4;save(1)}
 show();
-(async()=>{try{const wb=new ExcelJS.Workbook(),bin=atob(TB64),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);await wb.xlsx.load(u.buffer);window.TPLW=wb;show()}catch(e){console.warn('molde',e)}})();
+(async()=>{try{const wb=new ExcelJS.Workbook(),bin=decodeTemplateBase64(),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);await wb.xlsx.load(u.buffer);window.TPLW=wb;show()}catch(e){console.warn('molde',e)}})();
 </script>
  
 <script>
