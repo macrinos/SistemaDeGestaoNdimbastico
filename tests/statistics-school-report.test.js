@@ -66,6 +66,11 @@ function exportedCell(xml,address){
  const cells=[...xml.matchAll(/<c\b[^>]*?(?:\/>|>[\s\S]*?<\/c>)/gi)];
  return cells.find(match=>new RegExp('\\br=["\\x27]'+address+'["\\x27]').test(match[0]))?.[0]||'';
 }
+function formulaOf(xml,address){
+ const cell=exportedCell(xml,address);
+ return cell.match(/<f\\b[^>]*>([\\s\\S]*?)<\\/f>/i)?.[1]||'';
+}
+
 function resolveTestSheetPath(workbookXml,relationshipsXml,name){
  const attr=(tag,key)=>tag.match(new RegExp('(?:^|\\s)'+key+'=["\\x27]([^"\\x27]*)["\\x27]','i'))?.[1]||'';
  const sheet=[...workbookXml.matchAll(/<sheet\b[^>]*\/?>/gi)].map(m=>m[0]).find(x=>attr(x,'name')===name);
@@ -300,14 +305,30 @@ test('preenche o pacote XLSM original sem reconstruir o livro e preserva VBA, f�
  const originalFirst=await originalZip.file(originalOtherPath).async('string');
  assert.match(exportedCell(outputFirst,'I30'),/<f>SUMIFS\(Dados!H:H,Dados!\$B:\$B,\$D30,Dados!\$D:\$D,"Diurno"\)<\/f>/,'7.ª Classe diurna agrega dados do SGE sem depender da formação preenchida.');
  assert.match(exportedCell(outputFirst,'I34'),/<f>SUMIFS\(Dados!H:H,Dados!\$B:\$B,\$D34,Dados!\$D:\$D,"Nocturno"\)<\/f>/,'7.ª Classe nocturna agrega dados do SGE sem depender da formação preenchida.');
- assert.equal(exportedCell(outputFirst,'I13'),exportedCell(originalFirst,'I13'),'As fórmulas gerais do modelo são preservadas.');
+ assert.equal(formulaOf(outputFirst,'I13'),formulaOf(originalFirst,'I13'),'As fórmulas gerais do modelo são preservadas.');
  const originalSecond=await originalZip.file(resolveTestSheetPath(originalWorkbook,originalRels,'II Trimestre')).async('string');
  const outputSecond=await outputZip.file(resolveTestSheetPath(workbook,rels,'II Trimestre')).async('string');
  assert.match(exportedCell(outputSecond,'I30'),/<f>SUMIFS\(Dados!X:X,Dados!\$B:\$B,\$D30,Dados!\$D:\$D,"Diurno"\)<\/f>/);
  const originalThird=await originalZip.file(resolveTestSheetPath(originalWorkbook,originalRels,'III Trimestre')).async('string');
  const outputThird=await outputZip.file(resolveTestSheetPath(workbook,rels,'III Trimestre')).async('string');
  assert.match(exportedCell(outputThird,'I30'),/<f>SUMIFS\(Dados!AN:AN,Dados!\$B:\$B,\$D30,Dados!\$D:\$D,"Diurno"\)<\/f>/);
- assert.equal(exportedCell(outputThird,'I13'),exportedCell(originalThird,'I13'),'As fórmulas de outras classes mantêm-se intactas.');
+ assert.equal(formulaOf(outputThird,'I13'),formulaOf(originalThird,'I13'),'As fórmulas de outras classes mantêm-se intactas.');
+ const sheetXmls=[];
+ for(const name of ['I Trimestre','II Trimestre','III Trimestre','Copiar']){
+  const xml=await outputZip.file(resolveTestSheetPath(workbook,rels,name)).async('string');
+  const numericConstants=[...xml.matchAll(/<c\\b[^>]*\\br=["\\x27]([^"\\x27]+)["\\x27][^>]*>([\\s\\S]*?)<\\/c>/gi)]
+   .filter(match=>!/<f\\b/i.test(match[2])&&/<v>\\s*-?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[Ee][+-]?\\d+)?\\s*<\\/v>/i.test(match[2]));
+  assert.equal(numericConstants.length,0,name+' não pode conservar números fixos do modelo.');
+  sheetXmls.push(xml);
+ }
+ for(const xml of [dataXml,...sheetXmls,sourceXml]){
+  const staleFormulaValues=[...xml.matchAll(/<c\\b[^>]*>([\\s\\S]*?)<\\/c>/gi)]
+   .filter(match=>/<f\\b/i.test(match[1])&&/<v>\\s*[^<\\s][\\s\\S]*?<\\/v>/i.test(match[1]));
+  assert.equal(staleFormulaValues.length,0,'Nenhuma fórmula pode conservar resultados em cache do modelo.');
+ }
+ assert.equal(exportedCell(sheetXmls[0],'Q30').includes('<v>'),false,'Transferências de entrada sem origem oficial não podem conservar números antigos.');
+ assert.equal(exportedCell(sheetXmls[0],'AB30').includes('<v>'),false,'Contagens de professores sem origem oficial não podem conservar números antigos.');
+ assert.equal(exportedCell(sheetXmls[3],'TF7').includes('<v>'),false,'A folha Copiar não pode conservar zeros fixos do modelo.');
  assert.doesNotMatch(source,/XLSX\.write|XLSX\.read/);
 });
 test('recusa exportar uma turma com turnos incompatíveis',async()=>{
