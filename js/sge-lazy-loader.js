@@ -80,7 +80,7 @@
     historico: [...XLSX_LIB],
     historicoescolar: [...HISTORY],
     certificados: [...DOCS, ...CERTIFICATES, ...HISTORY],
-    estatistica: [...XLSX_LIB, ...JSZIP_LIB, 'js/statistics-school-report.js?v=matricula-aproveitamento-xlsm-v2-20261228', 'js/statistics-model-78.js?v=unified-statistics-status-v2-20261228'],
+    estatistica: [...XLSX_LIB, ...JSZIP_LIB, 'js/statistics-school-report.js?v=statistics-xlsm-original-package-v1-20261229', 'js/statistics-model-78.js?v=unified-statistics-status-v2-20261228'],
     definicoes: [...DOCS, ...CERTIFICATE_MODULES],
     users: [...JSZIP_LIB, 'js/utils.js', 'js/sge-user-admin.js?v=credentials-docx-session-recovery-v2-20261228']
   };
