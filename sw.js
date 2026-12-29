@@ -184,8 +184,8 @@ self.addEventListener('fetch', function(event) {
   // Os modelos XLSM limpos são obtidos sempre da rede e nunca entram em cache.
   if (new URL(url).pathname.startsWith('/modelos/')) return;
 
-  // Navegação (HTML): cache-first no uso normal; o botão mobile força a rede
-  // através do parâmetro explícito _sge_refresh.
+  // Navegação (HTML): cache-first no uso normal; o módulo de Gestão de Professores
+  // e os pedidos com _sge_refresh são sempre revalidados na rede.
   if (req.mode === 'navigate') {
     const navigationUrl = new URL(url);
     const isTeacherScheduleModule = navigationUrl.pathname === '/Sistema_Gestao_Professores%20(11).html' || navigationUrl.pathname === '/Sistema_Gestao_Professores%20%2811%29.html' || navigationUrl.pathname === '/Sistema_Gestao_Professores (11).html';
