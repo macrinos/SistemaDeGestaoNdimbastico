@@ -347,7 +347,10 @@
       const cacheVerificationKey = _syncCacheVerificationKey(cursorKey, anoActivo);
       let cacheNeedsBootstrap = false;
       if (cursorRaw !== null && /^\d+$/.test(String(cursorRaw))) {
-        if (localStorage.getItem(cacheVerificationKey) !== '1') {
+        // Em contas de professor, verificar sempre o âmbito da cache:
+        // a IndexedDB é partilhada entre sessões e pode conter dados de um admin
+        // ou de outro professor que tenha usado anteriormente o mesmo dispositivo.
+        if (localStorage.getItem(cacheVerificationKey) !== '1' || _isTeacher()) {
           cacheNeedsBootstrap = await _syncCacheNeedsBootstrap(client, anoActivo);
           if (!cacheNeedsBootstrap) {
             try { localStorage.setItem(cacheVerificationKey, '1'); } catch (_) {}
