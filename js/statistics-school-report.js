@@ -211,7 +211,7 @@ async function computeAll(){
  const current=window._estDataAtual;
  const useCurrent=!!(current&&current.allYear===true&&Array.isArray(current.alunos)&&Array.isArray(current.notas)&&String(current.ano||year)===year);
  const studentsRef=useCurrent?current.alunos:null,notesRef=useCurrent?current.notas:null;
- if(computedCache&&computedCache.year===year&&computedCache.studentsRef===studentsRef&&computedCache.notesRef===notesRef)return computedCache.result;
+ if(useCurrent&&computedCache&&computedCache.year===year&&computedCache.studentsRef===studentsRef&&computedCache.notesRef===notesRef)return computedCache.result;
  const cacheKey=year+'|'+(useCurrent?'current-data':'indexed-db');
  if(computedPromise&&computedPromise.key===cacheKey)return computedPromise.promise;
  const promise=(async()=>{
