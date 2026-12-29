@@ -276,8 +276,8 @@ test('preenche o pacote XLSM original sem reconstruir o livro e preserva VBA, f�
  assert.match(exportedCell(dataXml,'G4'),/<t xml:space="preserve">Ciências<\/t>/);
  assert.match(exportedCell(dataXml,'A4'),/<f>IF\(B4="","",ROW\(A4\)-3\)<\/f>/,'A numeração automática da coluna A deve permanecer intacta.');
  assert.match(exportedCell(dataXml,'D7'),/<t xml:space="preserve">Nocturno<\/t>/);
- assert.match(exportedCell(dataXml,'H4'),/<v>3<\/v>/);
- assert.match(exportedCell(dataXml,'I4'),/<v>2<\/v>/);
+ assert.match(exportedCell(dataXml,'H4'),/<v>2<\/v>/,'C/APROV. segue a classificação da pauta, sem usar MAC/NPT como substituto de MT.');
+ assert.match(exportedCell(dataXml,'I4'),/<v>1<\/v>/);
  assert.match(exportedCell(dataXml,'X4'),/<v>1<\/v>/,'A célula em falta do II Trimestre deve ser criada.');
  assert.match(exportedCell(dataXml,'B7'),/<t xml:space="preserve">1º Ano<\/t>/,'A célula em falta numa linha existente deve ser criada.');
  assert.match(exportedCell(dataXml,'X4'),/s="161"/,'A célula inserida deve herdar o estilo da coluna do modelo.');
