@@ -1376,7 +1376,7 @@ show();
   const userResult=await projectClient.auth.getUser(session.access_token);
   const user=userResult&&userResult.data&&userResult.data.user;
   if(userResult.error||!user||String(user.email||'').trim().toLowerCase()!=='macrinondimba@gmail.com'){
-   throw new Error('A recuperação automática exige a sessão do Administrador VIP na '+label+'.');
+   throw new Error('A recuperação inicial exige a sessão do Administrador VIP na '+label+'.');
   }
   const profileResult=await projectClient.from('profiles').select('id,email,role,status').eq('id',user.id).maybeSingle();
   const profile=profileResult&&profileResult.data;
@@ -1419,8 +1419,8 @@ show();
   }
   try{
    status('A verificar se a nova base já contém professores…');
-   // A sessão e a geração já foram validadas pelo clique explícito em ☁️ Sync.
-   await assertTeacherVipSession(client,'base de destino');
+   // A leitura normal do roster é permitida a administradores não VIP.
+   // A validação VIP só é exigida se for necessário importar dados da MCN.
    const targetResult=await invoke('get_teacher_roster');
    const targetRoster=targetResult&&targetResult.roster;
    if(targetRoster!==null&&targetRoster!==undefined){
@@ -1432,6 +1432,7 @@ show();
      return false;
     }
    }
+   await assertTeacherVipSession(client,'base de destino');
    if(!window.confirm('A nova base ainda não contém a lista central de professores. Pretende recuperar agora os professores, horários, atribuições e definições da base MCN? A recuperação não transporta identificadores de contas Auth e não altera as contas existentes.')){
     throw new Error('Recuperação inicial cancelada. A nova base permanece intacta.');
    }
