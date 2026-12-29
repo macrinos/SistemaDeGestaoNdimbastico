@@ -196,9 +196,9 @@ test('recalcula os totais da 7.ª, 8.ª e 9.ª Classes quando as notas locais s�
  const zip=await JSZip.loadAsync(await h.output.blob.arrayBuffer());
  const workbook=await zip.file('xl/workbook.xml').async('string'),rels=await zip.file('xl/_rels/workbook.xml.rels').async('string');
  const dataXml=await zip.file(resolveTestSheetPath(workbook,rels,'Dados')).async('string');
- assert.match(exportedCell(dataXml,'H6'),/<v>1<\\/v>/,'A 7.ª Classe actualizada deve chegar à coluna de aprovados do I Trimestre.');
- assert.match(exportedCell(dataXml,'H7'),/<v>1<\\/v>/,'A 8.ª Classe actualizada deve chegar à coluna de aprovados do I Trimestre.');
- assert.match(exportedCell(dataXml,'H9'),/<v>1<\\/v>/,'A 9.ª Classe actualizada deve chegar à coluna de aprovados do I Trimestre.');
+ assert.match(exportedCell(dataXml,'H6'),/<v>1<\/v>/,'A 7.ª Classe actualizada deve chegar à coluna de aprovados do I Trimestre.');
+ assert.match(exportedCell(dataXml,'H7'),/<v>1<\/v>/,'A 8.ª Classe actualizada deve chegar à coluna de aprovados do I Trimestre.');
+ assert.match(exportedCell(dataXml,'H9'),/<v>1<\/v>/,'A 9.ª Classe actualizada deve chegar à coluna de aprovados do I Trimestre.');
 });
 
 test('guarda somente agregados por ano lectivo no Supabase',async()=>{
