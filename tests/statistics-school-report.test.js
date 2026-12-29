@@ -206,10 +206,10 @@ test('recalcula e exporta os seis indicadores do I Trimestre para a 7.ª, 8.ª e
  const workbook=await zip.file('xl/workbook.xml').async('string'),rels=await zip.file('xl/_rels/workbook.xml.rels').async('string');
  const dataXml=await zip.file(resolveTestSheetPath(workbook,rels,'Dados')).async('string');
  for(const row of [6,7,9]){
-  assert.match(exportedCell(dataXml,'H'+row),/<v>1<\\/v>/,'C/APROV. MF deve ser exportado.');
-  assert.match(exportedCell(dataXml,'J'+row),/<v>1<\\/v>/,'S/APROV. MF deve ser exportado.');
-  assert.match(exportedCell(dataXml,'L'+row),/<v>1<\\/v>/,'DESISTIDOS MF deve ser exportado.');
-  assert.match(exportedCell(dataXml,'N'+row),/<v>1<\\/v>/,'FALECIDOS MF deve ser exportado.');
+  assert.match(exportedCell(dataXml,'H'+row),/<v>1<\/v>/,'C/APROV. MF deve ser exportado.');
+  assert.match(exportedCell(dataXml,'J'+row),/<v>1<\/v>/,'S/APROV. MF deve ser exportado.');
+  assert.match(exportedCell(dataXml,'L'+row),/<v>1<\/v>/,'DESISTIDOS MF deve ser exportado.');
+  assert.match(exportedCell(dataXml,'N'+row),/<v>1<\/v>/,'FALECIDOS MF deve ser exportado.');
  }
 });
 
