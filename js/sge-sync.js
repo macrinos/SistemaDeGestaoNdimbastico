@@ -3692,7 +3692,7 @@
       if (ss) ss.textContent = '☁️ A enviar ' + aEnviar.length + ' registo(s) local(is)...';
       const result = await _sendLocalRecords(aEnviar);
       const enviados = result.enviados;
-      const falhas = result.falhas.length;
+      const falhas = result.falhas.length + (limpezaFinanceira.falhas || 0);
       const eliminacoes = await _flushPendingDeletes();
       if (eliminacoes && eliminacoes.falhas) console.warn('[SGE-SYNC] Algumas eliminações continuam pendentes:', eliminacoes.falhas);
 
@@ -3723,7 +3723,7 @@
           falhas ? 'warning' : 'success', 6000);
       }
       _ultimaVerificacaoComparativa = Date.now();
-      return { enviados, falhas: falhas + (limpezaFinanceira.falhas || 0), totalLocal, pendentes: aEnviar.length, pagamentosRemotosRemovidos: limpezaFinanceira.removidos };
+      return { enviados, falhas, totalLocal, pendentes: aEnviar.length, pagamentosRemotosRemovidos: limpezaFinanceira.removidos };
     })().catch(error => {
       console.error('[SGE-SYNC] Sincronização completa falhou:', error);
       const ss = document.getElementById('sync-status');
