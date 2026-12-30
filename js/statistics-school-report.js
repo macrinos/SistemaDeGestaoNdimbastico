@@ -33,7 +33,7 @@ function getNotesMap(notes){
  return map;
 }
 function disciplines(a){
- if(typeof window._sgeDiscsResultado==='function')return window._sgeDiscsResultado(a)||[];
+ if(typeof window._sgeDiscsPautaTrimestral==='function')return window._sgeDiscsPautaTrimestral(a)||[];
  if(typeof window.discs==='function')return window.discs(a)||[];
  return Array.isArray(window.DISC_BASE)?window.DISC_BASE.slice():[];
 }
@@ -62,7 +62,6 @@ function explicitExit(a,tri){
  if(tri!==3&&!(Number.isInteger(eventTri)&&eventTri>=1&&eventTri<=3))return '';
  if(/falec|óbito|obito/.test(value))return 'deceased';
  if(/transfer/.test(value))return 'transferred';
- if(/desist|abandono/.test(value))return 'dropout';
  return '';
 }
 function dropoutStatus(a,notesMap,year,dd,tri){
@@ -118,9 +117,12 @@ function statusFor(a,tri,marks,exit,isDropout,notesMap,year){
 function blankCounts(){return {approved:{M:0,F:0,U:0},review:{M:0,F:0,U:0},failed:{M:0,F:0,U:0},dropout:{M:0,F:0,U:0},deceased:{M:0,F:0,U:0},transferred:{M:0,F:0,U:0}};}
 function classifyStudent(a,tri,notesMap,year){
  if(!(notesMap instanceof Map))notesMap=getNotesMap(notesMap||[]);
- const dd=disciplines(a),exit=explicitExit(a,tri),isDropout=dropoutStatus(a,notesMap,year,dd,tri);
- const marks=dd.map(d=>trimesterMark(getNote(notesMap,a,d,year),tri));
- return statusFor(a,tri,marks,exit,isDropout,notesMap,year);
+ const dd=disciplines(a),exit=explicitExit(a,tri);
+ if(typeof window._sgeClassificarAlunoPautaTrimestral!=='function'){
+  throw new Error('O classificador oficial da Pauta Trimestral não está disponível. A exportação foi cancelada para evitar dados divergentes.');
+ }
+ const status=window._sgeClassificarAlunoPautaTrimestral(a,notesMap,tri,year,dd);
+ return exit||status;
 }
 function buildGroupStats(students,notesMap,year){
  const sexes=['M','F','U'];
@@ -207,17 +209,16 @@ async function computeSelected(classCode,turma){
 async function computeAll(){
  const s=state(),year=String(s.ano||'').trim();
  if(!year)throw new Error('Não foi identificado o ano lectivo activo.');
- if(typeof window.dbByIdx!=='function'||typeof window.getAllNotasAno!=='function')throw new Error('A base de dados local ainda não está pronta.');
- const current=window._estDataAtual;
- const useCurrent=!!(current&&current.allYear===true&&Array.isArray(current.alunos)&&Array.isArray(current.notas)&&String(current.ano||year)===year);
- const studentsRef=useCurrent?current.alunos:null,notesRef=useCurrent?current.notas:null;
- if(useCurrent&&computedCache&&computedCache.year===year&&computedCache.studentsRef===studentsRef&&computedCache.notesRef===notesRef)return computedCache.result;
- const cacheKey=year+'|'+(useCurrent?'current-data':'indexed-db');
+ if(typeof window.getAllAlunosAno!=='function'||typeof window.getAllNotasAno!=='function')throw new Error('Os leitores oficiais das Pautas Trimestrais ainda não estão disponíveis.');
+ if(typeof window._sgeClassificarAlunoPautaTrimestral!=='function'||typeof window._sgeDiscsPautaTrimestral!=='function')throw new Error('O motor oficial das Pautas Trimestrais ainda não está disponível.');
+ const cacheKey=year+'|official-trimester-pauta';
  if(computedPromise&&computedPromise.key===cacheKey)return computedPromise.promise;
  const promise=(async()=>{
-  const [students,notes]=useCurrent?[studentsRef,notesRef]:await Promise.all([window.dbByIdx('alunos','ano',s.ano),window.getAllNotasAno()]);
+  const [allStudents,allNotes]=await Promise.all([window.getAllAlunosAno(),window.getAllNotasAno()]);
+  const students=Array.isArray(allStudents)?allStudents:[];
+  const notes=(Array.isArray(allNotes)?allNotes:[]).filter(note=>String(note&&note.anoLectivo||'')===year);
   const notesMap=getNotesMap(notes),groups=new Map();
-  (students||[]).forEach(a=>{
+  students.forEach(a=>{
    const code=String(a.classe||'').trim(),turma=String(a.turma||'').trim()||'—';
    if(!code)return;
    const key=code+'|'+turma;
@@ -227,14 +228,11 @@ async function computeAll(){
   });
   const result=[...groups.values()].sort((a,b)=>classSort(a.classCode,b.classCode)||a.turma.localeCompare(b.turma,'pt',{numeric:true}));
   result.forEach(g=>{g.periodo=[...g.periods].sort().join(' / ');g.statistics=buildGroupStats(g.students,notesMap,year);});
-  const data={year,groups:result,studentCount:(students||[]).length};
-  computedCache={year,studentsRef,notesRef,result:data};
-  return data;
+  return {year,groups:result,studentCount:students.length};
  })();
  computedPromise={key:cacheKey,promise};
  try{return await promise;}finally{if(computedPromise&&computedPromise.promise===promise)computedPromise=null;}
 }
-
 function countCell(c,key,g){return c[key][g]||0;}
 function fmtPct(v){return Math.round((Number(v)||0)*100)+'%';}
 function both(o){return Number(o&&o.M||0)+Number(o&&o.F||0)+Number(o&&o.U||0);}
@@ -577,6 +575,36 @@ function updateTemplateCells(xml,updates){
  }
  return updated;
 }
+function clearLiteralNumericCells(xml){
+ return xml.replace(/<c\b[^>]*>([\s\S]*?)<\/c>/gi,(cell,body)=>{
+  if(/<f\b/i.test(body))return cell;
+  return cell.replace(/<v>\s*-?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?\s*<\/v>/i,'');
+ });
+}
+function clearFormulaCachedValues(xml){
+ return xml.replace(/<c\b[^>]*>([\s\S]*?)<\/c>/gi,(cell,body)=>{
+  if(!/<f\b/i.test(body))return cell;
+  return cell.replace(/<v>[\s\S]*?<\/v>/i,'<v></v>');
+ });
+}
+function alignCycleFormulaFilters(xml){
+ return xml.replace(/<c\b[^>]*\br=["\x27]([A-Z]+)(30|31|32|34|35|36)["\x27][^>]*>([\s\S]*?)<\/c>/gi,(cell,column,row,body)=>{
+  const formula=body.match(/<f\b[^>]*>([\s\S]*?)<\/f>/i);
+  if(!formula)return cell;
+  const turn=Number(row)<=32?'Diurno':'Nocturno';
+  if(/SUMIFS\(Dados!/i.test(formula[1])){
+   const source=formula[1].match(/Dados!([A-Z]+):\1/i);
+   if(!source)return cell;
+   const corrected='SUMIFS(Dados!'+source[1]+':'+source[1]+',Dados!$B:$B,$D'+row+',Dados!$D:$D,"'+turn+'")';
+   return cell.replace(formula[0],'<f>'+corrected+'</f>');
+  }
+  if(/COUNTIFS\(Dados!/i.test(formula[1])){
+   const corrected=formula[1].replace(/,Dados!\$F:\$F,"[^"]*"/gi,'');
+   return cell.replace(formula[0],'<f>'+corrected+'</f>');
+  }
+  return cell;
+ });
+}
 async function prepareTemplateArchive(zip,data){
  const workbookFile=zip.file('xl/workbook.xml'),relationshipsFile=zip.file('xl/_rels/workbook.xml.rels');
  if(!workbookFile||!relationshipsFile)throw new Error('O pacote XLSM original está incompleto.');
@@ -585,8 +613,19 @@ async function prepareTemplateArchive(zip,data){
  const sourcePath=resolveWorksheetPath(workbookXml,relationshipsXml,'Fonte');
  const dataFile=zip.file(dataPath),sourceFile=zip.file(sourcePath);
  if(!dataFile||!sourceFile)throw new Error('Não foi possível abrir as folhas Dados e Fonte do modelo original.');
- let dataXml=await dataFile.async('string');
- let sourceXml=await sourceFile.async('string');
+ const workbookSheets=['Dados','I Trimestre','II Trimestre','III Trimestre','Análise','Fonte','Copiar'];
+ for(const sheetName of workbookSheets){
+  const sheetPath=resolveWorksheetPath(workbookXml,relationshipsXml,sheetName);
+  const sheetFile=zip.file(sheetPath);
+  if(!sheetFile)throw new Error('A folha '+sheetName+' não existe no modelo XLSM oficial.');
+  let sheetXml=await sheetFile.async('string');
+  sheetXml=clearLiteralNumericCells(sheetXml);
+  sheetXml=clearFormulaCachedValues(sheetXml);
+  if(['I Trimestre','II Trimestre','III Trimestre'].includes(sheetName))sheetXml=alignCycleFormulaFilters(sheetXml);
+  zip.file(sheetPath,sheetXml);
+ }
+ let dataXml=await zip.file(dataPath).async('string');
+ let sourceXml=await zip.file(sourcePath).async('string');
  const groups=data.groups.slice().sort((a,b)=>classSort(a.classCode,b.classCode)||String(a.turma).localeCompare(String(b.turma),'pt',{numeric:true}));
  const firstRow=4,lastRow=229,capacity=lastRow-firstRow+1;
  if(groups.length>capacity)throw new Error('O modelo suporta '+capacity+' turmas, mas foram encontradas '+groups.length+'. A exportação foi cancelada para não perder dados.');
@@ -597,6 +636,7 @@ async function prepareTemplateArchive(zip,data){
   const row=firstRow+index,students=group.students||[];
   if(!ORDER.includes(String(group.classCode)))throw new Error('A classe '+String(group.classCode)+' não existe no modelo XLSM oficial.');
   const turn=templateTurn(students);
+  if(!turn)throw new Error('Não foi possível identificar o turno da turma '+String(group.classCode)+' / '+String(group.turma)+'. A exportação foi cancelada para evitar totais incompletos.');
   if(turn==='Misto')throw new Error('A turma '+String(group.classCode)+' / '+String(group.turma)+' contém alunos dos turnos Diurno e Nocturno. Separe ou corrija os períodos antes de exportar.');
   const room=firstGroupValue(students,['tipoSala','tipo_sala','tipoSalaAula','tipoSalaDeAula','tipo_de_sala']);
   const formation=firstGroupValue(students,['formacao','formação','formacaoCurso','formacao_curso']);
@@ -657,7 +697,7 @@ async function handleExport(e){
  }finally{btn.disabled=false;btn.textContent=old;}
 }
 function init(){
- window.addEventListener('sge-statistics-cache-invalidated',()=>{rosterCache=null;rosterCacheYear='';computedCache=null;lastRenderedKey='';});
+ window.addEventListener('sge-statistics-cache-invalidated',()=>{rosterCache=null;rosterCacheYear='';lastRenderedKey='';});
  const tbody=$('est-tbody');
  if(tbody&&window.MutationObserver){
   const mo=new MutationObserver(()=>{if($('tab-estatistica')?.classList.contains('active'))setTimeout(render,250);});
