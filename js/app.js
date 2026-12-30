@@ -2810,19 +2810,66 @@ async function _syncToSupabaseManual(silent) {
     }
     const isTeacherSync = !!(currentUser && currentUser.role === 'teacher');
     const receberDadosRemotos = async () => {
-      let recebido = await service.sincronizarAgora({ manual: true });
+      let recebido = null;
+      const maxLotes = 8;
+      const espera = ms => new Promise(resolve => setTimeout(resolve, ms));
+      const isTransient = error => {
+        const message = String(error && (error.message || error) || '').toLowerCase();
+        const code = String(error && error.code || '').toLowerCase();
+        const statusValue = error && (error.status ?? (error.context && error.context.status));
+        const status = statusValue === undefined || statusValue === null ? NaN : Number(statusValue);
+        if (code === '42501' || status === 401 || status === 403) return false;
+        return navigator.onLine === false ||
+          /failed to fetch|fetch failed|network|timeout|timed out|temporar|connection|load failed|gateway|service unavailable|aborterror/i.test(message) ||
+          ['network_error','timeout','aborterror','econnreset','enotfound','etimedout'].includes(code) ||
+          [0,408,425,429,500,502,503,504].includes(status);
+      };
+
+      // Repetir apenas falhas de transporte; 401/403/42501 e restantes erros
+      // de autorização nunca são contornados nem repetidos como se fossem rede.
+      const sincronizarRemotoComRetry = async force => {
+        for (let tentativa = 0; tentativa < 5; tentativa++) {
+          try {
+            const resultado = await service.sincronizarAgora({ manual: true, force: force === true || tentativa > 0 });
+            if (resultado && resultado.reason === 'sync-in-progress' && tentativa < 4) {
+              if (ss) ss.textContent = '☁️ Outra sincronização está a terminar. A aguardar…';
+              await espera(500 + tentativa * 500);
+              continue;
+            }
+            return resultado;
+          } catch (error) {
+            if (!isTransient(error) || tentativa >= 2) throw error;
+            if (ss) ss.textContent = '☁️ Ligação instável. A tentar novamente (' + (tentativa + 2) + '/3)…';
+            await espera(700 * Math.pow(2, tentativa));
+          }
+        }
+        throw new Error('Não foi possível concluir a recepção remota.');
+      };
+
+      recebido = await sincronizarRemotoComRetry(false);
       if (recebido && recebido.requiresBootstrap) {
-        recebido = await service.sincronizarAgora({ manual: true, force: true });
+        recebido = await sincronizarRemotoComRetry(true);
       }
+
+      // O histórico incremental pode exceder o limite seguro por lote. Drenar
+      // automaticamente os lotes seguintes nesta mesma acção, sem exigir vários
+      // cliques no botão Sync. O cursor é confirmado pelo motor após cada lote.
+      let lote = 0;
+      while (recebido && recebido.partial && recebido.reason === 'change-log-backlog' && lote < maxLotes) {
+        lote++;
+        if (ss) ss.textContent = '☁️ A receber alterações restantes (' + lote + '/' + maxLotes + ')…';
+        recebido = await sincronizarRemotoComRetry(true);
+      }
+
       if (!recebido || recebido.ok !== true) {
         const reason = recebido && recebido.reason === 'offline-or-unavailable'
           ? 'Não foi possível estabelecer ligação ao Supabase. Os dados já enviados foram preservados.'
           : recebido && recebido.reason === 'sync-in-progress'
             ? 'Já existe uma sincronização em curso.'
             : recebido && recebido.blocked
-              ? 'A validação de segurança não foi concluída. Tente novamente.'
+              ? 'A validação de segurança não foi concluída. A sincronização ficou pendente e será repetida quando o servidor responder.'
               : recebido && recebido.reason === 'change-log-backlog'
-                ? 'A recepção foi parcial para proteger o dispositivo. As alterações restantes não foram perdidas; pressione ☁️ Sync novamente para continuar.'
+                ? 'Ainda existem alterações remotas por receber. Os dados já processados foram guardados; volte a sincronizar quando terminar a recepção actual.'
                 : 'A recepção dos dados remotos não foi concluída.';
         throw new Error(reason);
       }
@@ -2849,8 +2896,29 @@ async function _syncToSupabaseManual(silent) {
 
     // 3. Enviar alterações locais pendentes; notas têm prioridade.
     const resultado = await service.sincronizarTudo({ silent: true, pendingOnly: true });
-    if (resultado && (resultado.falhas || resultado.offline || resultado.blocked)) {
-      throw new Error('Algumas alterações locais não foram confirmadas; continuam guardadas neste dispositivo.');
+    const falhasEnvio = resultado && Array.isArray(resultado.falhasDetalhe) ? resultado.falhasDetalhe : [];
+    const numeroFalhasEnvio = Number(resultado && resultado.falhas || 0);
+    if (resultado && (numeroFalhasEnvio > 0 || resultado.offline || resultado.blocked)) {
+      const erros = falhasEnvio.map(item => item && item.error).filter(Boolean);
+      const semPermissao = erros.some(error => {
+        const code = String(error && error.code || '');
+        const status = Number(error && (error.status ?? (error.context && error.context.status)));
+        const message = String(error && (error.message || error) || '');
+        return code === '42501' || status === 401 || status === 403 ||
+          /permission denied|not authorised|not authorized|não autorizado|não activa|não activa|perfil não autorizado|operação temporariamente indisponível/i.test(message);
+      });
+      const detalhe = falhasEnvio.slice(0, 3).map(item => {
+        const tabela = String(item && item.table || 'operação');
+        const mensagem = String(item && item.error && (item.error.message || item.error) || 'não confirmada');
+        return tabela + ': ' + mensagem;
+      }).join(' · ');
+      if (semPermissao) {
+        throw new Error('A conta não tem permissão para enviar uma ou mais alterações (' + detalhe + '). Os dados continuam guardados neste dispositivo; o Administrador deve rever as permissões desta operação.');
+      }
+      if (falhasEnvio.length) {
+        throw new Error('Algumas alterações continuam pendentes (' + detalhe + '). Foram preservadas e poderão ser reenviadas.');
+      }
+      throw new Error('A sincronização não pôde concluir a validação de segurança ou da ligação. Os dados locais foram preservados.');
     }
 
     // 4. Preservar o envio da fila legada (comunicados/conversas, etc.).

@@ -8,11 +8,14 @@
   let accessChannel = null;
   let accessWatchUserId = '';
   let accessFailureTimer = null;
+  let accessFallbackTimer = null;
   let accessRevocationPromise = null;
 
   function stopAccessWatch() {
     if (accessFailureTimer) clearTimeout(accessFailureTimer);
     accessFailureTimer = null;
+    if (accessFallbackTimer) clearTimeout(accessFallbackTimer);
+    accessFallbackTimer = null;
     const channel = accessChannel;
     accessChannel = null;
     accessWatchUserId = '';
@@ -74,90 +77,171 @@
     return accessRevocationPromise;
   }
 
-  function startAccessWatch(userId, user) {
-    if (!client || typeof client.channel !== 'function') {
-      return Promise.reject(new Error('O canal Realtime de controlo de acesso não está disponível.'));
+  async function verifyAccessSnapshot(userId, user) {
+    if (!client || !client.from || !user || String(user.id) !== String(userId)) return false;
+    const profileResult = await withTimeout(
+      client.from('profiles')
+        .select('id,email,role,status,permissions')
+        .eq('id', String(userId))
+        .maybeSingle(),
+      7000,
+      'Tempo limite ao revalidar as permissões da conta.'
+    );
+    if (profileResult.error) throw profileResult.error;
+    const profile = profileResult.data;
+    if (!profile || profile.status !== 'active' || profile.role !== user.role ||
+        String(profile.email || '').trim().toLowerCase() !== String(user.email || '').trim().toLowerCase() ||
+        JSON.stringify(profile.permissions || {}) !== JSON.stringify(user.permissions || {})) {
+      await revokeCurrentAccess(
+        'O perfil, o estado ou as permissões da sua conta foram alterados. Inicie sessão novamente para validar o novo acesso.',
+        { assignments: user.teacherAssignments || [], includeCouncil: true }
+      );
+      return false;
     }
+    if (user.role === 'teacher') {
+      const permissionResult = await withTimeout(
+        client.from('teacher_permissions')
+          .select('data')
+          .eq('user_id', String(userId))
+          .maybeSingle(),
+        7000,
+        'Tempo limite ao revalidar as atribuições pedagógicas.'
+      );
+      if (permissionResult.error) throw permissionResult.error;
+      const permissionData = permissionResult.data && permissionResult.data.data &&
+        typeof permissionResult.data.data === 'object' ? permissionResult.data.data : {};
+      const assignments = Array.isArray(permissionData.assignments) ? permissionData.assignments : [];
+      if (JSON.stringify(assignments) !== JSON.stringify(user.teacherAssignments || [])) {
+        await revokeCurrentAccess(
+          'As atribuições pedagógicas desta conta foram alteradas. Inicie sessão novamente para carregar as permissões actualizadas.',
+          { assignments, includeCouncil: true }
+        );
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function startAccessFallbackWatch(userId, user, delay) {
+    if (accessFallbackTimer) clearTimeout(accessFallbackTimer);
+    accessFallbackTimer = setTimeout(async () => {
+      accessFallbackTimer = null;
+      if (!client || accessWatchUserId !== String(userId) ||
+          !window.currentUser || String(window.currentUser.id) !== String(userId) ||
+          window.__SGE_ACCESS_REVOKED === true) return;
+      try {
+        await verifyAccessSnapshot(userId, user);
+      } catch (error) {
+        // Falhas de transporte não equivalem a revogação. As operações continuam
+        // protegidas por RLS e a validação volta a ser tentada automaticamente.
+        console.warn('[SGE-AUTH] Revalidação alternativa de permissões adiada:', error && (error.message || error));
+      } finally {
+        if (accessWatchUserId === String(userId) && window.__SGE_ACCESS_REVOKED !== true) {
+          startAccessFallbackWatch(userId, user, 60000);
+        }
+      }
+    }, Number(delay) > 0 ? Number(delay) : 5000);
+  }
+
+  function startAccessWatch(userId, user) {
     const id = String(userId || '');
     if (!id) return Promise.reject(new Error('Não foi possível identificar a conta para vigiar as permissões.'));
     stopAccessWatch();
-
-    const channel = client.channel('sge-access-control-' + id)
-      .on('postgres_changes', {
-        event: '*',
-        schema: 'public',
-        table: 'profiles',
-        filter: 'id=eq.' + id
-      }, payload => {
-        const profile = payload && payload.new;
-        const changed = !profile ||
-          payload.eventType === 'DELETE' ||
-          profile.status !== 'active' ||
-          profile.role !== user.role ||
-          String(profile.email || '').trim().toLowerCase() !== String(user.email || '').trim().toLowerCase() ||
-          JSON.stringify(profile.permissions || {}) !== JSON.stringify(user.permissions || {});
-        if (changed) {
-          const roleOrStatusChanged = !profile || payload.eventType === 'DELETE' ||
-            profile.status !== 'active' || profile.role !== user.role;
-          revokeCurrentAccess(
-            'O perfil, o estado ou as permissões da sua conta foram alterados. Inicie sessão novamente para validar o novo acesso.',
-            roleOrStatusChanged
-              ? { assignments: [], includeCouncil: false }
-              : { assignments: user.teacherAssignments || [], includeCouncil: true }
-          );
-        }
-      })
-      .on('postgres_changes', {
-        event: '*',
-        schema: 'public',
-        table: 'teacher_permissions',
-        filter: 'user_id=eq.' + id
-      }, payload => {
-        const permissionData = payload && payload.new && payload.new.data &&
-          typeof payload.new.data === 'object' ? payload.new.data : { assignments: [] };
-        revokeCurrentAccess(
-          'As atribuições pedagógicas desta conta foram alteradas. Inicie sessão novamente para carregar as permissões actualizadas.',
-          { assignments: Array.isArray(permissionData.assignments) ? permissionData.assignments : [], includeCouncil: true }
-        );
-      });
-
-    accessChannel = channel;
     accessWatchUserId = id;
-    return new Promise((resolve, reject) => {
-      let settled = false;
+
+    // Realtime acelera a propagação de alterações, mas nunca pode ser uma
+    // dependência obrigatória para concluir o login. Em redes móveis, proxies
+    // e browsers com WebSocket limitado, a verificação REST periódica mantém
+    // a validação de permissões sem bloquear o acesso ao sistema.
+    const fallback = () => {
+      if (accessChannel && client && typeof client.removeChannel === 'function') {
+        Promise.resolve(client.removeChannel(accessChannel)).catch(() => {});
+      }
+      accessChannel = null;
+      if (accessFailureTimer) clearTimeout(accessFailureTimer);
+      accessFailureTimer = null;
+      startAccessFallbackWatch(id, user, 5000);
+    };
+
+    if (!client || typeof client.channel !== 'function') {
+      startAccessFallbackWatch(id, user, 5000);
+      return Promise.resolve(false);
+    }
+
+    try {
+      const channel = client.channel('sge-access-control-' + id)
+        .on('postgres_changes', {
+          event: '*',
+          schema: 'public',
+          table: 'profiles',
+          filter: 'id=eq.' + id
+        }, payload => {
+          const profile = payload && payload.new;
+          const changed = !profile ||
+            payload.eventType === 'DELETE' ||
+            profile.status !== 'active' ||
+            profile.role !== user.role ||
+            String(profile.email || '').trim().toLowerCase() !== String(user.email || '').trim().toLowerCase() ||
+            JSON.stringify(profile.permissions || {}) !== JSON.stringify(user.permissions || {});
+          if (changed) {
+            const roleOrStatusChanged = !profile || payload.eventType === 'DELETE' ||
+              profile.status !== 'active' || profile.role !== user.role;
+            revokeCurrentAccess(
+              'O perfil, o estado ou as permissões da sua conta foram alterados. Inicie sessão novamente para validar o novo acesso.',
+              roleOrStatusChanged
+                ? { assignments: [], includeCouncil: false }
+                : { assignments: user.teacherAssignments || [], includeCouncil: true }
+            );
+          }
+        })
+        .on('postgres_changes', {
+          event: '*',
+          schema: 'public',
+          table: 'teacher_permissions',
+          filter: 'user_id=eq.' + id
+        }, payload => {
+          const permissionData = payload && payload.new && payload.new.data &&
+            typeof payload.new.data === 'object' ? payload.new.data : { assignments: [] };
+          revokeCurrentAccess(
+            'As atribuições pedagógicas desta conta foram alteradas. Inicie sessão novamente para carregar as permissões actualizadas.',
+            { assignments: Array.isArray(permissionData.assignments) ? permissionData.assignments : [], includeCouncil: true }
+          );
+        });
+
+      accessChannel = channel;
+      let subscribed = false;
       accessFailureTimer = setTimeout(() => {
-        if (settled) return;
-        settled = true;
-        accessFailureTimer = null;
-        reject(new Error('Não foi possível activar o controlo de acesso em tempo real.'));
-      }, 20000);
+        if (!subscribed && accessChannel === channel && accessWatchUserId === id) {
+          console.warn('[SGE-AUTH] Realtime não confirmou a subscrição; activada revalidação REST alternativa.');
+          fallback();
+        }
+      }, 5000);
       channel.subscribe(status => {
-        if (status === 'SUBSCRIBED' && !settled) {
-          settled = true;
+        if (status === 'SUBSCRIBED') {
+          subscribed = true;
           if (accessFailureTimer) clearTimeout(accessFailureTimer);
           accessFailureTimer = null;
-          resolve(true);
         } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
-          console.warn('[SGE-AUTH] Canal de controlo de acesso em tempo real:', status);
-          // Uma sessão sem canal activo não pode continuar a confiar em permissões antigas.
-          // Ignorar callbacks de canais que já foram substituídos ou encerrados localmente.
           if (accessChannel === channel && accessWatchUserId === id) {
-            if (!settled) {
-              settled = true;
-              if (accessFailureTimer) clearTimeout(accessFailureTimer);
-              accessFailureTimer = null;
-              reject(new Error('O canal de controlo de acesso em tempo real foi interrompido: ' + status));
-            }
-            revokeCurrentAccess(
-              'A ligação de controlo de acesso em tempo real foi interrompida. A sessão foi bloqueada por segurança; volte a iniciar sessão quando a ligação estiver estável.'
-            );
+            console.warn('[SGE-AUTH] Realtime indisponível (' + status + '); a sessão continuará com revalidação REST.');
+            fallback();
           }
         }
       });
-    }).catch(error => {
-      stopAccessWatch();
-      throw error;
-    });
+
+      // Mesmo quando o servidor declara SUBSCRIBED, manter uma verificação REST
+      // de baixa frequência. Assim uma subscrição aparentemente activa mas sem
+      // eventos (por exemplo, publicação/tabela mal configurada) não deixa as
+      // permissões antigas indefinidamente no dispositivo.
+      startAccessFallbackWatch(id, user, 60000);
+    } catch (error) {
+      console.warn('[SGE-AUTH] Não foi possível iniciar Realtime; a sessão continuará com revalidação REST:', error);
+      startAccessFallbackWatch(id, user, 5000);
+    }
+
+    // Não esperar pelo handshake WebSocket: a identidade e o perfil já foram
+    // validados por Auth + REST antes de chegar aqui.
+    return Promise.resolve(true);
   }
   const OFFLINE_CREDENTIAL_KEY = () => window._sgeProjectStorageKey('sge_offline_credential_v1');
   const OFFLINE_CREDENTIALS_KEY = () => window._sgeProjectStorageKey('sge_offline_credentials_v1');

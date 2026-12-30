@@ -1,0 +1,31 @@
+name: Auth and sync reliability
+on:
+  pull_request:
+    paths:
+      - 'js/sge-auth.js'
+      - 'js/sge-sync.js'
+      - 'js/app.js'
+      - 'index.html'
+      - 'tests/auth-sync-reliability.test.cjs'
+      - '.github/workflows/auth-sync-reliability.yml'
+  push:
+    branches: ['**']
+    paths:
+      - 'js/sge-auth.js'
+      - 'js/sge-sync.js'
+      - 'js/app.js'
+      - 'index.html'
+      - 'tests/auth-sync-reliability.test.cjs'
+      - '.github/workflows/auth-sync-reliability.yml'
+jobs:
+  auth-sync-reliability:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --check js/sge-auth.js
+      - run: node --check js/sge-sync.js
+      - run: node --check js/app.js
+      - run: node --test tests/auth-sync-reliability.test.cjs
