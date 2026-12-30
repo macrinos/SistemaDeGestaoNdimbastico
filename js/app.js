@@ -6231,8 +6231,6 @@ async function loadDash(){
     if (token !== _sgeDashboardRenderToken ||
         !document.getElementById('tab-dashboard')?.classList.contains('active')) return;
     renderDashCharts(alunos, notas);
-    try { await loadDashboardComparacaoTurmas(); }
-    catch (error) { console.warn('[SGE] Comparação de turmas indisponível:', error && error.message || error); }
 
     const _teacherStatsBox=document.getElementById('dash-professor-stats');
     const _teacherBreakdown=document.getElementById('dash-professor-breakdown');
@@ -18437,107 +18435,6 @@ function _renderResetSenhaUsers(users) {
 const _origLoadUsers = typeof loadUsers === 'function' ? loadUsers : null;
 
 // ═══════════════════════════════════════════════════════════════════════════
-// MÓDULO: DASHBOARD — COMPARAÇÃO ENTRE TURMAS
-// ═══════════════════════════════════════════════════════════════════════════
-
-let _sgeDashboardComparacaoCacheKey = null;
-async function loadDashboardComparacaoTurmas() {
-  const container = document.getElementById('dash-comparacao-turmas');
-  if (!container) return;
-  const alunos = await getAllAlunosAno();
-  const notas = await getAllNotasAno();
-  const cacheKey = [String(S.ano || ''), _sgeDadosRevision.alunos, _sgeDadosRevision.notas].join('|');
-  if (_sgeDashboardComparacaoCacheKey === cacheKey) return;
-  const notasMap = _buildNotasMap(notas);
-  if (!alunos.length) { container.innerHTML = ''; _sgeDashboardComparacaoCacheKey = cacheKey; return; }
-
-  // Agrupar por classe+turma
-  const grupos = {};
-  alunos.forEach(a => {
-    if (!a.turma) return;
-    const key = (a.classe || '?') + '_' + a.turma;
-    if (!grupos[key]) grupos[key] = { classe: a.classe, turma: a.turma, alunos: [] };
-    grupos[key].alunos.push(a);
-  });
-
-  const stats = Object.values(grupos).map(g => {
-    const medias = g.alunos.map(a => {
-      const dd = discs(a);
-      const mfds = dd.map(d => {
-        const n = getN_map(notasMap, a.id, d, S.ano);
-        const mfd=calcMFD(n.mt1,n.mt2,n.mt3);
-        return _sgeNotaFinalOficial(a,d,n,S.ano,mfd,a.classe==='9'||a.classe==='EJA2');
-      }).filter(v => v !== null);
-      return mfds.length ? mfds.reduce((s, v) => s + v, 0) / mfds.length : null;
-    }).filter(v => v !== null);
-    const media = medias.length ? medias.reduce((s, v) => s + v, 0) / medias.length : 0;
-    return { label: `${CLASSES_MAP[g.classe] || g.classe} – T.${g.turma}`, media: parseFloat(media.toFixed(2)), total: g.alunos.length };
-  }).filter(s => s.media > 0).sort((a, b) => b.media - a.media).slice(0, 10);
-
-  if (!stats.length) { container.innerHTML = ''; _sgeDashboardComparacaoCacheKey = cacheKey; return; }
-
-  const max = Math.max(...stats.map(s => s.media), 20);
-  container.innerHTML = `
-    <div class="card mt" style="margin-top:14px">
-      <div class="card-title" style="margin-bottom:12px">📊 Comparação de Desempenho por Turma</div>
-      <div style="display:flex;flex-direction:column;gap:8px">
-        ${stats.map((s, i) => {
-          const pct = (s.media / max * 100).toFixed(1);
-          const color = s.media >= 14 ? '#22c55e' : s.media >= 10 ? '#3b82f6' : '#ef4444';
-          const medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : (i+1)+'º';
-          return `<div style="display:flex;align-items:center;gap:10px">
-            <div style="width:28px;text-align:center;font-size:13px;flex-shrink:0">${medal}</div>
-            <div style="flex:1;min-width:0">
-              <div style="display:flex;justify-content:space-between;margin-bottom:3px">
-                <span style="font-size:12px;font-weight:600">${s.label}</span>
-                <span style="font-size:12px;font-weight:700;color:${color}">${s.media.toFixed(2)} val. · ${s.total} alunos</span>
-              </div>
-              <div style="background:var(--bg2);border-radius:4px;height:8px;overflow:hidden">
-                <div style="height:100%;background:${color};border-radius:4px;width:${pct}%;transition:.4s"></div>
-              </div>
-            </div>
-          </div>`;
-        }).join('')}
-      </div>
-    </div>`;
-  _sgeDashboardComparacaoCacheKey = cacheKey;
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-// INIT NOVOS MÓDULOS
-// ═══════════════════════════════════════════════════════════════════════════
-
-// Inicializar módulos logo que o sistema estiver pronto
-// Re-expor após sessão iniciada
-const _origIniciarSessaoUI = iniciarSessaoUI;
-iniciarSessaoUI = async function(user) {
-  await _origIniciarSessaoUI(user);
-  // Re-expor globals após login
-  if (typeof _exposeGlobals === 'function') _exposeGlobals();
-  window.currentUser = currentUser;
-  // Inicializar novos módulos
-  initForgotPassword();
-  initChangePw();
-  initProfilePhoto();
-  initProfilePersonalization();
-  // Mostrar avatar
-  if (user.fotoPerfil) _applySidebarAvatar(user.fotoPerfil);
-  // A comparação é executada pelo mesmo ciclo idle do dashboard e reutiliza as caches locais.
-};
-
-// Patch loadDash para incluir comparação
-const _origLoadDash = typeof loadDash === 'function' ? loadDash : null;
-if (_origLoadDash) {
-  const _patchedLoadDash = async function() {
-    await _origLoadDash();
-    await loadDashboardComparacaoTurmas();
-  };
-  // Override via prototype trick isn't possible in IIFE scope, so we hook via tab load
-}
-
-// A comparação é carregada uma vez após o início da sessão (600 ms acima).
-// Não a recalcular em cada regresso ao Menu Principal: a rotina percorre alunos e disciplinas.
-
 // Também inicializar forgot password na tela de login
 initForgotPassword();
 
