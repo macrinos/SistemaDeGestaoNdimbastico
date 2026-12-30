@@ -228,6 +228,12 @@
           }
         }
       });
+
+      // Mesmo quando o servidor declara SUBSCRIBED, manter uma verificação REST
+      // de baixa frequência. Assim uma subscrição aparentemente activa mas sem
+      // eventos (por exemplo, publicação/tabela mal configurada) não deixa as
+      // permissões antigas indefinidamente no dispositivo.
+      startAccessFallbackWatch(id, user, 60000);
     } catch (error) {
       console.warn('[SGE-AUTH] Não foi possível iniciar Realtime; a sessão continuará com revalidação REST:', error);
       startAccessFallbackWatch(id, user, 5000);
