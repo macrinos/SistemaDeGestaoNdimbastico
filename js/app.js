@@ -1042,6 +1042,12 @@ function _sgeTeacherFilterAndSort(list,prefix) {
       &&(!tur||as.some(x=>x.turma===tur)||(p.turmas||[]).includes(tur))
       &&(!sex||String(p.sexo||'').toUpperCase()===sex);
   });
+  // A aba Professores mostra apenas docentes com turma atribuída.
+  // Ter horário preenchido, por si só, não é suficiente para aparecer nesta lista.
+  profs=profs.filter(p=>(p._assignments||[]).some(x=>String(x.turma||'').trim())||
+    (Array.isArray(p.turmas)&&p.turmas.some(x=>String(x||'').trim()))||
+    (typeof p.turmas==='string'&&p.turmas.trim()!=='')||
+    !!(p.man&&/(?:^|[(),\\s])([A-R])(?:$|[(),\\s])/i.test(String(p.man.turma||''))));
   const cmp=(x,y)=>String(x||'').localeCompare(String(y||''),'pt',{numeric:true,sensitivity:'base'});
   a.sort((x,y)=>{
     if(sort==='class')return cmp((x._assignments||[]).map(z=>z.classeLabel).sort(cmp)[0]||(x.classes||[]).map(z=>CLASSES_MAP[z]||z).sort(cmp)[0]||'',(y._assignments||[]).map(z=>z.classeLabel).sort(cmp)[0]||(y.classes||[]).map(z=>CLASSES_MAP[z]||z).sort(cmp)[0]||'')||cmp(x.nome,y.nome);
@@ -1257,7 +1263,9 @@ async function loadDefProfDiscs(forceServer=true) {
     const name=String(row.professorNome||row.nomeExcel||row.nome||'').trim();
     if(!name|| (id&&removedTeacherIds.has(id)))return;
     if((id&&knownTeacherIds.has(id))||knownTeacherNames.has(_sgeNormTeacherName(name)))return;
-    teacherCandidates.push({id:id||('planificacao:'+_sgeNormTeacherName(name)),nome:name,ds:[],hor:[],_fromPlanificacao:true});
+    const rowClasse=String(row.classe||row.classeNome||row.nomeClasse||'').trim();
+    const rowTurma=String(row.turma||row.turmas||row.nomeTurma||'').trim();
+    teacherCandidates.push({id:id||('planificacao:'+_sgeNormTeacherName(name)),nome:name,ds:[],hor:[],turmas:rowTurma?[rowTurma]:[],man:rowClasse||rowTurma?{classe:rowClasse,turma:rowTurma}:null,_fromPlanificacao:true});
     if(id)knownTeacherIds.add(id);
     knownTeacherNames.add(_sgeNormTeacherName(name));
   });
