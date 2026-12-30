@@ -2887,8 +2887,9 @@ async function _syncToSupabaseManual(silent) {
 
     // 3. Enviar alterações locais pendentes; notas têm prioridade.
     const resultado = await service.sincronizarTudo({ silent: true, pendingOnly: true });
-    const falhasEnvio = resultado && Array.isArray(resultado.falhas) ? resultado.falhas : [];
-    if (resultado && (falhasEnvio.length || resultado.offline || resultado.blocked)) {
+    const falhasEnvio = resultado && Array.isArray(resultado.falhasDetalhe) ? resultado.falhasDetalhe : [];
+    const numeroFalhasEnvio = Number(resultado && resultado.falhas || 0);
+    if (resultado && (numeroFalhasEnvio > 0 || resultado.offline || resultado.blocked)) {
       const erros = falhasEnvio.map(item => item && item.error).filter(Boolean);
       const semPermissao = erros.some(error => {
         const code = String(error && error.code || '');
