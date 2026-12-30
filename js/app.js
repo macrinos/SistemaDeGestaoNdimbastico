@@ -2827,19 +2827,22 @@ async function _syncToSupabaseManual(silent) {
 
       // Repetir apenas falhas de transporte; 401/403/42501 e restantes erros
       // de autorização nunca são contornados nem repetidos como se fossem rede.
-      for (let tentativa = 0; tentativa < 3; tentativa++) {
-        try {
-          recebido = await service.sincronizarAgora({ manual: true, force: tentativa > 0 });
-          break;
-        } catch (error) {
-          if (!isTransient(error) || tentativa === 2) throw error;
-          if (ss) ss.textContent = '☁️ Ligação instável. A tentar novamente (' + (tentativa + 2) + '/3)…';
-          await espera(700 * Math.pow(2, tentativa));
+      const sincronizarRemotoComRetry = async force => {
+        for (let tentativa = 0; tentativa < 3; tentativa++) {
+          try {
+            return await service.sincronizarAgora({ manual: true, force: force === true || tentativa > 0 });
+          } catch (error) {
+            if (!isTransient(error) || tentativa === 2) throw error;
+            if (ss) ss.textContent = '☁️ Ligação instável. A tentar novamente (' + (tentativa + 2) + '/3)…';
+            await espera(700 * Math.pow(2, tentativa));
+          }
         }
-      }
+        throw new Error('Não foi possível concluir a recepção remota.');
+      };
 
+      recebido = await sincronizarRemotoComRetry(false);
       if (recebido && recebido.requiresBootstrap) {
-        recebido = await service.sincronizarAgora({ manual: true, force: true });
+        recebido = await sincronizarRemotoComRetry(true);
       }
 
       // O histórico incremental pode exceder o limite seguro por lote. Drenar
@@ -2849,7 +2852,7 @@ async function _syncToSupabaseManual(silent) {
       while (recebido && recebido.partial && recebido.reason === 'change-log-backlog' && lote < maxLotes) {
         lote++;
         if (ss) ss.textContent = '☁️ A receber alterações restantes (' + lote + '/' + maxLotes + ')…';
-        recebido = await service.sincronizarAgora({ manual: true, force: true });
+        recebido = await sincronizarRemotoComRetry(true);
       }
 
       if (!recebido || recebido.ok !== true) {
