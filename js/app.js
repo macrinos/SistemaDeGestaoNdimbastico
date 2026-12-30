@@ -2818,6 +2818,7 @@ async function _syncToSupabaseManual(silent) {
         const code = String(error && error.code || '').toLowerCase();
         const statusValue = error && (error.status ?? (error.context && error.context.status));
         const status = statusValue === undefined || statusValue === null ? NaN : Number(statusValue);
+        if (code === '42501' || status === 401 || status === 403) return false;
         return navigator.onLine === false ||
           /failed to fetch|fetch failed|network|timeout|timed out|temporar|connection|load failed|gateway|service unavailable|aborterror/i.test(message) ||
           ['network_error','timeout','aborterror','econnreset','enotfound','etimedout'].includes(code) ||
