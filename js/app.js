@@ -14616,48 +14616,6 @@ function bindEvents(){
     S.cartaoQr     = document.getElementById('d-cartao-qr')?.checked !== false;
     saveCfg(); toast('Configuração do cartão guardada!', 'success');
   });
-  // Exportar Estatística
-  document.getElementById('btn-exp-excel-est')?.addEventListener('click', async () => {
-    if (typeof XLSX==='undefined') { toast('Biblioteca XLSX não disponível.','error'); return; }
-    const d = window._estDataAtual;
-    if (!d) { toast('Carregue primeiro a Estatística.','error'); return; }
-    const wb = XLSX.utils.book_new();
-
-    // Folha 1 — Resumo
-    const tbody = document.getElementById('est-tbody');
-    if (tbody) {
-      const ws1 = XLSX.utils.table_to_sheet(tbody.closest('table'));
-      XLSX.utils.book_append_sheet(wb, ws1, 'Resumo Geral');
-    }
-
-    // Folha 2 — Por Disciplina
-    const tdisc = document.getElementById('est-dis-tbody');
-    if (tdisc) {
-      const ws2 = XLSX.utils.table_to_sheet(tdisc.closest('table'));
-      XLSX.utils.book_append_sheet(wb, ws2, 'Por Disciplina');
-    }
-
-    // Folha 3 — Ranking de Turmas
-    if (d.turmasRank && d.turmasRank.length) {
-      const rows3 = [['Pos.','Classe','Turma','Alunos','Aprovados','Taxa Aprovação (%)','Média Geral']];
-      d.turmasRank.forEach((tr,i) => rows3.push([i+1, tr.classe, tr.turma, tr.alunos.length, tr.nAp, tr.taxaAp, tr.mediaGeral]));
-      const ws3 = XLSX.utils.aoa_to_sheet(rows3);
-      ws3['!cols'] = [{wch:6},{wch:12},{wch:8},{wch:8},{wch:10},{wch:20},{wch:14}];
-      XLSX.utils.book_append_sheet(wb, ws3, 'Ranking Turmas');
-    }
-
-    // Folha 4 — Alunos em Risco
-    if (d.riscoAlunos && d.riscoAlunos.length) {
-      const rows4 = [['Nome','Classe','Turma','Período','Nº Negativas']];
-      d.riscoAlunos.forEach(({a,neg}) => rows4.push([a.nome, a.classe, a.turma, a.periodo||'', neg]));
-      const ws4 = XLSX.utils.aoa_to_sheet(rows4);
-      ws4['!cols'] = [{wch:30},{wch:10},{wch:8},{wch:10},{wch:14}];
-      XLSX.utils.book_append_sheet(wb, ws4, 'Alunos em Risco');
-    }
-
-    XLSX.writeFile(wb, `estatistica_${S.ano||'sge'}.xlsx`);
-    toast('Estatística exportada com '+wb.SheetNames.length+' folhas!','success');
-  });
 
   document.getElementById('btn-print-est')?.addEventListener('click', () => {
     const d = window._estDataAtual;

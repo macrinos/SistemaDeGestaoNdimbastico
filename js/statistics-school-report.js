@@ -136,6 +136,7 @@ function buildGroupStats(students,notesMap,year){
   });
  });
  stats.forEach(row=>{
+  row.hasNotes=students.some(a=>disciplines(a).some(d=>trimesterMark(getNote(notesMap,a,d,year),row.tri)!==null));
   sexes.forEach(g=>{
    const c=row.counts,ev=c.approved[g]+c.failed[g]+c.review[g],en=row.enrolled[g];
    row.evaluated[g]=ev;
@@ -391,15 +392,8 @@ function excelColumn(index){
 function templateClassLabel(code){
  return ({'7':'7ª Classe','8':'8ª Classe','9':'9ª Classe',EJA1:'1º Ano',EJA2:'2º Ano'})[String(code)]||String(code||'');
 }
-function templateTurn(students){
- const categories=new Set((students||[]).map(a=>{
-  const raw=String(a&& (a.turno||a.periodo||a.period)||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
-  if(!raw)return '';
-  if(raw.includes('noct')||raw==='noite')return 'Nocturno';
-  if(raw.includes('diurn')||raw==='manha'||raw==='tarde')return 'Diurno';
-  return '';
- }).filter(Boolean));
- return categories.size===1?[...categories][0]:categories.size>1?'Misto':'';
+function templateTurn(classCode){
+ return String(classCode).startsWith('EJA')?'Nocturno':'Diurno';
 }
 function firstGroupValue(students,keys){
  const values=[...new Set((students||[]).map(a=>{
@@ -425,12 +419,13 @@ function templateRoomNumber(classCode,turma){
  return range[0]+index-1;
 }
 function templatePeriodValues(row){
+ const marked=value=>row.hasNotes===false?'':value;
  const counts=row.counts;
  const total=key=>both(counts[key]);
  const female=key=>Number(counts[key]&&counts[key].F||0);
  return [
-  total('approved'),female('approved'),total('failed')+total('review'),female('failed')+female('review'),
-  total('dropout'),female('dropout'),total('deceased'),female('deceased'),
+  marked(total('approved')),marked(female('approved')),marked(total('failed')+total('review')),marked(female('failed')+female('review')),
+  marked(total('dropout')),marked(female('dropout')),total('deceased'),female('deceased'),
   total('transferred'),female('transferred')
  ];
 }
@@ -591,35 +586,90 @@ function updateTemplateCells(xml,updates){
  }
  return updated;
 }
-function clearLiteralNumericCells(xml){
- return xml.replace(/<c\b[^>]*>([\s\S]*?)<\/c>/gi,(cell,body)=>{
-  if(/<f\b/i.test(body))return cell;
-  return cell.replace(/<v>\s*-?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?\s*<\/v>/i,'');
- });
-}
+// Apenas retira o valor em cache das fórmulas (o Excel recalcula ao abrir).
+// Constantes e fórmulas do modelo nunca são alteradas.
 function clearFormulaCachedValues(xml){
- return xml.replace(/<c\b[^>]*>([\s\S]*?)<\/c>/gi,(cell,body)=>{
-  if(!/<f\b/i.test(body))return cell;
-  return cell.replace(/<v>[\s\S]*?<\/v>/i,'<v></v>');
- });
+ return xml.replace(/<c\b[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g,cell=>/<f[\s>\/]/.test(cell)?cell.replace(/<v>[\s\S]*?<\/v>|<v\/>/,''):cell);
 }
-function alignCycleFormulaFilters(xml){
- return xml.replace(/<c\b[^>]*\br=["\x27]([A-Z]+)(30|31|32|34|35|36)["\x27][^>]*>([\s\S]*?)<\/c>/gi,(cell,column,row,body)=>{
-  const formula=body.match(/<f\b[^>]*>([\s\S]*?)<\/f>/i);
-  if(!formula)return cell;
-  const turn=Number(row)<=32?'Diurno':'Nocturno';
-  if(/SUMIFS\(Dados!/i.test(formula[1])){
-   const source=formula[1].match(/Dados!([A-Z]+):\1/i);
-   if(!source)return cell;
-   const corrected='SUMIFS(Dados!'+source[1]+':'+source[1]+',Dados!$B:$B,$D'+row+',Dados!$D:$D,"'+turn+'")';
-   return cell.replace(formula[0],'<f>'+corrected+'</f>');
-  }
-  if(/COUNTIFS\(Dados!/i.test(formula[1])){
-   const corrected=formula[1].replace(/,Dados!\$F:\$F,"[^"]*"/gi,'');
-   return cell.replace(formula[0],'<f>'+corrected+'</f>');
-  }
-  return cell;
+// Professores (MF/F) por classe e turno, a partir de Gestão dos Professores.
+async function teacherCounts(groups){
+ const out={};
+ let roster=null;
+ try{if(typeof window._sgeGetTeacherRoster==='function')roster=await window._sgeGetTeacherRoster(true)||await window._sgeGetTeacherRoster(false);}
+ catch(error){console.warn('[SGE Estatística] Professores indisponíveis:',error);}
+ if(!roster||typeof window._sgeTeacherAssignments!=='function'||typeof window._sgeActiveTeacherRoster!=='function')return out;
+ const turns=new Map(groups.map(g=>[g.classCode+'|'+String(g.turma).toUpperCase(),templateTurn(g.classCode)]));
+ window._sgeActiveTeacherRoster(roster).forEach(p=>{
+  window._sgeTeacherAssignments(p).forEach(x=>{
+   const turn=turns.get(x.classe+'|'+String(x.turma).toUpperCase());
+   if(!turn)return;
+   const key=x.classe.startsWith('EJA')?x.classe:x.classe+'|'+turn;
+   if(!out[key])out[key]=new Map();
+   out[key].set(String(p.id),String(p.sexo||p.genero||'').trim().toUpperCase().charAt(0));
+  });
  });
+ return out;
+}
+const TEACHER_ROWS={'7|Diurno':30,'8|Diurno':31,'9|Diurno':32,'7|Nocturno':34,'8|Nocturno':35,'9|Nocturno':36,EJA1:39,EJA2:40};
+function manualCells(sheetName,teachers,today){
+ const u={};
+ // Entradas por transferência e ensino técnico: o SGE não tem estes dados.
+ [30,31,32,34,35,36,39,40,43,44,45,47,48,49].forEach(row=>{
+  u['Q'+row]='';u['R'+row]='';
+  if(sheetName!=='III Trimestre'){u['AB'+row]='';u['AC'+row]='';}
+ });
+ if(sheetName!=='III Trimestre')Object.entries(TEACHER_ROWS).forEach(([key,row])=>{
+  const list=teachers[key]?[...teachers[key].values()]:[];
+  if(!list.length)return;
+  u['AB'+row]=list.length;
+  if(list.every(x=>x==='M'||x==='F'))u['AC'+row]=list.filter(x=>x==='F').length;
+ });
+ const month=['JANEIRO','FEVEREIRO','MARÇO','ABRIL','MAIO','JUNHO','JULHO','AGOSTO','SETEMBRO','OUTUBRO','NOVEMBRO','DEZEMBRO'][today.getMonth()];
+ u.A81='CATUMBELA, AOS '+today.getDate()+' DE '+month+' DE '+today.getFullYear();
+ return u;
+}
+async function updateYearControls(zip,year){
+ const utf16=text=>Array.from(text).flatMap(ch=>[ch.charCodeAt(0),0]);
+ const ascii=text=>Array.from(text).map(ch=>ch.charCodeAt(0));
+ if(String(year).length!==9)return;
+ for(const name of Object.keys(zip.files).filter(n=>/^xl\/activeX\/.*\.bin$/.test(n))){
+  const bytes=await zip.file(name).async('uint8array');
+  let changed=false;
+  for(const encode of [utf16,ascii]){
+   const from=encode('2025/2026'),to=encode(String(year));
+   for(let i=0;i+from.length<=bytes.length;i++)if(from.every((b,k)=>bytes[i+k]===b)){bytes.set(to,i);changed=true;}
+  }
+  if(changed)zip.file(name,bytes);
+ }
+}
+// Valor continua "Sala" (exigido pelas fórmulas); o formato mostra "Sala N".
+async function showRoomNumbers(zip,sheetXml,rooms){
+ if(!rooms.size)return sheetXml;
+ let styles=await zip.file('xl/styles.xml').async('string');
+ const block=styles.match(/<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/);
+ const xfs=block[1].match(/<xf\b[^>]*?(?:\/>|>[\s\S]*?<\/xf>)/g);
+ let nextFmt=Math.max(163,...[...styles.matchAll(/numFmtId="(\d+)"/g)].map(m=>Number(m[1])))+1;
+ const made=new Map(),formats=[],added=[];
+ sheetXml=sheetXml.replace(/<c r="(E\d+)"( s="(\d+)")?/g,(tag,ref,_,style)=>{
+  if(!rooms.has(ref))return tag;
+  const room=rooms.get(ref),key=room+'|'+(style||0);
+  if(!made.has(key)){
+   const id=nextFmt++;
+   formats.push('<numFmt numFmtId="'+id+'" formatCode="@&quot; '+room+'&quot;"/>');
+   let xf=xfs[Number(style||0)].replace(/ (numFmtId|applyNumberFormat)="[^"]*"/g,'');
+   added.push(xf.replace('<xf','<xf numFmtId="'+id+'" applyNumberFormat="1"'));
+   made.set(key,xfs.length+added.length-1);
+  }
+  return '<c r="'+ref+'" s="'+made.get(key)+'"';
+ });
+ styles=styles.replace(block[0],'<cellXfs count="'+(xfs.length+added.length)+'">'+block[1]+added.join('')+'</cellXfs>');
+ if(/<numFmts\b/.test(styles))styles=styles.replace(/<numFmts\b[^>]*>([\s\S]*?)<\/numFmts>/,(all,body)=>{
+  const list=body+formats.join('');
+  return '<numFmts count="'+(list.match(/<numFmt\b/g)||[]).length+'">'+list+'</numFmts>';
+ });
+ else styles=styles.replace(/<fonts\b/,'<numFmts count="'+formats.length+'">'+formats.join('')+'</numFmts><fonts');
+ zip.file('xl/styles.xml',styles);
+ return sheetXml;
 }
 async function prepareTemplateArchive(zip,data){
  const workbookFile=zip.file('xl/workbook.xml'),relationshipsFile=zip.file('xl/_rels/workbook.xml.rels');
@@ -629,14 +679,15 @@ async function prepareTemplateArchive(zip,data){
  const sourcePath=resolveWorksheetPath(workbookXml,relationshipsXml,'Fonte');
  const dataFile=zip.file(dataPath),sourceFile=zip.file(sourcePath);
  if(!dataFile||!sourceFile)throw new Error('Não foi possível abrir as folhas Dados e Fonte do modelo original.');
+ const teachers=await teacherCounts(data.groups);
  const workbookSheets=['Dados','I Trimestre','II Trimestre','III Trimestre','Análise','Fonte','Copiar'];
  for(const sheetName of workbookSheets){
   const sheetPath=resolveWorksheetPath(workbookXml,relationshipsXml,sheetName);
   const sheetFile=zip.file(sheetPath);
   if(!sheetFile)throw new Error('A folha '+sheetName+' não existe no modelo XLSM oficial.');
   let sheetXml=await sheetFile.async('string');
-  sheetXml=clearLiteralNumericCells(sheetXml);
   sheetXml=clearFormulaCachedValues(sheetXml);
+  if(['I Trimestre','II Trimestre','III Trimestre'].includes(sheetName))sheetXml=updateTemplateCells(sheetXml,manualCells(sheetName,teachers,new Date()));
   zip.file(sheetPath,sheetXml);
  }
  let dataXml=await zip.file(dataPath).async('string');
@@ -645,19 +696,20 @@ async function prepareTemplateArchive(zip,data){
  const firstRow=4,lastRow=229,capacity=lastRow-firstRow+1;
  if(groups.length>capacity)throw new Error('O modelo suporta '+capacity+' turmas, mas foram encontradas '+groups.length+'. A exportação foi cancelada para não perder dados.');
  const inputColumns=[2,3,4,5,6,7,...Array.from({length:10},(_,i)=>8+i),...Array.from({length:10},(_,i)=>24+i),...Array.from({length:10},(_,i)=>40+i)];
- const updates=Object.create(null);
+ const updates=Object.create(null),rooms=new Map();
  for(let row=firstRow;row<=lastRow;row++)inputColumns.forEach(col=>{updates[excelColumn(col-1)+row]='';});
  groups.forEach((group,index)=>{
   const row=firstRow+index,students=group.students||[];
   if(!ORDER.includes(String(group.classCode)))throw new Error('A classe '+String(group.classCode)+' não existe no modelo XLSM oficial.');
-  const turn=templateTurn(students);
-  if(!turn)throw new Error('Não foi possível identificar o turno da turma '+String(group.classCode)+' / '+String(group.turma)+'. A exportação foi cancelada para evitar totais incompletos.');
-  if(turn==='Misto')throw new Error('A turma '+String(group.classCode)+' / '+String(group.turma)+' contém alunos dos turnos Diurno e Nocturno. Separe ou corrija os períodos antes de exportar.');
+  const turn=templateTurn(group.classCode);
+  // O modelo pede o TIPO de sala; as fórmulas de Nº de turmas só contam "Sala".
+  const roomValue='Sala';
   const roomNumber=templateRoomNumber(group.classCode,group.turma);
-  const roomValue=roomNumber?'Sala '+roomNumber:'';
+  if(roomNumber)rooms.set('E'+row,roomNumber);
   const formation=firstGroupValue(students,['formacao','formação','formacaoCurso','formacao_curso']);
+  const formationValue=/^\s*t[eé]c/i.test(formation)?'Téc. Profissional':'Formação Geral';
   const course=firstGroupValue(students,['curso','especialidade','cursoEspecialidade','curso_especialidade']);
-  [templateClassLabel(group.classCode),group.turma,turn,roomValue,formation,course].forEach((value,i)=>{updates[excelColumn(i+1)+row]=value;});
+  [templateClassLabel(group.classCode),group.turma,turn,roomValue,formationValue,course].forEach((value,i)=>{updates[excelColumn(i+1)+row]=value;});
   const cols=[8,24,40];
   [0,1,2].forEach(triIndex=>{
    const values=templatePeriodValues(group.statistics[triIndex]);
@@ -665,9 +717,11 @@ async function prepareTemplateArchive(zip,data){
   });
  });
  dataXml=updateTemplateCells(dataXml,updates);
+ dataXml=await showRoomNumbers(zip,dataXml,rooms);
  sourceXml=updateTemplateCells(sourceXml,{I1:data.year});
  zip.file(dataPath,dataXml);
  zip.file(sourcePath,sourceXml);
+ await updateYearControls(zip,data.year);
  zip.file('xl/workbook.xml',enableTemplateRecalculation(workbookXml));
  return {groups:groups.length,capacity,dataPath,sourcePath};
 }

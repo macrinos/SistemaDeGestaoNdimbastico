@@ -80,7 +80,7 @@
     historico: [...XLSX_LIB],
     historicoescolar: [...HISTORY],
     certificados: [...DOCS, ...CERTIFICATES, ...HISTORY],
-    estatistica: [...XLSX_LIB, ...JSZIP_LIB, 'js/statistics-school-report.js?v=statistics-pauta-source-v2-20261229', 'js/statistics-model-78.js?v=statistics-export-official-xlsm-v1-20261229'],
+    estatistica: [...XLSX_LIB, ...JSZIP_LIB, 'js/statistics-school-report.js?v=statistics-repair-v5-20261230', 'js/statistics-model-78.js?v=statistics-export-official-xlsm-v1-20261229'],
     definicoes: [...DOCS, ...CERTIFICATE_MODULES],
     users: [...JSZIP_LIB, 'js/utils.js', 'js/sge-user-admin.js?v=credentials-docx-session-recovery-v2-20261228']
   };
