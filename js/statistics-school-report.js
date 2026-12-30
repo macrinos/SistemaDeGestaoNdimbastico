@@ -408,6 +408,22 @@ function firstGroupValue(students,keys){
  }).filter(Boolean))];
  return values.length===1?values[0]:'';
 }
+function templateRoomNumber(classCode,turma){
+ const code=String(classCode||'').trim().toUpperCase();
+ const letter=String(turma||'').trim().toUpperCase();
+ if(!/^[A-R]$/.test(letter))return '';
+ const index=letter.charCodeAt(0)-65+1;
+ const ranges={
+  '7':[1,18],
+  '8':[1,10],
+  '9':[11,18],
+  'EJA1':[1,6],
+  'EJA2':[7,12]
+ };
+ const range=ranges[code];
+ if(!range||index>range[1]-range[0]+1)return '';
+ return range[0]+index-1;
+}
 function templatePeriodValues(row){
  const counts=row.counts;
  const total=key=>both(counts[key]);
@@ -637,10 +653,11 @@ async function prepareTemplateArchive(zip,data){
   const turn=templateTurn(students);
   if(!turn)throw new Error('Não foi possível identificar o turno da turma '+String(group.classCode)+' / '+String(group.turma)+'. A exportação foi cancelada para evitar totais incompletos.');
   if(turn==='Misto')throw new Error('A turma '+String(group.classCode)+' / '+String(group.turma)+' contém alunos dos turnos Diurno e Nocturno. Separe ou corrija os períodos antes de exportar.');
-  const room=firstGroupValue(students,['tipoSala','tipo_sala','tipoSalaAula','tipoSalaDeAula','tipo_de_sala']);
+  const roomNumber=templateRoomNumber(group.classCode,group.turma);
+  const roomValue=roomNumber?'Sala '+roomNumber:'';
   const formation=firstGroupValue(students,['formacao','formação','formacaoCurso','formacao_curso']);
   const course=firstGroupValue(students,['curso','especialidade','cursoEspecialidade','curso_especialidade']);
-  [templateClassLabel(group.classCode),group.turma,turn,room,formation,course].forEach((value,i)=>{updates[excelColumn(i+1)+row]=value;});
+  [templateClassLabel(group.classCode),group.turma,turn,roomValue,formation,course].forEach((value,i)=>{updates[excelColumn(i+1)+row]=value;});
   const cols=[8,24,40];
   [0,1,2].forEach(triIndex=>{
    const values=templatePeriodValues(group.statistics[triIndex]);
