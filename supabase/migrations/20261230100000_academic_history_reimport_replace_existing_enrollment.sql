@@ -1,6 +1,5 @@
--- Permite actualizar apenas o turno de uma matrícula existente quando a
--- identidade operacional foi confirmada, a turma coincide e o turno mudou.
--- A matrícula mantém o mesmo ID e as classificações existentes são preservadas.
+-- Reutiliza a matrícula existente da mesma identidade, classe e ano lectivo.
+-- Actualiza os seus dados e substitui as classificações pelas do ficheiro novo.
 create or replace function public.commit_academic_history_import(p_import_id uuid)
 returns jsonb
 language plpgsql
