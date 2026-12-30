@@ -70,3 +70,23 @@ test('a sincronização manual aguarda e repete quando outra sincronização já
   assert.match(app, /Outra sincronização está a terminar\. A aguardar/);
   assert.match(app, /tentativa < 5/);
 });
+
+
+test('a aba Professores inclui professores registados na planificação mesmo sem horário', () => {
+  const start = app.indexOf('async function loadDefProfDiscs');
+  const end = app.indexOf('\n}', start);
+  const loader = app.slice(start, end);
+  assert.match(loader, /roster\.planificacaoDocente/);
+  assert.match(loader, /row\.professorNome\|\|row\.nomeExcel\|\|row\.nome/);
+  assert.match(loader, /teacherCandidates\.push/);
+  assert.doesNotMatch(loader, /\.filter\(p=>_sgeTeacherHasClassOrSchedule/);
+});
+
+test('a inclusão pela planificação respeita professores eliminados e evita duplicados', () => {
+  const start = app.indexOf('async function loadDefProfDiscs');
+  const end = app.indexOf('\n}', start);
+  const loader = app.slice(start, end);
+  assert.match(loader, /removedTeacherIds\.has\(id\)/);
+  assert.match(loader, /knownTeacherIds\.has\(id\)/);
+  assert.match(loader, /knownTeacherNames\.has\(_sgeNormTeacherName\(name\)\)/);
+});
