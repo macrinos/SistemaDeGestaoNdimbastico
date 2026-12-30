@@ -40,6 +40,7 @@ test('a sincronização manual drena automaticamente lotes incrementais restante
 test('a sincronização repete apenas falhas transitórias e não contorna erros de autorização', () => {
   assert.match(app, /const isTransient = error =>/);
   assert.match(app, /\[0,408,425,429,500,502,503,504\]/);
+  assert.match(app, /if \(code === '42501' \|\| status === 401 \|\| status === 403\) return false/);
   assert.match(app, /401\/403\/42501 e restantes erros/);
   assert.match(app, /const semPermissao = erros\.some/);
   assert.match(app, /Os dados continuam guardados neste dispositivo/);
