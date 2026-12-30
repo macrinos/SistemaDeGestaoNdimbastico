@@ -292,17 +292,16 @@ async function autoReviewImport(importId,parsedRows,currentIndex){
   }
   if(row.parser_duplicate||nameCounts.get(name)>1)return;
   const existingEnrollments=ctx.duplicates||[];
-  const sourceGroup=String(context?.import?.source_group||'').trim().toUpperCase();
-  const sourceShift=String(context?.import?.source_shift||'').trim().toLocaleLowerCase('pt-PT');
-  const existingGroup=String(existingEnrollments[0]?.group_name||'').trim().toUpperCase();
-  const existingShift=String(existingEnrollments[0]?.shift||'').trim().toLocaleLowerCase('pt-PT');
-  const canUpdateShift=existingEnrollments.length===1
-   &&!!sourceGroup&&!!existingGroup&&existingGroup===sourceGroup
-   &&!!sourceShift&&!!existingShift&&existingShift!==sourceShift
+  // Se já existir exactamente uma matrícula para a mesma identidade, classe e ano,
+  // a importação seguinte actualiza-a em vez de criar uma matrícula duplicada.
+  // A correspondência actual tem de ser inequívoca; múltiplas matrículas exigem revisão.
+  const canReplaceExisting=existingEnrollments.length===1
    &&currentMatch.decision==='auto_link';
-  if(existingEnrollments.length&&!canUpdateShift){
+  if(existingEnrollments.length&&!canReplaceExisting){
    decisions.push({row_id:ctx.row_id,action:'duplicate',
-    note:'Matrícula histórica já existente. A substituição só é automática quando a identidade actual é única, a turma coincide e apenas o turno é diferente.'});
+    note:existingEnrollments.length>1
+     ? 'Existem várias matrículas históricas para esta identidade, classe e ano; é necessária revisão manual.'
+     : 'Matrícula histórica existente, mas a identidade actual não foi confirmada de forma inequívoca. É necessária revisão manual.'});
    return;
   }
   const historyCandidates=(ctx.candidates||[]).map(x=>({id:x.id,name:x.full_name,process_number:x.process_number||''}));
