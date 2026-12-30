@@ -2810,19 +2810,56 @@ async function _syncToSupabaseManual(silent) {
     }
     const isTeacherSync = !!(currentUser && currentUser.role === 'teacher');
     const receberDadosRemotos = async () => {
-      let recebido = await service.sincronizarAgora({ manual: true });
+      let recebido = null;
+      const maxLotes = 8;
+      const espera = ms => new Promise(resolve => setTimeout(resolve, ms));
+      const isTransient = error => {
+        const message = String(error && (error.message || error) || '').toLowerCase();
+        const code = String(error && error.code || '').toLowerCase();
+        const statusValue = error && (error.status ?? (error.context && error.context.status));
+        const status = statusValue === undefined || statusValue === null ? NaN : Number(statusValue);
+        return navigator.onLine === false ||
+          /failed to fetch|fetch failed|network|timeout|timed out|temporar|connection|load failed|gateway|service unavailable|aborterror/i.test(message) ||
+          ['network_error','timeout','aborterror','econnreset','enotfound','etimedout'].includes(code) ||
+          [0,408,425,429,500,502,503,504].includes(status);
+      };
+
+      // Repetir apenas falhas de transporte; 401/403/42501 e restantes erros
+      // de autorização nunca são contornados nem repetidos como se fossem rede.
+      for (let tentativa = 0; tentativa < 3; tentativa++) {
+        try {
+          recebido = await service.sincronizarAgora({ manual: true, force: tentativa > 0 });
+          break;
+        } catch (error) {
+          if (!isTransient(error) || tentativa === 2) throw error;
+          if (ss) ss.textContent = '☁️ Ligação instável. A tentar novamente (' + (tentativa + 2) + '/3)…';
+          await espera(700 * Math.pow(2, tentativa));
+        }
+      }
+
       if (recebido && recebido.requiresBootstrap) {
         recebido = await service.sincronizarAgora({ manual: true, force: true });
       }
+
+      // O histórico incremental pode exceder o limite seguro por lote. Drenar
+      // automaticamente os lotes seguintes nesta mesma acção, sem exigir vários
+      // cliques no botão Sync. O cursor é confirmado pelo motor após cada lote.
+      let lote = 0;
+      while (recebido && recebido.partial && recebido.reason === 'change-log-backlog' && lote < maxLotes) {
+        lote++;
+        if (ss) ss.textContent = '☁️ A receber alterações restantes (' + lote + '/' + maxLotes + ')…';
+        recebido = await service.sincronizarAgora({ manual: true, force: true });
+      }
+
       if (!recebido || recebido.ok !== true) {
         const reason = recebido && recebido.reason === 'offline-or-unavailable'
           ? 'Não foi possível estabelecer ligação ao Supabase. Os dados já enviados foram preservados.'
           : recebido && recebido.reason === 'sync-in-progress'
             ? 'Já existe uma sincronização em curso.'
             : recebido && recebido.blocked
-              ? 'A validação de segurança não foi concluída. Tente novamente.'
+              ? 'A validação de segurança não foi concluída. A sincronização ficou pendente e será repetida quando o servidor responder.'
               : recebido && recebido.reason === 'change-log-backlog'
-                ? 'A recepção foi parcial para proteger o dispositivo. As alterações restantes não foram perdidas; pressione ☁️ Sync novamente para continuar.'
+                ? 'Ainda existem alterações remotas por receber. Os dados já processados foram guardados; volte a sincronizar quando terminar a recepção actual.'
                 : 'A recepção dos dados remotos não foi concluída.';
         throw new Error(reason);
       }
