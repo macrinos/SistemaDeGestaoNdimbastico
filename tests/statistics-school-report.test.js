@@ -305,7 +305,7 @@ test('preenche o pacote XLSM original sem reconstruir o livro e preserva VBA, f�
  const originalFirst=await originalZip.file(originalOtherPath).async('string');
  assert.equal(formulaOf(outputFirst,'I30'),formulaOf(originalFirst,'I30'),'A fórmula original da 7.ª Classe diurna deve permanecer intacta.');
  assert.equal(formulaOf(outputFirst,'I34'),formulaOf(originalFirst,'I34'),'A fórmula original da 7.ª Classe nocturna deve permanecer intacta.');
- assert.equal(formulaOf(outputFirst,'Y30'),'COUNTIFS(Dados!$B:$B,$D30,Dados!$D:$D,"Diurno",Dados!$E:$E,"Sala")','A contagem de turmas também não depende do campo formação.');
+ assert.equal(formulaOf(outputFirst,'Y30'),formulaOf(originalFirst,'Y30'),'A fórmula original da contagem de turmas deve permanecer intacta.');
 
  assert.equal(formulaOf(outputFirst,'I13'),formulaOf(originalFirst,'I13'),'As fórmulas gerais do modelo são preservadas.');
  const originalSecond=await originalZip.file(resolveTestSheetPath(originalWorkbook,originalRels,'II Trimestre')).async('string');
