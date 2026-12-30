@@ -2886,8 +2886,28 @@ async function _syncToSupabaseManual(silent) {
 
     // 3. Enviar alterações locais pendentes; notas têm prioridade.
     const resultado = await service.sincronizarTudo({ silent: true, pendingOnly: true });
-    if (resultado && (resultado.falhas || resultado.offline || resultado.blocked)) {
-      throw new Error('Algumas alterações locais não foram confirmadas; continuam guardadas neste dispositivo.');
+    const falhasEnvio = resultado && Array.isArray(resultado.falhas) ? resultado.falhas : [];
+    if (resultado && (falhasEnvio.length || resultado.offline || resultado.blocked)) {
+      const erros = falhasEnvio.map(item => item && item.error).filter(Boolean);
+      const semPermissao = erros.some(error => {
+        const code = String(error && error.code || '');
+        const status = Number(error && (error.status ?? (error.context && error.context.status)));
+        const message = String(error && (error.message || error) || '');
+        return code === '42501' || status === 401 || status === 403 ||
+          /permission denied|not authorised|not authorized|não autorizado|não activa|não activa|perfil não autorizado|operação temporariamente indisponível/i.test(message);
+      });
+      const detalhe = falhasEnvio.slice(0, 3).map(item => {
+        const tabela = String(item && item.table || 'operação');
+        const mensagem = String(item && item.error && (item.error.message || item.error) || 'não confirmada');
+        return tabela + ': ' + mensagem;
+      }).join(' · ');
+      if (semPermissao) {
+        throw new Error('A conta não tem permissão para enviar uma ou mais alterações (' + detalhe + '). Os dados continuam guardados neste dispositivo; o Administrador deve rever as permissões desta operação.');
+      }
+      if (falhasEnvio.length) {
+        throw new Error('Algumas alterações continuam pendentes (' + detalhe + '). Foram preservadas e poderão ser reenviadas.');
+      }
+      throw new Error('A sincronização não pôde concluir a validação de segurança ou da ligação. Os dados locais foram preservados.');
     }
 
     // 4. Preservar o envio da fila legada (comunicados/conversas, etc.).
