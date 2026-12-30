@@ -516,3 +516,18 @@ test('situação histórica usa Transita/Não Transita até ao 8.º e Apto/a/Nã
   assert.match(appSource,/aprovado:'Transita',reprovado:'Não Transita'/);
   assert.doesNotMatch(appSource,/Aprovado\/a|Não Aprovado\/a/);
 });
+
+
+test('reimportação reutiliza a matrícula existente e substitui integralmente as classificações',()=>{
+  const source=historyUiSource;
+  const migration=fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261230100000_academic_history_reimport_replace_existing_enrollment.sql'),'utf8');
+  assert.match(source,/const canReplaceExisting=existingEnrollments\.length===1/);
+  assert.match(source,/currentMatch\.decision==='auto_link'/);
+  assert.match(migration,/v_existing_enrollment_count = 1/i);
+  assert.match(migration,/v_enrollment_id := v_existing_enrollment\.id/i);
+  assert.match(migration,/update public\.academic_history_enrollments/i);
+  assert.match(migration,/delete from public\.academic_history_grades\s+where enrollment_id = v_enrollment_id/i);
+  assert.match(migration,/for v_grade in/i,'as notas novas devem ser gravadas também quando a matrícula é reutilizada');
+  assert.doesNotMatch(migration,/if not v_shift_update then\s+for v_grade in/i,'a inserção das novas notas não pode ser bloqueada para matrículas existentes');
+  assert.match(migration,/v_existing_enrollment_count > 1/i,'múltiplas matrículas anteriores exigem revisão, não uma escolha arbitrária');
+});
