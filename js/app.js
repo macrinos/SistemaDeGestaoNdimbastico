@@ -1042,12 +1042,6 @@ function _sgeTeacherFilterAndSort(list,prefix) {
       &&(!tur||as.some(x=>x.turma===tur)||(p.turmas||[]).includes(tur))
       &&(!sex||String(p.sexo||'').toUpperCase()===sex);
   });
-  // A aba Professores mostra apenas docentes com turma atribuída.
-  // Ter horário preenchido, por si só, não é suficiente para aparecer nesta lista.
-  profs=profs.filter(p=>(p._assignments||[]).some(x=>String(x.turma||'').trim())||
-    (Array.isArray(p.turmas)&&p.turmas.some(x=>String(x||'').trim()))||
-    (typeof p.turmas==='string'&&p.turmas.trim()!=='')||
-    !!(p.man&&/(?:^|[(),\\s])([A-R])(?:$|[(),\\s])/i.test(String(p.man.turma||''))));
   const cmp=(x,y)=>String(x||'').localeCompare(String(y||''),'pt',{numeric:true,sensitivity:'base'});
   a.sort((x,y)=>{
     if(sort==='class')return cmp((x._assignments||[]).map(z=>z.classeLabel).sort(cmp)[0]||(x.classes||[]).map(z=>CLASSES_MAP[z]||z).sort(cmp)[0]||'',(y._assignments||[]).map(z=>z.classeLabel).sort(cmp)[0]||(y.classes||[]).map(z=>CLASSES_MAP[z]||z).sort(cmp)[0]||'')||cmp(x.nome,y.nome);
@@ -1286,6 +1280,11 @@ async function loadDefProfDiscs(forceServer=true) {
     const match=accountUsers.find(u=>String(u.id)===String(p.authUserId||''))||accountUsers.find(u=>_sgeNormTeacherName(u.nome)===_sgeNormTeacherName(p.nome))||accountUsers.find(u=>String(u.ag||u.agente||u.numeroAgente||u.nAgente||'').trim()&&String(u.ag||u.agente||u.numeroAgente||u.nAgente).trim()===String(p.ag||'').trim());
     return {...p,_assignments:assignments,_uid:match&&match.id,_account:match,disciplinas:disciplines.length?disciplines:(p.ds||[]),classes:classes.length?classes:(match?.classes||[]),turmas:turmas.length?turmas:(match?.turmas||[])};
   });
+  // Só entram na aba os professores com pelo menos uma turma atribuída.
+  profs=profs.filter(p=>(p._assignments||[]).some(x=>String(x.turma||'').trim())||
+    (Array.isArray(p.turmas)&&p.turmas.some(x=>String(x||'').trim()))||
+    (typeof p.turmas==='string'&&p.turmas.trim()!=='')||
+    !!(p.man&&/(?:^|[(),\\s])([A-R])(?:$|[(),\\s])/i.test(String(p.man.turma||''))));
   const cmp=(x,y)=>String(x||'').localeCompare(String(y||''),'pt',{numeric:true,sensitivity:'base'});
   const select=(id,label,opts)=>'<select class="fc" id="discprof-'+id+'" style="max-width:170px;padding:6px;font-size:11px"><option value="">'+label+'</option>'+opts.map(o=>'<option value="'+escAttr(o.v)+'">'+escHTML(o.t)+'</option>').join('')+'</select>';
   const classes=[...new Set(profs.flatMap(p=>(p._assignments||[]).map(x=>x.classe)))].sort(cmp);
