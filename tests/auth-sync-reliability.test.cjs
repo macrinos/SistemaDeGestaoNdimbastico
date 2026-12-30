@@ -64,3 +64,9 @@ test('a subscrição Realtime activa mantém também um heartbeat REST de permis
   assert.match(watch, /startAccessFallbackWatch\(id, user, 60000\)/);
   assert.ok(watch.indexOf("status === 'SUBSCRIBED'") < watch.lastIndexOf('startAccessFallbackWatch(id, user, 60000)'));
 });
+
+test('a sincronização manual aguarda e repete quando outra sincronização já está em curso', () => {
+  assert.match(app, /resultado\.reason === 'sync-in-progress'/);
+  assert.match(app, /Outra sincronização está a terminar\. A aguardar/);
+  assert.match(app, /tentativa < 5/);
+});
