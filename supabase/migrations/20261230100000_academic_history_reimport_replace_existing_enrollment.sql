@@ -402,7 +402,7 @@ begin
     'enrollments_created',v_created,
     'enrollments_updated',v_updated,
     'rows_skipped',v_skipped,
-    'grades_created',v_grade_count,
+    'grades_replaced_or_created',v_grade_count,
     'status','committed'
   );
 end;
