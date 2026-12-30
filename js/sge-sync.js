@@ -3727,7 +3727,7 @@
           falhas ? 'warning' : 'success', 6000);
       }
       _ultimaVerificacaoComparativa = Date.now();
-      return { enviados, falhas, totalLocal, pendentes: aEnviar.length, pagamentosRemotosRemovidos: limpezaFinanceira.removidos };
+      return { enviados, falhas, falhasDetalhe: result.falhas, totalLocal, pendentes: aEnviar.length, pagamentosRemotosRemovidos: limpezaFinanceira.removidos };
     })().catch(error => {
       console.error('[SGE-SYNC] Sincronização completa falhou:', error);
       const ss = document.getElementById('sync-status');
