@@ -257,6 +257,41 @@ test('guarda somente agregados por ano lectivo no Supabase',async()=>{
  assert.equal(h.persisted.upsertOptions.onConflict,'ano_lectivo');
 });
 
+test('atribui salas conforme classe e letra da turma, sem depender do campo tipoSala',async()=>{
+ const h=createHarness();
+ h.students.push(
+  {id:'room-7r',classe:'7',turma:'R',sexo:'M',periodo:'Manhã'},
+  {id:'room-8j',classe:'8',turma:'J',sexo:'F',periodo:'Tarde'},
+  {id:'room-9h',classe:'9',turma:'H',sexo:'M',periodo:'Tarde'},
+  {id:'room-eja1f',classe:'EJA1',turma:'F',sexo:'F',periodo:'Noite'},
+  {id:'room-eja2f',classe:'EJA2',turma:'F',sexo:'F',periodo:'Noite'}
+ );
+ await h.api.exportExcel();
+ const zip=await JSZip.loadAsync(await h.output.blob.arrayBuffer());
+ const workbook=await zip.file('xl/workbook.xml').async('string');
+ const rels=await zip.file('xl/_rels/workbook.xml.rels').async('string');
+ const dataXml=await zip.file(resolveTestSheetPath(workbook,rels,'Dados')).async('string');
+ const findRow=(cls,turma)=>{
+  for(let row=4;row<=229;row++){
+   const classCell=exportedCell(dataXml,'B'+row);
+   const turmaCell=exportedCell(dataXml,'C'+row);
+   if(classCell.includes('>'+cls+'<')&&turmaCell.includes('>'+turma+'<'))return row;
+  }
+  assert.fail('Turma '+cls+' '+turma+' não encontrada no XLSM exportado.');
+ };
+ const cases=[
+  ['7ª Classe','A','Sala 1'],
+  ['7ª Classe','R','Sala 18'],
+  ['8ª Classe','J','Sala 10'],
+  ['9ª Classe','H','Sala 18'],
+  ['1º Ano','F','Sala 6'],
+  ['2º Ano','F','Sala 12']
+ ];
+ for(const [cls,turma,room] of cases){
+  const row=findRow(cls,turma);
+  assert.match(exportedCell(dataXml,'E'+row),new RegExp('<t xml:space="preserve">'+room+'</t>'));
+ }
+});
 test('preenche o pacote XLSM original sem reconstruir o livro e preserva VBA, fórmulas e folhas',async()=>{
  const h=createHarness();await h.api.exportExcel();
  assert.ok(h.output.blob);assert.equal(h.output.clicked,true);
@@ -276,7 +311,7 @@ test('preenche o pacote XLSM original sem reconstruir o livro e preserva VBA, f�
  assert.match(exportedCell(dataXml,'B4'),/<t xml:space="preserve">7ª Classe<\/t>/);
  assert.match(exportedCell(dataXml,'C4'),/<t xml:space="preserve">A<\/t>/);
  assert.match(exportedCell(dataXml,'D4'),/<t xml:space="preserve">Diurno<\/t>/);
- assert.match(exportedCell(dataXml,'E4'),/<t xml:space="preserve">Sala normal<\/t>/);
+ assert.match(exportedCell(dataXml,'E4'),/<t xml:space="preserve">Sala 1<\/t>/);
  assert.match(exportedCell(dataXml,'F4'),/<t xml:space="preserve">Regular<\/t>/);
  assert.match(exportedCell(dataXml,'G4'),/<t xml:space="preserve">Ciências<\/t>/);
  assert.match(exportedCell(dataXml,'A4'),/<f>IF\(B4="","",ROW\(A4\)-3\)<\/f>/,'A numeração automática da coluna A deve permanecer intacta.');
