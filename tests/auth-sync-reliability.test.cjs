@@ -56,3 +56,11 @@ test('o serviço expõe os detalhes das falhas sem perder a contagem de operaç�
   assert.match(app, /Array\.isArray\(resultado\.falhasDetalhe\)/);
   assert.match(app, /const numeroFalhasEnvio = Number\(resultado && resultado\.falhas \|\| 0\)/);
 });
+
+test('a subscrição Realtime activa mantém também um heartbeat REST de permissões', () => {
+  const start = auth.indexOf('function startAccessWatch(userId, user)');
+  const end = auth.indexOf('const OFFLINE_CREDENTIAL_KEY', start);
+  const watch = auth.slice(start, end);
+  assert.match(watch, /startAccessFallbackWatch\(id, user, 60000\)/);
+  assert.ok(watch.indexOf("status === 'SUBSCRIBED'") < watch.lastIndexOf('startAccessFallbackWatch(id, user, 60000)'));
+});
