@@ -2828,11 +2828,17 @@ async function _syncToSupabaseManual(silent) {
       // Repetir apenas falhas de transporte; 401/403/42501 e restantes erros
       // de autorização nunca são contornados nem repetidos como se fossem rede.
       const sincronizarRemotoComRetry = async force => {
-        for (let tentativa = 0; tentativa < 3; tentativa++) {
+        for (let tentativa = 0; tentativa < 5; tentativa++) {
           try {
-            return await service.sincronizarAgora({ manual: true, force: force === true || tentativa > 0 });
+            const resultado = await service.sincronizarAgora({ manual: true, force: force === true || tentativa > 0 });
+            if (resultado && resultado.reason === 'sync-in-progress' && tentativa < 4) {
+              if (ss) ss.textContent = '☁️ Outra sincronização está a terminar. A aguardar…';
+              await espera(500 + tentativa * 500);
+              continue;
+            }
+            return resultado;
           } catch (error) {
-            if (!isTransient(error) || tentativa === 2) throw error;
+            if (!isTransient(error) || tentativa >= 2) throw error;
             if (ss) ss.textContent = '☁️ Ligação instável. A tentar novamente (' + (tentativa + 2) + '/3)…';
             await espera(700 * Math.pow(2, tentativa));
           }
