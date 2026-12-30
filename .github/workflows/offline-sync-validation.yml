@@ -5,9 +5,11 @@ on:
       - 'js/sge-sync.js'
       - 'js/supabase-init.js'
       - 'js/app.js'
+      - 'js/sge-auth.js'
       - 'Sistema_Gestao_Professores (11).html'
       - 'sw.js'
       - 'tests/offline-sync-recovery.test.js'
+      - 'tests/auth-sync-reliability.test.cjs'
       - '.github/workflows/offline-sync-validation.yml'
   push:
     branches: ['**']
@@ -27,5 +29,7 @@ jobs:
       - run: node --check js/sge-sync.js
       - run: node --check js/supabase-init.js
       - run: node --check js/app.js
+      - run: node --check js/sge-auth.js
       - run: node --check sw.js
       - run: node --test tests/offline-sync-recovery.test.js
+      - run: node --test tests/auth-sync-reliability.test.cjs
