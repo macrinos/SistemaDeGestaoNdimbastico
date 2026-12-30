@@ -1243,12 +1243,30 @@ async function loadDefProfDiscs(forceServer=true) {
   }
   const removedAccountIds=new Set((Array.isArray(roster.removedTeacherAccountIds)?roster.removedTeacherAccountIds:[]).map(String));
   const accountUsers=users.filter(u=>u.role==='teacher'&&u.status==='approved'&&!removedAccountIds.has(String(u.id)));
-  let profs=_sgeActiveTeacherRoster(roster).map(p=>{
+  // A listagem principal deve incluir também professores referenciados na planificação,
+  // mesmo quando ainda não têm horário/turma preenchidos no cadastro operacional.
+  const activeRosterTeachers=_sgeActiveTeacherRoster(roster);
+  const removedTeacherIds=new Set((Array.isArray(roster.removedTeacherIds)?roster.removedTeacherIds:[]).map(String));
+  const planificationTeachers=Array.isArray(roster.planificacaoDocente)?roster.planificacaoDocente:[];
+  const teacherCandidates=activeRosterTeachers.slice();
+  const knownTeacherIds=new Set(teacherCandidates.map(p=>String(p.id||'' )).filter(Boolean));
+  const knownTeacherNames=new Set(teacherCandidates.map(p=>_sgeNormTeacherName(p.nome)).filter(Boolean));
+  planificationTeachers.forEach(row=>{
+    if(!row||typeof row!=='object')return;
+    const id=String(row.professorId||row.operacionalProfessorId||'').trim();
+    const name=String(row.professorNome||row.nomeExcel||row.nome||'').trim();
+    if(!name|| (id&&removedTeacherIds.has(id)))return;
+    if((id&&knownTeacherIds.has(id))||knownTeacherNames.has(_sgeNormTeacherName(name)))return;
+    teacherCandidates.push({id:id||('planificacao:'+_sgeNormTeacherName(name)),nome:name,ds:[],hor:[],_fromPlanificacao:true});
+    if(id)knownTeacherIds.add(id);
+    knownTeacherNames.add(_sgeNormTeacherName(name));
+  });
+  let profs=teacherCandidates.map(p=>{
     const assignments=_sgeTeacherAssignments(p),disciplines=[...new Set(assignments.map(x=>x.disciplina).filter(Boolean))];
     const classes=[...new Set(assignments.map(x=>x.classe))],turmas=[...new Set(assignments.map(x=>x.turma))];
     const match=accountUsers.find(u=>String(u.id)===String(p.authUserId||''))||accountUsers.find(u=>_sgeNormTeacherName(u.nome)===_sgeNormTeacherName(p.nome))||accountUsers.find(u=>String(u.ag||u.agente||u.numeroAgente||u.nAgente||'').trim()&&String(u.ag||u.agente||u.numeroAgente||u.nAgente).trim()===String(p.ag||'').trim());
     return {...p,_assignments:assignments,_uid:match&&match.id,_account:match,disciplinas:disciplines.length?disciplines:(p.ds||[]),classes:classes.length?classes:(match?.classes||[]),turmas:turmas.length?turmas:(match?.turmas||[])};
-  }).filter(p=>_sgeTeacherHasClassOrSchedule(p,p._assignments));
+  });
   const cmp=(x,y)=>String(x||'').localeCompare(String(y||''),'pt',{numeric:true,sensitivity:'base'});
   const select=(id,label,opts)=>'<select class="fc" id="discprof-'+id+'" style="max-width:170px;padding:6px;font-size:11px"><option value="">'+label+'</option>'+opts.map(o=>'<option value="'+escAttr(o.v)+'">'+escHTML(o.t)+'</option>').join('')+'</select>';
   const classes=[...new Set(profs.flatMap(p=>(p._assignments||[]).map(x=>x.classe)))].sort(cmp);
