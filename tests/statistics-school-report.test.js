@@ -303,17 +303,17 @@ test('preenche o pacote XLSM original sem reconstruir o livro e preserva VBA, f�
  const originalOtherPath=resolveTestSheetPath(originalWorkbook,originalRels,'I Trimestre');
  const outputFirst=await outputZip.file(otherPath).async('string');
  const originalFirst=await originalZip.file(originalOtherPath).async('string');
- assert.match(exportedCell(outputFirst,'I30'),/<f>SUMIFS\(Dados!H:H,Dados!\$B:\$B,\$D30,Dados!\$D:\$D,"Diurno"\)<\/f>/,'7.ª Classe diurna agrega dados do SGE sem depender da formação preenchida.');
- assert.match(exportedCell(outputFirst,'I34'),/<f>SUMIFS\(Dados!H:H,Dados!\$B:\$B,\$D34,Dados!\$D:\$D,"Nocturno"\)<\/f>/,'7.ª Classe nocturna agrega dados do SGE sem depender da formação preenchida.');
- assert.equal(formulaOf(outputFirst,'Y30'),'COUNTIFS(Dados!$B:$B,$D30,Dados!$D:$D,"Diurno",Dados!$E:$E,"Sala")','A contagem de turmas também não depende do campo formação.');
+ assert.equal(formulaOf(outputFirst,'I30'),formulaOf(originalFirst,'I30'),'A fórmula original da 7.ª Classe diurna deve permanecer intacta.');
+ assert.equal(formulaOf(outputFirst,'I34'),formulaOf(originalFirst,'I34'),'A fórmula original da 7.ª Classe nocturna deve permanecer intacta.');
+ assert.equal(formulaOf(outputFirst,'Y30'),formulaOf(originalFirst,'Y30'),'A fórmula original da contagem de turmas deve permanecer intacta.');
 
  assert.equal(formulaOf(outputFirst,'I13'),formulaOf(originalFirst,'I13'),'As fórmulas gerais do modelo são preservadas.');
  const originalSecond=await originalZip.file(resolveTestSheetPath(originalWorkbook,originalRels,'II Trimestre')).async('string');
  const outputSecond=await outputZip.file(resolveTestSheetPath(workbook,rels,'II Trimestre')).async('string');
- assert.match(exportedCell(outputSecond,'I30'),/<f>SUMIFS\(Dados!X:X,Dados!\$B:\$B,\$D30,Dados!\$D:\$D,"Diurno"\)<\/f>/);
+ assert.equal(formulaOf(outputSecond,'I30'),formulaOf(originalSecond,'I30'),'As fórmulas do II Trimestre devem permanecer intactas.');
  const originalThird=await originalZip.file(resolveTestSheetPath(originalWorkbook,originalRels,'III Trimestre')).async('string');
  const outputThird=await outputZip.file(resolveTestSheetPath(workbook,rels,'III Trimestre')).async('string');
- assert.match(exportedCell(outputThird,'I30'),/<f>SUMIFS\(Dados!AN:AN,Dados!\$B:\$B,\$D30,Dados!\$D:\$D,"Diurno"\)<\/f>/);
+ assert.equal(formulaOf(outputThird,'I30'),formulaOf(originalThird,'I30'),'As fórmulas do III Trimestre devem permanecer intactas.');
  assert.equal(formulaOf(outputThird,'I13'),formulaOf(originalThird,'I13'),'As fórmulas de outras classes mantêm-se intactas.');
  const sheetXmls=[];
  for(const name of ['I Trimestre','II Trimestre','III Trimestre','Copiar','Análise']){

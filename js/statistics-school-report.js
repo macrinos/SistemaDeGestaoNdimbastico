@@ -621,7 +621,6 @@ async function prepareTemplateArchive(zip,data){
   let sheetXml=await sheetFile.async('string');
   sheetXml=clearLiteralNumericCells(sheetXml);
   sheetXml=clearFormulaCachedValues(sheetXml);
-  if(['I Trimestre','II Trimestre','III Trimestre'].includes(sheetName))sheetXml=alignCycleFormulaFilters(sheetXml);
   zip.file(sheetPath,sheetXml);
  }
  let dataXml=await zip.file(dataPath).async('string');
