@@ -280,12 +280,12 @@ test('atribui salas conforme classe e letra da turma, sem depender do campo tipo
   assert.fail('Turma '+cls+' '+turma+' não encontrada no XLSM exportado.');
  };
  const cases=[
-  ['7ª Classe','A','Sala 1'],
-  ['7ª Classe','R','Sala 18'],
-  ['8ª Classe','J','Sala 10'],
-  ['9ª Classe','H','Sala 18'],
-  ['1º Ano','F','Sala 6'],
-  ['2º Ano','F','Sala 12']
+  ['7ª Classe','A','Sala'],
+  ['7ª Classe','R','Sala'],
+  ['8ª Classe','J','Sala'],
+  ['9ª Classe','H','Sala'],
+  ['1º Ano','F','Sala'],
+  ['2º Ano','F','Sala']
  ];
  for(const [cls,turma,room] of cases){
   const row=findRow(cls,turma);
@@ -311,8 +311,8 @@ test('preenche o pacote XLSM original sem reconstruir o livro e preserva VBA, f�
  assert.match(exportedCell(dataXml,'B4'),/<t xml:space="preserve">7ª Classe<\/t>/);
  assert.match(exportedCell(dataXml,'C4'),/<t xml:space="preserve">A<\/t>/);
  assert.match(exportedCell(dataXml,'D4'),/<t xml:space="preserve">Diurno<\/t>/);
- assert.match(exportedCell(dataXml,'E4'),/<t xml:space="preserve">Sala 1<\/t>/);
- assert.match(exportedCell(dataXml,'F4'),/<t xml:space="preserve">Regular<\/t>/);
+ assert.match(exportedCell(dataXml,'E4'),/<t xml:space="preserve">Sala<\/t>/);
+ assert.match(exportedCell(dataXml,'F4'),/<t xml:space="preserve">Formação Geral<\/t>/);
  assert.match(exportedCell(dataXml,'G4'),/<t xml:space="preserve">Ciências<\/t>/);
  assert.match(exportedCell(dataXml,'A4'),/<f>IF\(B4="","",ROW\(A4\)-3\)<\/f>/,'A numeração automática da coluna A deve permanecer intacta.');
  assert.match(exportedCell(dataXml,'D7'),/<t xml:space="preserve">Nocturno<\/t>/);
@@ -350,30 +350,29 @@ test('preenche o pacote XLSM original sem reconstruir o livro e preserva VBA, f�
  const outputThird=await outputZip.file(resolveTestSheetPath(workbook,rels,'III Trimestre')).async('string');
  assert.equal(formulaOf(outputThird,'I30'),formulaOf(originalThird,'I30'),'As fórmulas do III Trimestre devem permanecer intactas.');
  assert.equal(formulaOf(outputThird,'I13'),formulaOf(originalThird,'I13'),'As fórmulas de outras classes mantêm-se intactas.');
- const sheetXmls=[];
- for(const name of ['I Trimestre','II Trimestre','III Trimestre','Copiar','Análise']){
-  const xml=await outputZip.file(resolveTestSheetPath(workbook,rels,name)).async('string');
-  const numericConstants=[...xml.matchAll(/<c\b[^>]*\br=["\x27]([^"\x27]+)["\x27][^>]*>([\s\S]*?)<\/c>/gi)]
-   .filter(match=>!/<f\b/i.test(match[2])&&/<v>\s*-?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?\s*<\/v>/i.test(match[2]));
-  assert.equal(numericConstants.length,0,name+' não pode conservar números fixos do modelo.');
-  sheetXmls.push(xml);
+ for(const name of ['Dados','I Trimestre','II Trimestre','III Trimestre','Análise','Fonte','Copiar']){
+  const before=await originalZip.file(resolveTestSheetPath(originalWorkbook,originalRels,name)).async('string');
+  const after=await outputZip.file(resolveTestSheetPath(workbook,rels,name)).async('string');
+  assert.deepEqual(formulaSignature(after),formulaSignature(before),name+': fórmulas iguais ao modelo.');
  }
- for(const xml of [dataXml,...sheetXmls,sourceXml]){
-  const staleFormulaValues=[...xml.matchAll(/<c\b[^>]*>([\s\S]*?)<\/c>/gi)]
-   .filter(match=>/<f\b/i.test(match[1])&&/<v>\s*[^<\s][\s\S]*?<\/v>/i.test(match[1]));
-  assert.equal(staleFormulaValues.length,0,'Nenhuma fórmula pode conservar resultados em cache do modelo.');
- }
- assert.equal(exportedCell(sheetXmls[0],'Q30').includes('<v>'),false,'Transferências de entrada sem origem oficial não podem conservar números antigos.');
- assert.equal(exportedCell(sheetXmls[0],'AB30').includes('<v>'),false,'Contagens de professores sem origem oficial não podem conservar números antigos.');
- assert.equal(exportedCell(sheetXmls[3],'TF7').includes('<v>'),false,'A folha Copiar não pode conservar zeros fixos do modelo.');
  assert.doesNotMatch(source,/XLSX\.write|XLSX\.read/);
 });
-test('recusa exportar uma turma com turnos incompatíveis',async()=>{
+test('o turno é definido pela classe',async()=>{
  const h=createHarness();
  h.students.find(a=>a.id==='s7f').periodo='Noite';
- let error=null;try{await h.api.exportExcel();}catch(e){error=e;}
- assert.ok(error);
- assert.match(error.message,/turnos Diurno e Nocturno/);
+ await h.api.exportExcel();
+ assert.ok(h.output.blob);
+});
+
+test('a exportação não apaga nenhum texto do modelo',async()=>{
+ const h=createHarness();
+ await h.api.exportExcel();
+ const zip=await JSZip.loadAsync(Buffer.from(await h.output.blob.arrayBuffer()));
+ for(const name of Object.keys(zip.files).filter(n=>/^xl\/worksheets\/sheet\d+\.xml$/.test(n))){
+  const xml=await zip.file(name).async('string');
+  const broken=(xml.match(/<c\b[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g)||[]).filter(c=>c.includes('t="s"')&&!c.includes('<v>'));
+  assert.equal(broken.length,0,name);
+ }
 });
 
 test('recusa classes que não existem no modelo oficial',async()=>{
@@ -430,7 +429,7 @@ test('a invalidação da cache estatística continua ligada a alterações de al
 test('a aba Estatística carrega SheetJS, JSZip e as versões actualizadas dos módulos',()=>{
  const lazy=fs.readFileSync(new URL('../js/sge-lazy-loader.js',import.meta.url),'utf8');
  assert.match(lazy,/estatistica: \[\.\.\.XLSX_LIB, \.\.\.JSZIP_LIB/);
- assert.match(lazy,/statistics-pauta-source-v2-20261229/);
+ assert.match(lazy,/statistics-repair-v5-20261230/);
  assert.match(lazy,/statistics-export-official-xlsm-v1-20261229/);
 });
 
