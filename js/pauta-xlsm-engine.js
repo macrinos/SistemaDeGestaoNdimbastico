@@ -2162,9 +2162,9 @@
       // Alguns modelos separam visualmente "PAUTA" e "Nº" em células adjacentes.
       if (label === 'PAUTA Nº' && !matches.some(item => item.row === row)) {
         for (let i = 0; i < values.length; i++) {
-          if (!/^\\s*PAUTA\\s*$/i.test(values[i].value)) continue;
+          if (!/^\s*PAUTA\s*$/i.test(values[i].value)) continue;
           for (let j = i + 1; j < Math.min(values.length, i + 4); j++) {
-            if (/^\\s*N\\s*\\.?\\s*[º°o]?\\s*$/i.test(values[j].value)) {
+            if (/^\s*N\s*\.?\s*[º°o]?\s*$/i.test(values[j].value)) {
               matches.push({ ref: values[i].ref, value: values[i].value + ' ' + values[j].value, row, extraRefs: [values[j].ref] });
               break;
             }
