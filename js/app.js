@@ -4381,11 +4381,11 @@ async function loadCart(){
     if (!_cartBi || !bi) return '';
     return '<div style="font-size:9px;margin-top:3px;opacity:.8">BI: '+bi+'</div>';
   }
-  // Verificar permissão
-  if (currentUser && currentUser.role === 'teacher') {
-    toast('Acesso negado. Apenas administradores podem acessar Cartão do Aluno.', 'error');
+  // O Cartão do Aluno segue a permissão geral da aba; não é exclusivo de DT.
+  if (_sgeIsTeacherUser(currentUser) && !_sgeTeacherCanAccessDirectorTab('cartao')) {
+    toast('Acesso negado. O administrador ainda não autorizou o Cartão do Aluno.', 'error');
     const cont = $('cart-container');
-    cont.innerHTML = '<div class="empty"><div class="empty-ico">🔒</div><h3>Acesso Restrito</h3><p>Esta área é apenas para administradores.</p></div>';
+    cont.innerHTML = '<div class="empty"><div class="empty-ico">🔒</div><h3>Acesso Restrito</h3><p>Esta área não foi autorizada para a sua conta.</p></div>';
     return;
   }
   
