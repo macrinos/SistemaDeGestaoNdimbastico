@@ -600,6 +600,8 @@
       cargo: cargoLabel(data.role),
       role: data.role || 'teacher',
       profileRole: data.role,
+      teacherId: data.teacher_id || data.teacherId || teacherExtra.teacherId || teacherExtra.teacher_id || null,
+      teacher_id: data.teacher_id || data.teacherId || teacherExtra.teacherId || teacherExtra.teacher_id || null,
       isVip: data.role === 'admin' && data.isVip === true,
       status: 'approved',
       disciplinas: Array.isArray(teacherExtra.disciplinas) && teacherExtra.disciplinas.length ? teacherExtra.disciplinas : (Array.isArray(data.disciplinas) ? data.disciplinas : []),
@@ -715,7 +717,7 @@
     let data = null;
     try {
       const result = await withTimeout(client.from('profiles')
-        .select('id,full_name,email,role,status,disciplinas,permissions,avatar_url,avatar_emoji,created_at')
+        .select('id,full_name,email,role,status,disciplinas,permissions,avatar_url,avatar_emoji,created_at,teacher_id')
         .eq('id', session.user.id).single(), 7000, 'Tempo limite ao carregar o perfil no servidor.');
       if (result.error) throw result.error;
       data = result.data;
