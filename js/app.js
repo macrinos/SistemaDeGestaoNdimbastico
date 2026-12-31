@@ -15903,15 +15903,27 @@ function getPermTabsEdicao() {
   return [...DEFAULT_TEACHER_TABS_EDICAO];
 }
 
+function catalogarBotoesConfiguraveis() {
+  if (typeof document !== 'undefined') {
+    document.querySelectorAll('button[id],input[type="button"][id],input[type="submit"][id],[role="button"][id]').forEach(el => {
+      if (!ALL_BTNS.some(item => item.id === el.id)) {
+        const label = (el.textContent || el.value || el.getAttribute('aria-label') || el.title || el.id).replace(/\s+/g, ' ').trim();
+        ALL_BTNS.push({ id: el.id, label: label || el.id });
+      }
+    });
+  }
+  // Evitar opções repetidas quando o catálogo estático e a descoberta DOM
+  // identificam o mesmo controlo.
+  const unicos = new Set();
+  for (let i = ALL_BTNS.length - 1; i >= 0; i--) {
+    const id = String(ALL_BTNS[i] && ALL_BTNS[i].id || '').trim();
+    if (!id || unicos.has(id)) ALL_BTNS.splice(i, 1);
+    else unicos.add(id);
+  }
+}
+
 function getPermBtns() {
-  // Catalogar todos os botões estáticos presentes nesta interface, mesmo os que
-  // ainda não foram adicionados manualmente à lista central ALL_BTNS.
-  if (typeof document !== 'undefined') document.querySelectorAll('button[id],input[type="button"][id],input[type="submit"][id]').forEach(el => {
-    if (!ALL_BTNS.some(item => item.id === el.id)) {
-      const label = (el.textContent || el.value || el.getAttribute('aria-label') || el.title || el.id).replace(/\\s+/g, ' ').trim();
-      ALL_BTNS.push({ id: el.id, label: label || el.id });
-    }
-  });
+  catalogarBotoesConfiguraveis();
   try {
     const raw = localStorage.getItem(window._sgeProjectStorageKey('sge_adm_permissoes_btns'));
     if (raw) return JSON.parse(raw);
@@ -15967,14 +15979,7 @@ async function carregarPermissoesDoSupabase() {
 
 // Carregar aba de Controlo
 async function loadControlTab() {
-  // Descobrir também botões existentes na interface que ainda não estejam catalogados.
-  // Mantém um único registo por ID para que cada botão tenha controlo individual.
-  document.querySelectorAll('button[id],input[type="button"][id],input[type="submit"][id]').forEach(el => {
-    if (!ALL_BTNS.some(item => item.id === el.id)) {
-      const label = (el.textContent || el.value || el.getAttribute('aria-label') || el.title || el.id).replace(/\\s+/g, ' ').trim();
-      ALL_BTNS.push({ id: el.id, label: label || el.id });
-    }
-  });
+  catalogarBotoesConfiguraveis();
   if (!currentUser || currentUser.role !== 'admin') {
     (window.toast||function(){})('Apenas administradores podem aceder ao Controlo de Acessos.','error');
     return;
@@ -16372,7 +16377,17 @@ function setupPermissoesListener() {
 // Função melhorada para aplicar permissões ao professor
 function aplicarPermissoesParaProfessor() {
   if (!_sgeIsTeacherUser(currentUser)) return;
-  
+
+  // Os módulos podem criar botões depois do início da sessão. Observá-los
+  // garante que também recebem a permissão configurada, sem exigir recarga.
+  if (!window._sgeTeacherButtonObserver && typeof MutationObserver !== 'undefined' && document.body) {
+    window._sgeTeacherButtonObserver = new MutationObserver(() => {
+      catalogarBotoesConfiguraveis();
+      aplicarPermissoesParaProfessor();
+    });
+    window._sgeTeacherButtonObserver.observe(document.body, { childList: true, subtree: true });
+  }
+
   const permTabs = getPermTabsAcesso();
   const permBtns = getPermBtns();
   
