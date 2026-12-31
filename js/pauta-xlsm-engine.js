@@ -2442,6 +2442,7 @@
       const classCode = document.getElementById('pg-cls')?.value || '';
       const group = document.getElementById('pg-trm')?.value || '';
       if (!classCode || !group) throw new Error('Seleccione primeiro a classe e a turma na Pauta Geral.');
+      if (user.role === 'teacher' && (!(window._sgeTeacherCanAccessDirectorTab && window._sgeTeacherCanAccessDirectorTab('pautageral')) || !(window._sgeTeacherIsDirectorOfClass && window._sgeTeacherIsDirectorOfClass(classCode,group)))) throw new Error('Só pode exportar a Pauta Geral das turmas em que é Director de Turma e que lhe foram autorizadas.');
       const cfg = MAPS[classCode];
       if (!cfg) throw new Error('Não existe modelo XLSM associado à classe ' + classCode + '.');
       if (!window.S || !window.S.ano) throw new Error('O ano lectivo activo não está definido.');
