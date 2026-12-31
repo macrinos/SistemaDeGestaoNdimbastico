@@ -10473,7 +10473,7 @@ async function previewTermo(aid, modoEdicao){
     : '';
   $('ter-preview').innerHTML =
     barraEdicao
-    +'<div id="ter-print-area" class="print-zone" style="background:white;color:#111;padding:14px;border-radius:8px;border:1px solid var(--br)">'
+    +'<div id="ter-print-area" data-sge-classe="'+escAttr(a.classe)+'" data-sge-turma="'+escAttr(a.turma)+'" class="print-zone" style="background:white;color:#111;padding:14px;border-radius:8px;border:1px solid var(--br)">'
     +cab
     +'<h3 style="text-align:center;font-family:Arial;margin:6px 0 8px;font-size:13px;font-weight:bold;letter-spacing:1px;color:#111">TERMO DE FREQUÊNCIA</h3>'
     +dadosPessoais
