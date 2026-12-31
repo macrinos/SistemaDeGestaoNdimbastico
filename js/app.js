@@ -9787,11 +9787,29 @@ function imprimirActaConselho(){
 window._sgeMostrarNotasDesistidos = window._sgeMostrarNotasDesistidos === true;
 
 function _sgeAlunoDesistidoPorNotas(aluno, disciplinas, notas, ano, usarMapa, trimestre) {
-  // Só uma marcação explícita de desistência pode classificar o aluno como desistido.
-  // O ocultamento das notas começa no trimestre em que a desistência foi registada.
-  if (!aluno || aluno._desistidoTri === null || aluno._desistidoTri === undefined || aluno._desistidoTri === '') return false;
-  const marcado = aluno._desistidoTri === true ? 1 : Number(aluno._desistidoTri);
+  if (!aluno) return false;
   const tri = Number(trimestre);
+
+  // Na Pauta Trimestral, até quatro disciplinas com MT preenchida
+  // classificam o aluno como desistido, independentemente da marcação manual.
+  if (Number.isInteger(tri) && tri >= 1 && tri <= 3 && Array.isArray(disciplinas)) {
+    let disciplinasComNota = 0;
+    for (const disciplina of disciplinas) {
+      const nota = usarMapa
+        ? getN_map(notas, aluno.id, disciplina, ano)
+        : getN(notas, aluno.id, disciplina, ano);
+      const raw = nota && nota['mt' + tri];
+      if (raw !== null && raw !== undefined && raw !== '' && Number.isFinite(Number(raw))) {
+        disciplinasComNota++;
+        if (disciplinasComNota > 4) break;
+      }
+    }
+    if (disciplinasComNota <= 4) return true;
+  }
+
+  // Manter também a marcação explícita do administrador, respeitando o trimestre.
+  if (aluno._desistidoTri === null || aluno._desistidoTri === undefined || aluno._desistidoTri === '') return false;
+  const marcado = aluno._desistidoTri === true ? 1 : Number(aluno._desistidoTri);
   return Number.isFinite(marcado) && marcado >= 1 && marcado <= 3
     && (!Number.isFinite(tri) || tri >= marcado);
 }
