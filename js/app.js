@@ -15904,6 +15904,14 @@ function getPermTabsEdicao() {
 }
 
 function getPermBtns() {
+  // Catalogar todos os botões estáticos presentes nesta interface, mesmo os que
+  // ainda não foram adicionados manualmente à lista central ALL_BTNS.
+  if (typeof document !== 'undefined') document.querySelectorAll('button[id],input[type="button"][id],input[type="submit"][id]').forEach(el => {
+    if (!ALL_BTNS.some(item => item.id === el.id)) {
+      const label = (el.textContent || el.value || el.getAttribute('aria-label') || el.title || el.id).replace(/\\s+/g, ' ').trim();
+      ALL_BTNS.push({ id: el.id, label: label || el.id });
+    }
+  });
   try {
     const raw = localStorage.getItem(window._sgeProjectStorageKey('sge_adm_permissoes_btns'));
     if (raw) return JSON.parse(raw);
