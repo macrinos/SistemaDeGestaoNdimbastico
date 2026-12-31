@@ -9786,14 +9786,18 @@ function imprimirActaConselho(){
 // Estado partilhado dos controlos de notas dos alunos desistidos.
 window._sgeMostrarNotasDesistidos = window._sgeMostrarNotasDesistidos === true;
 
-function _sgeAlunoDesistidoPorNotas(aluno, disciplinas, notas, ano, usarMapa) {
+function _sgeAlunoDesistidoPorNotas(aluno, disciplinas, notas, ano, usarMapa, trimestre) {
   // Só uma marcação explícita de desistência pode classificar o aluno como desistido.
-  // Ter notas em poucas disciplinas não significa que o aluno tenha desistido.
-  return !!(aluno && aluno._desistidoTri);
+  // O ocultamento das notas começa no trimestre em que a desistência foi registada.
+  if (!aluno || aluno._desistidoTri === null || aluno._desistidoTri === undefined || aluno._desistidoTri === '') return false;
+  const marcado = aluno._desistidoTri === true ? 1 : Number(aluno._desistidoTri);
+  const tri = Number(trimestre);
+  return Number.isFinite(marcado) && marcado >= 1 && marcado <= 3
+    && (!Number.isFinite(tri) || tri >= marcado);
 }
 function _sgeClassificarAlunoPautaTrimestral(aluno, notasMap, trimestre, ano, disciplinas) {
   const lista = Array.isArray(disciplinas) ? disciplinas : _sgeDiscsPautaTrimestral(aluno);
-  if (_sgeAlunoDesistidoPorNotas(aluno, lista, notasMap, ano, true)) return 'dropout';
+  if (_sgeAlunoDesistidoPorNotas(aluno, lista, notasMap, ano, true, trimestre)) return 'dropout';
   let negativas = 0, negativaPortugues = false, negativaMatematica = false;
   lista.forEach(disciplina => {
     const nota = getN_map(notasMap, aluno.id, disciplina, ano);
@@ -9810,18 +9814,32 @@ function _sgeClassificarAlunoPautaTrimestral(aluno, notasMap, trimestre, ano, di
 }
 window._sgeClassificarAlunoPautaTrimestral = _sgeClassificarAlunoPautaTrimestral;
 function _sgeLigarBotaoDesistidos(id, recarregar) {
-  const btn = document.getElementById(id);
-  if (!btn) return;
   const actualizar = () => {
+    const btn = document.getElementById(id);
+    if (!btn) return;
     btn.textContent = window._sgeMostrarNotasDesistidos ? '🙈 Ocultar notas dos desistidos' : '👁️ Mostrar notas dos desistidos';
     btn.setAttribute('aria-pressed', window._sgeMostrarNotasDesistidos ? 'true' : 'false');
   };
   actualizar();
-  btn.onclick = () => {
-    window._sgeMostrarNotasDesistidos = !window._sgeMostrarNotasDesistidos;
-    actualizar();
-    recarregar();
-  };
+  // Delegação ao documento: o botão está fora do contentor da pauta e pode
+  // existir antes de loadPT terminar ou enquanto a pauta está em cache.
+  if (!window._sgeDesistidosClickDelegado) {
+    window._sgeDesistidosClickDelegado = true;
+    document.addEventListener('click', event => {
+      const btn = event.target && event.target.closest
+        ? event.target.closest('#btn-toggle-desistidos-pt')
+        : null;
+      if (!btn) return;
+      event.preventDefault();
+      window._sgeMostrarNotasDesistidos = !window._sgeMostrarNotasDesistidos;
+      actualizar();
+      const carregar = typeof window.loadPT === 'function' ? window.loadPT : loadPT;
+      Promise.resolve(carregar()).catch(error => {
+        console.error('[SGE Pauta Trimestral] Erro ao alternar notas dos desistidos:', error);
+        if (typeof toast === 'function') toast('Não foi possível actualizar a pauta. Tente novamente.', 'error');
+      });
+    });
+  }
 }
 
 async function loadPT(){
@@ -9853,7 +9871,7 @@ async function loadPT(){
   let rows='';
   
   for(const a of alunos){
-    const isDesistido = _sgeAlunoDesistidoPorNotas(a, dd, notas, S.ano, false);
+    const isDesistido = _sgeAlunoDesistidoPorNotas(a, dd, notas, S.ano, false, triNum);
     if (isDesistido && !window._sgeMostrarNotasDesistidos) {
       const cellsDesist = dd.map(()=>tdD).join('');
       rows += '<tr style="background:#fff5f5">'
