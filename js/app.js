@@ -3659,11 +3659,16 @@ async function iniciarSessaoUI(user) {
   // Update login badge based on role
   const badge = document.getElementById('login-version-badge');
 
-  // Update nav for teachers vs admins
+  // Carregar primeiro as permissões remotas para que uma sessão/dispositivo novo
+  // não fique limitado às permissões padrão ou a uma cópia local desactualizada.
+  if (_sgeIsTeacherUser(user)) {
+    await carregarPermissoesDoSupabase();
+  }
+
+  // Aplicar a mesma configuração depois da leitura remota.
   applyPermissions();
 
-  // For teachers: load permissions from BD first
-  if (user.role === 'teacher') {
+  if (_sgeIsTeacherUser(user)) {
     await _sgeRestrictTeacherLocalCache();
     aplicarPermissoesParaProfessor();
     // Re-popular selector de disciplinas com filtro do professor
