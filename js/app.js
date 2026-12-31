@@ -3990,6 +3990,7 @@ function exportHistorico() {
 }
 
 function applyPermissions() {
+  _sgeApplyLocalTeacherRosterDirectors();
   const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
   const isAdminVip = isAdmin && isVip;
   const tabUsersPane = document.getElementById('tab-users');
@@ -5680,6 +5681,7 @@ function popDiscs(selId, classeId){
 // ========== NAVIGATION ==========
 function showTab(name){
   if (!currentUser) return;
+  _sgeApplyLocalTeacherRosterDirectors();
   
   const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
   const isTeacher = _sgeIsTeacherUser(currentUser);
@@ -5797,7 +5799,7 @@ function _sgeApplyTeacherRosterDirectors(roster){
   const safe=previous.map(x=>x&&x.origem==='gestao-professores'?{...x,nome:'Sem professor',professorId:null}:x);
   if(JSON.stringify(previous)!==JSON.stringify(safe))S.directores=safe;
  };
- if(!roster||!roster.dtm||typeof roster.dtm!=='object'||Array.isArray(roster.dtm)){clearAutomatic();return false;}
+ if(!roster||!roster.dtm||typeof roster.dtm!=='object'||Array.isArray(roster.dtm)){return false;}
  const anteriores=new Map(previous.map(x=>[String(x.classe)+'|'+String(x.turma),x]));
  const teachers=_sgeActiveTeacherRoster(roster);
  const automaticos=[];
@@ -15756,12 +15758,18 @@ function _sgeNormalizeDirectorName(value) {
 function _sgeGetTeacherDirectorAssignments(user) {
   const target = user || currentUser;
   if (!_sgeIsTeacherUser(target)) return [];
-  const id = String(target.id || '');
   const name = _sgeNormalizeDirectorName(target.nome);
+  const ids = new Set([target.professorId,target.operacionalProfessorId,target.teacherId].map(x=>String(x||'').trim()).filter(Boolean));
+  try {
+    const roster=JSON.parse(localStorage.getItem(window._sgeProjectStorageKey('rh_prof_v2'))||'null');
+    (Array.isArray(roster&&roster.profs)?roster.profs:[]).forEach(prof=>{
+      if(prof&&((String(prof.authUserId||'')&&String(prof.authUserId)===String(target.id||''))||(_sgeNormalizeDirectorName(prof.nome)===name&&name)))ids.add(String(prof.id||''));
+    });
+  } catch(_) {}
   return (Array.isArray(S.directores) ? S.directores : []).filter(item => {
     if (!item || !String(item.classe || '').trim() || !String(item.turma || '').trim()) return false;
     const assignedId = String(item.professorId || item.professor_id || '').trim();
-    if (assignedId) return !!id && assignedId === id;
+    if (assignedId && ids.size) return ids.has(assignedId);
     return !!name && _sgeNormalizeDirectorName(item.nome) === name;
   }).map(item => ({
     classe: _sgeNormalizeDirectorClass(item.classe),
