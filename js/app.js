@@ -10154,9 +10154,9 @@ async function loadBol(){
   alunos = alunos.filter(a=>a.classe===c && a.turma===t);
   alunos = window.sgeOrdenarAlunosPorLista(alunos);
   if(!alunos.length){ cont.innerHTML='<div class="empty"><div class="empty-ico">📄</div><h3>Nenhum aluno</h3></div>'; return; }
-  const notas = opts.useCachedSource&&window._estDataAtual&&Array.isArray(window._estDataAtual.notas)
-    ?window._estDataAtual.notas
-    :(await Promise.all(alunos.map(a=>dbByIdx('notas','aid',a.id)))).flat();
+  // A geração do boletim deve consultar as notas dos alunos seleccionados;
+  // não depender de `opts`, que não existe no âmbito desta função.
+  const notas = (await Promise.all(alunos.map(a=>dbByIdx('notas','aid',a.id)))).flat();
   const notasMap = _buildNotasMap(notas);
   const dt=(S.directores||[]).find(x=>x.classe===c && x.turma===t);
   const dtN=dt?dt.nome:'';
@@ -15959,6 +15959,14 @@ async function carregarPermissoesDoSupabase() {
 
 // Carregar aba de Controlo
 async function loadControlTab() {
+  // Descobrir também botões existentes na interface que ainda não estejam catalogados.
+  // Mantém um único registo por ID para que cada botão tenha controlo individual.
+  document.querySelectorAll('button[id],input[type="button"][id],input[type="submit"][id]').forEach(el => {
+    if (!ALL_BTNS.some(item => item.id === el.id)) {
+      const label = (el.textContent || el.value || el.getAttribute('aria-label') || el.title || el.id).replace(/\\s+/g, ' ').trim();
+      ALL_BTNS.push({ id: el.id, label: label || el.id });
+    }
+  });
   if (!currentUser || currentUser.role !== 'admin') {
     (window.toast||function(){})('Apenas administradores podem aceder ao Controlo de Acessos.','error');
     return;
