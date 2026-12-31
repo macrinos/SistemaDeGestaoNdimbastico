@@ -259,7 +259,7 @@
       const blocked=blockedStudentIds&&blockedStudentIds.has(String(student.id));out['A'+row]=i+1;out['B'+row]=(student.nome||'')+(blocked?' — Contactar a Secretaria':'');
       let sum=0,hasMark=false,negativeCount=0,negativePortuguese=false,negativeMathematics=false;
       for(let d=0;d<12;d++){
-        const col=colLetters(3+d),disc=disciplines[d];let value=isDrop&&disc?'--':'';
+        const col=colLetters(3+d),disc=disciplines[d];let value=disc?'--':'';
         if(!blocked&&disc&&!isDrop){
           const note=window.getN(notes,student.id,disc,window.S.ano)||{},raw=note['mt'+tri];
           const hasRaw=raw!==null&&raw!==undefined&&raw!=='';
@@ -271,7 +271,7 @@
             else if(positiveRefs)positiveRefs.push(col+row);
           }else{negativeCount++;if(disc==='Língua Portuguesa')negativePortuguese=true;if(disc==='Matemática')negativeMathematics=true;}
         }else if(disc){negativeCount++;if(disc==='Língua Portuguesa')negativePortuguese=true;if(disc==='Matemática')negativeMathematics=true;}
-        out[col+row]=value;
+        out[col+row]=value;if(disc&&value==='--'&&boldRefs)boldRefs.push(col+row);
       }
       const status=blocked?'Contactar a Secretaria':(isDrop?(String(student.genero||student.sexo||student.sex||'').trim().toLowerCase().startsWith('f')?'Desistida':'Desistido'):quarterlyStatusFromNegatives(negativeCount,negativePortuguese,negativeMathematics));
       out['O'+row]=status;if(isDrop&&boldRefs)boldRefs.push('O'+row);if(!isDrop)(status==='Não Apto/a'?statusRedRefs:statusBlueRefs)?.push('O'+row);
