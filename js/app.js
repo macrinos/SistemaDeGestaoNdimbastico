@@ -5833,11 +5833,8 @@ async function sincronizarNotasDoSupabase() {
 
 function _sgeApplyTeacherRosterDirectors(roster){
  const previous=Array.isArray(S.directores)?S.directores:[];
- const clearAutomatic=()=>{
-  const safe=previous.map(x=>x&&x.origem==='gestao-professores'?{...x,nome:'Sem professor',professorId:null}:x);
-  if(JSON.stringify(previous)!==JSON.stringify(safe))S.directores=safe;
- };
  if(!roster||!roster.dtm||typeof roster.dtm!=='object'||Array.isArray(roster.dtm)){return false;}
+ const manuales=previous.filter(x=>x&&x.origem!=='gestao-professores');
  const anteriores=new Map(previous.map(x=>[String(x.classe)+'|'+String(x.turma),x]));
  const teachers=_sgeActiveTeacherRoster(roster);
  const automaticos=[];
@@ -5854,8 +5851,9 @@ function _sgeApplyTeacherRosterDirectors(roster){
   const anterior=anteriores.get(classe+'|'+turma)||{};
   automaticos.push({...anterior,classe,turma,nome:prof?prof.nome:'Sem professor',professorId:prof?prof.id:null,origem:'gestao-professores'});
  });
- const changed=JSON.stringify(previous)!==JSON.stringify(automaticos);
- if(changed)S.directores=automaticos;
+ const combined=[...manuales,...automaticos];
+ const changed=JSON.stringify(previous)!==JSON.stringify(combined);
+ if(changed)S.directores=combined;
  return changed;
 }
 function _sgeApplyLocalTeacherRosterDirectors(){
@@ -10151,7 +10149,10 @@ async function loadBol(){
   }
   
   let alunos = await getAllAlunosAno();
-  alunos = alunos.filter(a=>a.classe===c && a.turma===t);
+  alunos = alunos.filter(a=>
+    _sgeNormalizeDirectorClass(a.classe)===_sgeNormalizeDirectorClass(c) &&
+    String(a.turma||'').trim().toUpperCase()===String(t||'').trim().toUpperCase()
+  );
   alunos = window.sgeOrdenarAlunosPorLista(alunos);
   if(!alunos.length){ cont.innerHTML='<div class="empty"><div class="empty-ico">📄</div><h3>Nenhum aluno</h3></div>'; return; }
   // A geração do boletim deve consultar as notas dos alunos seleccionados;
@@ -15905,15 +15906,18 @@ function getPermTabsEdicao() {
 
 function catalogarBotoesConfiguraveis() {
   if (typeof document !== 'undefined') {
-    document.querySelectorAll('button[id],input[type="button"][id],input[type="submit"][id],[role="button"][id]').forEach(el => {
+    document.querySelectorAll('button,input[type="button"],input[type="submit"],input[type="reset"],[role="button"]').forEach((el, index) => {
+      if (!el.id) {
+        const scope = el.closest('[id]')?.id || 'global';
+        const position = Array.prototype.indexOf.call(el.parentElement ? el.parentElement.children : [], el);
+        el.id = 'sge-perm-auto-' + scope.replace(/[^a-z0-9_-]/gi, '-') + '-' + position + '-' + index;
+      }
       if (!ALL_BTNS.some(item => item.id === el.id)) {
         const label = (el.textContent || el.value || el.getAttribute('aria-label') || el.title || el.id).replace(/\s+/g, ' ').trim();
         ALL_BTNS.push({ id: el.id, label: label || el.id });
       }
     });
   }
-  // Evitar opções repetidas quando o catálogo estático e a descoberta DOM
-  // identificam o mesmo controlo.
   const unicos = new Set();
   for (let i = ALL_BTNS.length - 1; i >= 0; i--) {
     const id = String(ALL_BTNS[i] && ALL_BTNS[i].id || '').trim();
@@ -15921,7 +15925,6 @@ function catalogarBotoesConfiguraveis() {
     else unicos.add(id);
   }
 }
-
 function getPermBtns() {
   catalogarBotoesConfiguraveis();
   try {
