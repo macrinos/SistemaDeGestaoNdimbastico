@@ -14110,9 +14110,31 @@ function _gerarSigsPautaTrim(sigs) {
 // FUNÇÃO printArea COMPLETA (substituir a existente)
 // ════════════════════════════════════════════════════════════════
 
+function _sgeTeacherCanPrintArea(id) {
+  if (!_sgeIsTeacherUser(currentUser)) return false;
+  const allowed = tab => _sgeTeacherCanAccessDirectorTab(tab);
+  const isDirector = (classe,turma) => _sgeTeacherIsDirectorOfClass(classe,turma);
+  const el = document.getElementById(id);
+  if (id === 'mp-print-area') return allowed('minipautas') && window._sgePrintMpAuthorized === true;
+  if (id === 'pt-print-area') return allowed('pautastrim');
+  if (id === 'al-tbody') return allowed('alunos');
+  if (id === 'cart-print-area') return allowed('cartao');
+  if (id === 'pg-print-area') return allowed('pautageral') && isDirector(gv('pg-cls'),gv('pg-trm'));
+  if (id === 'bol-print-area') return allowed('boletim') && isDirector(gv('bol-cls'),gv('bol-trm'));
+  if (id === 'ter-print-area') return allowed('termos') && isDirector(el?.dataset.sgeClasse,el?.dataset.sgeTurma);
+  if (id === 'cert-print-area') return allowed('certificados') && isDirector(el?.dataset.sgeClasse,el?.dataset.sgeTurma);
+  if (id === 'cn-print-area') {
+    const c=gv('cn-cls'),t=gv('cn-trm');
+    const classes=String(currentUser.conselhoClasse||'');
+    const turmas=Array.isArray(currentUser.conselhoTurmas)?currentUser.conselhoTurmas:[];
+    return allowed('conselho') && !!c && !!t && (!classes||classes===c) && (!turmas.length||turmas.includes(t));
+  }
+  return false;
+}
 function printArea(id){
-    if (currentUser && currentUser.role !== 'admin' && !(currentUser.role === 'teacher' && id === 'mp-print-area' && window._sgePrintMpAuthorized === true)) {
-        if (typeof toast === 'function') toast('Apenas administradores podem imprimir.', 'error');
+    const isAdmin = !!currentUser && [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
+    if (currentUser && !isAdmin && !_sgeTeacherCanPrintArea(id)) {
+        if (typeof toast === 'function') toast('A impressão desta secção não foi autorizada ou não pertence a uma turma da sua Direcção.','error');
         return;
     }
     if (window.SGEPrint78 && window.SGEPrint78.handles(id)) {
