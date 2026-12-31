@@ -10741,6 +10741,10 @@ async function loadEst(options){
     const host=$('est-matricula-aproveitamento-list');if(host)host.innerHTML='<div class="empty"><div class="empty-ico">📊</div><h3>'+message+'</h3></div>';
   };
   if(!c||!t){clearStats('Seleccione a classe e a turma para carregar as estatísticas.');return;}
+  if (_sgeIsTeacherUser(currentUser) && (!_sgeTeacherCanAccessDirectorTab('estatistica') || !_sgeTeacherIsDirectorOfClass(c,t))) {
+    clearStats('Apenas pode consultar a Estatística das turmas em que é Director de Turma e que lhe foram autorizadas.');
+    return;
+  }
   if(!opts.skipStatsCache){
     const statsCacheKey='sge_stats_turma_v2|'+String(S.ano||'')+'|'+String(c)+'|'+String(t);
     const statsCache=await dbGet('cfg',statsCacheKey);
