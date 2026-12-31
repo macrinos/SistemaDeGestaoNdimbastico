@@ -5862,17 +5862,13 @@ function _carregarTab(n) {
   if (n === 'log-consumption' && !isAdmin) return;
   if (n === 'mapafinanceiro' && (!isAdmin || !isVip)) return;
   if (isAdmin && !isVip && n === 'definicoes') return;
-  const isTeacher = currentUser.role === 'teacher';
-  
-  // Teachers: check dynamic permissions, only restrict controlo/historico and users always
+  // Actualizar os nomes dos Directores de Turma antes de validar o âmbito das abas.
+  _sgeApplyLocalTeacherRosterDirectors();
+  const isTeacher = _sgeIsTeacherUser(currentUser);
   if (isTeacher) {
     if (n === 'controlo' || n === 'historico' || n === 'users' || n === 'log-consumption') return;
-    const allowedTabs = getPermTabsAcesso();
-    if (!allowedTabs.includes(n) && n !== 'dashboard') return;
+    if (n !== 'dashboard' && !_sgeTeacherCanAccessDirectorTab(n)) return;
   }
-
-  // Actualizar os nomes dos Directores de Turma antes de qualquer aba os utilizar.
-  _sgeApplyLocalTeacherRosterDirectors();
 
   if(n==='dashboard') {
     // Se offline, restaurar snapshot do cache local antes de tentar carregar
