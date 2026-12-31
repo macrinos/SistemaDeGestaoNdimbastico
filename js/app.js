@@ -14767,8 +14767,10 @@ function bindEvents(){
   // Lista alunos
   // Exportar Excel — Dados Alunos
   document.getElementById('btn-exp-dados-excel')?.addEventListener('click', async () => {
+    if (_sgeIsTeacherUser(currentUser) && !_sgeTeacherCanAccessDirectorTab('dados')) { toast('A exportação dos Dados dos Alunos não foi autorizada.','error'); return; }
     if (typeof XLSX==='undefined') { toast('Biblioteca XLSX não disponível.','error'); return; }
     let lista = await dbByIdx('alunos','ano',S.ano);
+    if (_sgeIsTeacherUser(currentUser)) lista = _sgeFilterStudentsForDirector(lista);
     const notas = await getAllNotasAno(); // OPT-5
     const rows = [];
     for (const a of lista) {
@@ -14782,7 +14784,10 @@ function bindEvents(){
     XLSX.writeFile(wb,`dados_alunos_${S.ano||'sge'}.xlsx`);
     toast('Excel exportado!','success');
   });
-  document.getElementById('btn-print-dados')?.addEventListener('click', () => { window.print(); });
+  document.getElementById('btn-print-dados')?.addEventListener('click', () => {
+    if (_sgeIsTeacherUser(currentUser) && !_sgeTeacherCanAccessDirectorTab('dados')) { toast('A impressão dos Dados dos Alunos não foi autorizada.','error'); return; }
+    window.print();
+  });
   // Guardar config cartão
   document.getElementById('btn-salvar-cartao-cfg')?.addEventListener('click', () => {
     S.cartaoCor    = document.getElementById('d-cartao-cor')?.value    || '#1e3a5f';
@@ -14800,6 +14805,7 @@ function bindEvents(){
     const clsV   = document.getElementById('est-cls')?.value || '';
     const trmV   = document.getElementById('est-trm')?.value || '';
     const triV   = document.getElementById('est-tri')?.value || '';
+    if (_sgeIsTeacherUser(currentUser) && (!_sgeTeacherCanAccessDirectorTab('estatistica') || !_sgeTeacherIsDirectorOfClass(clsV,trmV))) { toast('Só pode imprimir a Estatística das turmas em que é Director de Turma e que lhe foram autorizadas.','error'); return; }
     const clsLabel = clsV ? ('Classe: ' + clsV) : 'Todas as Classes';
     const trmLabel = trmV ? ('Turma: ' + trmV) : 'Todas as Turmas';
     const triLabel = triV ? (triV + 'º Trimestre') : 'Geral (Ano Lectivo)';
