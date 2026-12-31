@@ -162,21 +162,26 @@ async function ensureFilterOptions(){
  const classFilter=$('est-cls'),turmaFilter=$('est-trm');
  if(!classFilter||!turmaFilter)return rosterCache;
  const selectedClass=String(classFilter.value||'');
- const scopedRoster=isTeacherUser()?(rosterCache||[]).filter(a=>teacherOwns(a.classe,a.turma)):(rosterCache||[]);
+ const isTeacher=isTeacherUser();
+ const scopedRoster=isTeacher?(rosterCache||[]).filter(a=>teacherOwns(a.classe,a.turma)):(rosterCache||[]);
  const classes=[...new Set(scopedRoster.map(a=>String(a.classe||'').trim()).filter(Boolean))].sort(classSort);
  const existingClasses=[...classFilter.options].map(o=>String(o.value||'')).filter(Boolean);
  if(existingClasses.length!==classes.length||!classes.every(code=>existingClasses.includes(code))){
   classFilter.innerHTML='<option value="">Seleccione a classe</option>'+classes.map(code=>'<option value="'+esc(code)+'">'+esc(classLabel(code))+'</option>').join('');
-  if(selectedClass&&classes.includes(selectedClass))classFilter.value=selectedClass;
  }
+ if(selectedClass&&classes.includes(selectedClass))classFilter.value=selectedClass;
+ else classFilter.value=isTeacher&&classes.length?classes[0]:'';
  const selectedTurma=String(turmaFilter.value||'');
  const populateTurmas=()=>{
   const code=String(classFilter.value||'');
   const turmas=[...new Set(scopedRoster.filter(a=>String(a.classe||'').trim()===code).map(a=>String(a.turma||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt',{numeric:true}));
   turmaFilter.innerHTML='<option value="">Seleccione a turma</option>'+turmas.map(t=>'<option value="'+esc(t)+'">'+esc(t)+'</option>').join('');
   if(selectedTurma&&turmas.includes(selectedTurma))turmaFilter.value=selectedTurma;
+  else turmaFilter.value=isTeacher&&turmas.length?turmas[0]:'';
+  turmaFilter.disabled=isTeacher&&!turmas.length;
  };
  populateTurmas();
+ classFilter.disabled=isTeacher&&!classes.length;
  return rosterCache;
 }
 async function computeSelected(classCode,turma){
@@ -793,14 +798,11 @@ function init(){
  if(classFilter&&classFilter.options.length)classFilter.options[0].textContent='Seleccione a classe';
  if(turmaFilter&&turmaFilter.options.length)turmaFilter.options[0].textContent='Seleccione a turma';
  classFilter?.addEventListener('change',()=>{
-  if(turmaFilter){turmaFilter.value='';}
-  lastRenderedKey='';
-  ensureFilterOptions().then(()=>{
-   if(turmaFilter){const code=String(classFilter?.value||'');const turmas=[...new Set((rosterCache||[]).filter(a=>String(a.classe||'').trim()===code).map(a=>String(a.turma||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt',{numeric:true}));turmaFilter.innerHTML='<option value="">Seleccione a turma</option>'+turmas.map(t=>'<option value="'+esc(t)+'">'+esc(t)+'</option>').join('');}
-   render();
-  }).catch(error=>setPersistStatus('⚠️ '+(error.message||error),false));
- });
- turmaFilter?.addEventListener('change',async()=>{
+   if(turmaFilter){turmaFilter.value='';}
+   lastRenderedKey='';
+   ensureFilterOptions().then(()=>render()).catch(error=>setPersistStatus('⚠️ '+(error.message||error),false));
+  });
+  turmaFilter?.addEventListener('change',async()=>{
   lastRenderedKey='';
   const key='sge_stats_turma_v2|'+String(state().ano||'')+'|'+String(classFilter?.value||'')+'|'+String(turmaFilter?.value||'');
   const cached=typeof window.dbGet==='function'?await window.dbGet('cfg',key):null;
