@@ -569,6 +569,16 @@ function _initMobileNav() {
   // (não no momento do init, para apanhar sempre a versão mais actual)
   const _goTab = (tab) => {
     closeNav();
+    // No mobile, recalcular o âmbito DT imediatamente antes de abrir a aba.
+    // Atribuições podem ter sido carregadas/actualizadas depois da criação do menu.
+    try {
+      if (window.currentUser && window.currentUser.role === 'teacher' &&
+          typeof window._sgeRefreshDirectorFilters === 'function') {
+        window._sgeRefreshDirectorFilters();
+      }
+    } catch (error) {
+      console.warn('[SGE-MOBILE] Não foi possível actualizar os filtros DT:', error);
+    }
     // Chamar sempre window.showTab no momento do clique
     const fn = window.showTab || window._sgeInternal?.getShowTab?.();
     if (typeof fn === 'function') {
@@ -636,13 +646,36 @@ function _initMobileNav() {
     // Badges bottom nav
     const ub = document.getElementById('users-pending-badge'); const mbm = document.getElementById('mbot-more');
     if (ub && mbm) { const v=ub.textContent; const show=ub.style.display!=='none'&&v&&v!=='0'; mbm.textContent=v; mbm.classList.toggle('show',!!show); }
-    // Badges sidebar (sincronizar dos nav-btns originais)
+    // Badges e permissões da sidebar mobile: o menu é clonado antes do login,
+    // por isso tem de acompanhar as permissões aplicadas posteriormente.
     document.querySelectorAll('#sidebar .nav-btn[data-tab]').forEach(btn => {
       const tab = btn.dataset.tab;
       const orig = btn.querySelector('span[id]');
-      const mob  = document.getElementById('msbd-' + tab);
-      if (orig && mob) { mob.textContent = orig.textContent; mob.classList.toggle('show', orig.style.display !== 'none' && orig.textContent !== '0'); }
+      const mob  = sidebar.querySelector('.msid-item[data-tab="' + tab + '"]');
+      const badge = document.getElementById('msbd-' + tab);
+      if (orig && badge) { badge.textContent = orig.textContent; badge.classList.toggle('show', orig.style.display !== 'none' && orig.textContent !== '0'); }
+      if (mob) {
+        const hidden = btn.style.display === 'none' || getComputedStyle(btn).display === 'none';
+        mob.style.display = hidden ? 'none' : '';
+        mob.setAttribute('aria-hidden', hidden ? 'true' : 'false');
+      }
     });
+    document.querySelectorAll('#sidebar .nav-section').forEach(section => {
+      const mobileSection = sidebar.querySelector('.msid-sec[data-section="' + section.dataset.section + '"]');
+      if (mobileSection) {
+        const hidden = section.style.display === 'none' || getComputedStyle(section).display === 'none';
+        mobileSection.style.display = hidden ? 'none' : '';
+      }
+    });
+    // Reaplicar filtros DT depois do login e quando as permissões/atribuições mudam.
+    try {
+      if (window.currentUser && window.currentUser.role === 'teacher' &&
+          typeof window._sgeRefreshDirectorFilters === 'function') {
+        window._sgeRefreshDirectorFilters();
+      }
+    } catch (error) {
+      console.warn('[SGE-MOBILE] Não foi possível sincronizar os filtros DT:', error);
+    }
     // Tema activo
     const t = document.body.className.match(/t-\w+/)?.[0];
     if (t) sidebar.querySelectorAll('.msid-tdot').forEach(d => d.classList.toggle('active', d.dataset.theme === t));
