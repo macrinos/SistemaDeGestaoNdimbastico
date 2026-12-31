@@ -22,6 +22,15 @@ function canManageHistory(){
  const u=window.currentUser||{},roles=[u.profileRole,u.role].map(role=>String(role||'').toLowerCase());
  return roles.some(role=>role==='admin'||['chefe_secretaria','secretario_administrativo','secretario_pedagogico'].includes(role));
 }
+function canReadTermHistory(student){
+ if(canManageHistory())return true;
+ const u=window.currentUser||{},roles=[u.role,u.profileRole].map(role=>String(role||'').toLowerCase());
+ return !roles.includes('admin')&&roles.includes('teacher')&&!!student
+  &&typeof window._sgeTeacherCanAccessDirectorTab==='function'
+  &&window._sgeTeacherCanAccessDirectorTab('termos')
+  &&typeof window._sgeTeacherIsDirectorOfClass==='function'
+  &&window._sgeTeacherIsDirectorOfClass(student.classe,student.turma);
+}
 function invalidateStudentHistoryCacheForCurrentUser(){
  const userId=String(window.currentUser&&window.currentUser.id||'anonymous').replace(/[^a-zA-Z0-9_-]/g,'_');
  try{
@@ -1237,7 +1246,7 @@ function mapGrades(item){
  return by;
 }
 async function getTermData(student){
- if(!canManageHistory()) return {students:[],notes:[],blockedTransfers:[]};
+ if(!canReadTermHistory(student)) return {students:[],notes:[],blockedTransfers:[]};
  let history=[];
  try{
   const refreshOnline=typeof navigator!=='undefined'&&navigator.onLine!==false;
