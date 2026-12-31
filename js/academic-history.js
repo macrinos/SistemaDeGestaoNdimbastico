@@ -1245,18 +1245,31 @@ function mapGrades(item){
  }
  return by;
 }
+function normalizeTermClassCode(value){
+ const raw=String(value||'').trim().toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+ const match=raw.match(/^(?:([789])(?:A|ª)?(?:\s*CLASSE)?|EJA\s*([12])|([12])º?\s*ANO\s*EJA)$/);
+ return match?(match[1]||('EJA'+(match[2]||match[3]))):raw;
+}
 async function getTermData(student){
- if(!canReadTermHistory(student)) return {students:[],notes:[],blockedTransfers:[]};
+ if(!canReadTermHistory(student)){
+  const message='A conta não tem uma atribuição de Director de Turma reconhecida para esta classe e turma.';
+  console.warn('[Histórico Escolar] Consulta histórica recusada:',{studentId:student&&student.id,classe:student&&student.classe,turma:student&&student.turma});
+  toast(message,'error');
+  return {students:[],notes:[],blockedTransfers:[],historyLoadError:message};
+ }
  let history=[];
  try{
-  const refreshOnline=typeof navigator!=='undefined'&&navigator.onLine!==false;
-  history=await getStudentHistory(student.id,refreshOnline?{force:true,fallbackToCache:true}:undefined);
+  // Consultar sempre a fonte central. navigator.onLine pode estar incorrecto
+  // em PWA/mobile e uma cache vazia não pode impedir a leitura após o sync.
+  // A cache só é usada como fallback se a consulta remota falhar.
+  history=await getStudentHistory(student.id,{force:true,fallbackToCache:true});
  }catch(error){
   console.error('[Histórico Escolar] Falha ao consultar o histórico necessário para os Termos de Frequência:',error);
   toast('Não foi possível carregar o histórico das classes anteriores. Verifique a ligação e as permissões da conta. Detalhe: '+String(error&&error.message||error),'error');
   return {students:[],notes:[],blockedTransfers:[],historyLoadError:String(error&&error.message||error)};
  }
- const classes=student.classe==='EJA2'?['EJA1']:student.classe==='9'?['7','8']:student.classe==='8'?['7']:[];
+ const currentClass=normalizeTermClassCode(student.classe);
+ const classes=currentClass==='EJA2'?['EJA1']:currentClass==='9'?['7','8']:currentClass==='8'?['7']:[];
  const selected=classes.map(cl=>chooseEnrollment(history,cl)).filter(Boolean);
  const students=[],notes=[],blockedTransfers=[];
  for(const item of selected){
