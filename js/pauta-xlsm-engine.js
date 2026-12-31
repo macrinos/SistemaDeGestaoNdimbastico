@@ -1231,7 +1231,7 @@
         tbody.replaceChildren();selects.length=0;
         context.getDisciplines(kind).forEach((discipline,index)=>{
           const tr=doc.createElement('tr');const td1=doc.createElement('td');td1.textContent=discipline;td1.style.cssText='padding:7px;border-bottom:1px solid #d7dce2;color:#20242b;';
-          const td2=doc.createElement('td');const select=doc.createElement('select');select.setAttribute('aria-label','Professor de '+discipline);select.style.cssText='width:100%;min-width:180px;padding:7px;border:1px solid #9aa4b2;border-radius:6px;background:transparent;color:inherit;font:inherit;';fillTeacherOptions(select,discipline);td2.appendChild(select);
+          const td2=doc.createElement('td');const select=doc.createElement('select');select.setAttribute('aria-label','Professor de '+discipline);select.style.cssText='width:100%;min-width:180px;padding:7px;border:1px solid #64748b;border-radius:6px;background:#fff;color:#111827;color-scheme:light;font:inherit;';select.querySelectorAll('option').forEach(option=>{option.style.backgroundColor='#fff';option.style.color='#111827';});fillTeacherOptions(select,discipline);td2.appendChild(select);
           const td3=doc.createElement('td');td3.textContent=noteCount(index,discipline,kind)+'/'+context.students.length;td3.style.cssText='padding:7px;white-space:nowrap;border-bottom:1px solid #d7dce2;color:#20242b;';
           tr.append(td1,td2,td3);tbody.appendChild(tr);selects.push(select);
         });
