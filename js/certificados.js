@@ -675,7 +675,7 @@ async function previewCertificado(aid) {
   const paraA   = parts[0] ? '<div style="font-size:'+docFS+';line-height:2.2;color:#111;margin-bottom:10px;text-align:justify">'+parts[0].replace(/\n/g,'<br>')+'</div>' : '';
   const paraRest= parts[1] ? '<div style="font-size:'+docFS+';line-height:2.2;color:#111;margin:2px 0 10px;text-align:justify">'+parts[1].trimStart().replace(/\n/g,'<br>')+'</div>' : '';
 
-  const html = '<div id="cert-print-area" class="print-zone" style="background:white;color:#111;padding:24px 28px;border-radius:8px;border:1px solid var(--br);font-family:'+docFF+';max-width:820px;margin:0 auto">'
+  const html = '<div id="cert-print-area" data-sge-classe="'+String(a.classe||'')+'" data-sge-turma="'+String(a.turma||'')+'" class="print-zone" style="background:white;color:#111;padding:24px 28px;border-radius:8px;border:1px solid var(--br);font-family:'+docFF+';max-width:820px;margin:0 auto">'
     + cab
     + '<div style="text-align:center;margin:16px 0 6px"><div style="font-size:17px;font-weight:bold;letter-spacing:3px;color:#111;font-family:Arial,sans-serif">CERTIFICADO</div></div>'
     + '<div style="display:flex;justify-content:flex-end;margin-bottom:10px"><div style="border:1.5px solid #333;padding:4px 14px;font-size:11px;font-weight:bold;font-family:Arial,sans-serif">Nº &nbsp;<span style="color:#c00;font-style:italic">'+certNum+'</span></div></div>'
