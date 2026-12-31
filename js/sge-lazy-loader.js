@@ -53,7 +53,7 @@
     ...XLSX_LIB,
     'js/academic-history-matching.js?v=20261222-primeiro-nome-exacto',
     'js/academic-history-xlsm.js',
-    'js/academic-history.js?v=vip-history-cache-v2-20261223'
+    'js/academic-history.js?v=director-terms-mobile-v3-20261231'
   ];
   const DOCS = ['js/documents-models.js'];
   const YEAR_LIFECYCLE = [...JSZIP_LIB, 'js/academic-year-lifecycle.js?v=local-zip-20261223-v2'];
