@@ -9830,6 +9830,7 @@ function _sgeClassificarAlunoPautaTrimestral(aluno, notasMap, trimestre, ano, di
   });
   return negativas >= 3 || (negativaPortugues && negativaMatematica) ? 'failed' : 'approved';
 }
+window._sgeAlunoDesistidoPorNotas = _sgeAlunoDesistidoPorNotas;
 window._sgeClassificarAlunoPautaTrimestral = _sgeClassificarAlunoPautaTrimestral;
 function _sgeLigarBotaoDesistidos(id, recarregar) {
   const actualizar = () => {
