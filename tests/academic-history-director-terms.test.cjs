@@ -10,6 +10,7 @@ const terms=read('js/termos-xlsm-engine.js');
 const pauta=read('js/pauta-xlsm-engine.js');
 const history=read('js/academic-history.js');
 const app=read('js/app.js');
+const auth=read('js/sge-auth.js');
 const statistics=read('js/statistics-school-report.js');
 const migration=read('supabase/migrations/20261226110000_academic_history_director_name.sql');
 const backupClient=read('js/sge-backup-integral.js');
@@ -49,6 +50,14 @@ test('consultas e materialização mantêm o campo da matrícula histórica',()=
  assert.match(history,/fallbackToCache=force&&/);
  assert.match(history,/if\(fallbackRecords\)return fallbackRecords/);
  assert.match(history,/if\(force&&fallbackToCache\)fallbackRecords=local\.records/);
+});
+
+
+test('a identidade operacional do professor é carregada do perfil Supabase e usada na autorização DT',()=>{
+ assert.match(auth,/select\('id,full_name,email,role,status,disciplinas,permissions,avatar_url,avatar_emoji,created_at,teacher_id'\)/);
+ assert.match(auth,/teacherId: data\.teacher_id \|\| data\.teacherId \|\| teacherExtra\.teacherId \|\| teacherExtra\.teacher_id \|\| null/);
+ assert.match(auth,/teacher_id: data\.teacher_id \|\| data\.teacherId \|\| teacherExtra\.teacherId \|\| teacherExtra\.teacher_id \|\| null/);
+ assert.match(app,/target\.teacherId,target\.teacher_id/);
 });
 
 test('filtros das seis abas DT são reconstruídos sem manter opções antigas e após sync do roster',()=>{
