@@ -5686,6 +5686,7 @@ function _sgeRefreshDirectorFilters(){
     if (availableTurmas.length && !availableTurmas.includes(turmaSelect.value)) turmaSelect.value=availableTurmas[0];
   });
 }
+window._sgeRefreshDirectorFilters = _sgeRefreshDirectorFilters;
 
 function popDiscs(selId, classeId){
   const el=$(selId);if(!el)return;
