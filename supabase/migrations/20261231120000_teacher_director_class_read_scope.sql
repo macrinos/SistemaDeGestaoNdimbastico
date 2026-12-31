@@ -240,3 +240,60 @@ $function$;
 
 REVOKE ALL ON FUNCTION private.sge_sync_visible_notes(text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION private.sge_sync_visible_notes(text) TO authenticated;
+
+
+-- Termos de Frequência also need the student's linked academic history.
+-- Keep historical tables private; expose only this read-only, student-scoped RPC
+-- to the Director assigned to the current student's class.
+CREATE OR REPLACE FUNCTION public.get_student_academic_history(p_current_student_id text)
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path TO ''
+AS $function$
+DECLARE
+  v_result jsonb;
+BEGIN
+  IF auth.uid() IS NULL OR NOT (
+    private.can_manage_academic_history()
+    OR EXISTS (
+      SELECT 1
+        FROM public.alunos a
+       WHERE a.id = p_current_student_id
+         AND private.teacher_is_director_of_class(
+           a.data->>'classe', a.data->>'turma'
+         )
+    )
+  ) THEN
+    RAISE EXCEPTION 'Só a Administração, a Secretaria ou o Director da turma podem consultar este histórico escolar.';
+  END IF;
+
+  SELECT COALESCE(jsonb_agg(
+    jsonb_build_object(
+      'enrollment', to_jsonb(e),
+      'curriculum', jsonb_build_object('key', c.curriculum_key, 'name', c.curriculum_name),
+      'grades', COALESCE((
+        SELECT jsonb_agg(to_jsonb(g) ORDER BY g.discipline_code, g.grade_type, g.assessment_period)
+          FROM public.academic_history_grades g
+         WHERE g.enrollment_id = e.id
+      ), '[]'::jsonb)
+    ) ORDER BY e.school_year, e.class_code, e.attempt_number
+  ), '[]'::jsonb)
+    INTO v_result
+    FROM (
+      SELECT DISTINCT l.academic_student_id
+        FROM public.academic_history_student_links l
+       WHERE l.current_student_id = p_current_student_id
+    ) linked
+    JOIN public.academic_history_enrollments e
+      ON e.academic_student_id = linked.academic_student_id
+    JOIN public.academic_history_curricula c
+      ON c.id = e.curriculum_id;
+
+  RETURN v_result;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.get_student_academic_history(text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_student_academic_history(text) TO authenticated;
