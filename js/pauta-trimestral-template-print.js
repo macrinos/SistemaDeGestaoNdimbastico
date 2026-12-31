@@ -228,7 +228,7 @@
       const blocked=blockedStudentIds&&blockedStudentIds.has(String(student.id));out['A'+row]=offset+i+1;out['B'+row]=(student.nome||'')+(blocked?' — Contactar a Secretaria':'');
       let sum=0,hasMark=false,negativeCount=0,negativePortuguese=false,negativeMathematics=false;
       for(let d=0;d<12;d++){
-        const col=colLetters(3+d),disc=disciplines[d];let value='';
+        const col=colLetters(3+d),disc=disciplines[d];let value=isDrop&&disc?'--':'';
         if(!blocked&&disc&&!isDrop){
           const note=window.getN(notes,student.id,disc,window.S.ano)||{},raw=note['mt'+tri];
           const hasRaw=raw!==null&&raw!==undefined&&raw!=='';
@@ -259,7 +259,7 @@
       const blocked=blockedStudentIds&&blockedStudentIds.has(String(student.id));out['A'+row]=i+1;out['B'+row]=(student.nome||'')+(blocked?' — Contactar a Secretaria':'');
       let sum=0,hasMark=false,negativeCount=0,negativePortuguese=false,negativeMathematics=false;
       for(let d=0;d<12;d++){
-        const col=colLetters(3+d),disc=disciplines[d];let value='';
+        const col=colLetters(3+d),disc=disciplines[d];let value=isDrop&&disc?'--':'';
         if(!blocked&&disc&&!isDrop){
           const note=window.getN(notes,student.id,disc,window.S.ano)||{},raw=note['mt'+tri];
           const hasRaw=raw!==null&&raw!==undefined&&raw!=='';
