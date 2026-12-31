@@ -5626,7 +5626,7 @@ function popClasses(selId,withAll){
   const v=el.value;
   el.innerHTML=withAll?'<option value="">Todas</option>':'<option value="">-- Seleccionar --</option>';
   const isTeacher = _sgeIsTeacherUser(currentUser);
-  const directorScoped = ['da-cls','pg-cls','bol-cls','ter-cls','est-cls'].includes(selId);
+  const directorScoped = ['da-cls','pg-cls','bol-cls','ter-cls','cert-cls','est-cls'].includes(selId);
   let classesFiltradas;
   if (isTeacher && directorScoped) {
     const assigned = _sgeGetTeacherDirectorAssignments().map(x=>x.classe);
@@ -5647,10 +5647,10 @@ function popTurmas(selId,withAll){
   const v=el.value;
   el.innerHTML=withAll?'<option value="">Todas</option>':'<option value="">-- Seleccionar --</option>';
   const isTeacher = _sgeIsTeacherUser(currentUser);
-  const directorScoped = ['da-trm','pg-trm','bol-trm','ter-trm','est-trm'].includes(selId);
+  const directorScoped = ['da-trm','pg-trm','bol-trm','ter-trm','cert-trm','est-trm'].includes(selId);
   let turmasFiltradas;
   if (isTeacher && directorScoped) {
-    const classBySelector = { 'da-trm':'da-cls','pg-trm':'pg-cls','bol-trm':'bol-cls','ter-trm':'ter-cls','est-trm':'est-cls' };
+    const classBySelector = { 'da-trm':'da-cls','pg-trm':'pg-cls','bol-trm':'bol-cls','ter-trm':'ter-cls','cert-trm':'cert-cls','est-trm':'est-cls' };
     const selectedClass = $(classBySelector[selId])?.value || '';
     const assignments = _sgeGetTeacherDirectorAssignments().filter(x=>!selectedClass || x.classe===_sgeNormalizeDirectorClass(selectedClass));
     turmasFiltradas = [...new Set(assignments.map(x=>x.turma))].sort();
@@ -5663,6 +5663,28 @@ function popTurmas(selId,withAll){
   }
   turmasFiltradas.forEach(t=>{el.innerHTML+='<option value="'+t+'">Turma '+t+'</option>';});
   if(v && turmasFiltradas.includes(v)) el.value=v;
+  else if (isTeacher && directorScoped && turmasFiltradas.length) el.value=turmasFiltradas[0];
+}
+
+function _sgeRefreshDirectorFilters(){
+  if (!_sgeIsTeacherUser(currentUser)) return;
+  const pairs = [
+    ['da-cls','da-trm'], ['bol-cls','bol-trm'], ['ter-cls','ter-trm'],
+    ['cert-cls','cert-trm'], ['pg-cls','pg-trm'], ['est-cls','est-trm']
+  ];
+  const assignments = _sgeGetTeacherDirectorAssignments();
+  if (!assignments.length) return;
+  pairs.forEach(([classId,turmaId]) => {
+    const classSelect=$(classId), turmaSelect=$(turmaId);
+    if (!classSelect || !turmaSelect) return;
+    popClasses(classId,false);
+    const availableClasses=[...classSelect.options].map(option=>option.value).filter(Boolean);
+    if (!availableClasses.length) return;
+    if (!availableClasses.includes(classSelect.value)) classSelect.value=availableClasses[0];
+    popTurmas(turmaId,false);
+    const availableTurmas=[...turmaSelect.options].map(option=>option.value).filter(Boolean);
+    if (availableTurmas.length && !availableTurmas.includes(turmaSelect.value)) turmaSelect.value=availableTurmas[0];
+  });
 }
 
 function popDiscs(selId, classeId){
@@ -5868,6 +5890,7 @@ function _carregarTab(n) {
   if (isAdmin && !isVip && n === 'definicoes') return;
   // Actualizar os nomes dos Directores de Turma antes de validar o âmbito das abas.
   _sgeApplyLocalTeacherRosterDirectors();
+  _sgeRefreshDirectorFilters();
   const isTeacher = _sgeIsTeacherUser(currentUser);
   if (isTeacher) {
     if (n === 'controlo' || n === 'historico' || n === 'users' || n === 'log-consumption') return;
@@ -15803,14 +15826,14 @@ function _sgeGetTeacherDirectorAssignments(user) {
   const target = user || currentUser;
   if (!_sgeIsTeacherUser(target)) return [];
   const name = _sgeNormalizeDirectorName(target.nome);
-  const ids = new Set([target.professorId,target.operacionalProfessorId,target.teacherId].map(x=>String(x||'').trim()).filter(Boolean));
+  const ids = new Set([target.professorId,target.professor_id,target.operacionalProfessorId,target.operacional_professor_id,target.teacherId,target.teacher_id].map(x=>String(x||'').trim()).filter(Boolean));
   try {
     const roster=JSON.parse(localStorage.getItem(window._sgeProjectStorageKey('rh_prof_v2'))||'null');
     (Array.isArray(roster&&roster.profs)?roster.profs:[]).forEach(prof=>{
-      if(prof&&((String(prof.authUserId||'')&&String(prof.authUserId)===String(target.id||''))||(_sgeNormalizeDirectorName(prof.nome)===name&&name)))ids.add(String(prof.id||''));
+      if(prof&&((String(prof.authUserId||prof.auth_user_id||'')&&String(prof.authUserId||prof.auth_user_id)===String(target.id||''))||(_sgeNormalizeDirectorName(prof.nome)===name&&name)))ids.add(String(prof.id||''));
     });
   } catch(_) {}
-  return (Array.isArray(S.directores) ? S.directores : []).filter(item => {
+  const fromSettings=(Array.isArray(S.directores) ? S.directores : []).filter(item => {
     if (!item || !String(item.classe || '').trim() || !String(item.turma || '').trim()) return false;
     const assignedId = String(item.professorId || item.professor_id || '').trim();
     if (assignedId && ids.has(assignedId)) return true;
@@ -15821,6 +15844,24 @@ function _sgeGetTeacherDirectorAssignments(user) {
     classe: _sgeNormalizeDirectorClass(item.classe),
     turma: String(item.turma || '').trim().toUpperCase()
   }));
+  const fromRoster=[];
+  try {
+    const roster=JSON.parse(localStorage.getItem(window._sgeProjectStorageKey('rh_prof_v2'))||'null');
+    const dtm=roster&&roster.dtm&&typeof roster.dtm==='object'&&!Array.isArray(roster.dtm)?roster.dtm:{};
+    Object.entries(dtm).forEach(([label,assigned])=>{
+      const key=String(label||'').trim();
+      let match=key.match(/^([789])ª?\s*(?:Classe\s*)?([A-R])$/i);
+      let classe=match?match[1]:null,turma=match?match[2].toUpperCase():null;
+      if(!match){match=key.match(/^([12])º?\s*Ano\s*EJA\s*-?\s*([A-R])$/i);if(match){classe='EJA'+match[1];turma=match[2].toUpperCase();}}
+      if(!classe||!turma)return;
+      const assignedId=String(assigned&&typeof assigned==='object'?(assigned.id||assigned.professorId||assigned.teacher_id||''):assigned||'').trim();
+      const assignedName=String(assigned&&typeof assigned==='object'?(assigned.nome||assigned.name||''):'').trim();
+      if((assignedId&&ids.has(assignedId))||(assignedName&&name&&_sgeNormalizeDirectorName(assignedName)===name))fromRoster.push({classe:_sgeNormalizeDirectorClass(classe),turma});
+    });
+  } catch(_) {}
+  const unique=new Map();
+  [...fromSettings,...fromRoster].forEach(item=>{if(item.classe&&item.turma)unique.set(item.classe+'|'+item.turma,item);});
+  return [...unique.values()];
 }
 function _sgeTeacherIsDirectorOfClass(classe, turma, user) {
   const wantedClass = _sgeNormalizeDirectorClass(classe);
@@ -16420,8 +16461,9 @@ function aplicarPermissoesParaProfessor() {
   (window.toast||function(){})('🔒 Permissões aplicadas', 'info', 2000);
 
   // Repopular selectores de classe com as classes atribuídas a este professor
-  const clsSels = ['mp-cls','pt-cls','pg-cls','cn-cls','bol-cls','ter-cls','cart-cls','est-cls','al-cls','da-cls','cf-cls','pst-cls','pl-cls'];
+  const clsSels = ['mp-cls','pt-cls','pg-cls','cn-cls','bol-cls','ter-cls','cert-cls','cart-cls','est-cls','al-cls','da-cls','cf-cls','pst-cls','pl-cls'];
   clsSels.forEach(id => popClasses(id, ['al-cls','da-cls','cart-cls','est-cls','cf-cls'].includes(id)));
+  _sgeRefreshDirectorFilters();
   popDiscs('mp-dis');
 }
 
