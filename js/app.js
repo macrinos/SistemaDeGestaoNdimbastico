@@ -15807,7 +15807,9 @@ function _sgeGetTeacherDirectorAssignments(user) {
   return (Array.isArray(S.directores) ? S.directores : []).filter(item => {
     if (!item || !String(item.classe || '').trim() || !String(item.turma || '').trim()) return false;
     const assignedId = String(item.professorId || item.professor_id || '').trim();
-    if (assignedId && ids.size) return ids.has(assignedId);
+    if (assignedId && ids.has(assignedId)) return true;
+    // IDs Auth e IDs operacionais podem divergir; usar nome normalizado exacto
+    // como fallback de ligação, nunca correspondência parcial/aproximada.
     return !!name && _sgeNormalizeDirectorName(item.nome) === name;
   }).map(item => ({
     classe: _sgeNormalizeDirectorClass(item.classe),
