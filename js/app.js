@@ -5672,18 +5672,25 @@ function _sgeRefreshDirectorFilters(){
     ['da-cls','da-trm'], ['bol-cls','bol-trm'], ['ter-cls','ter-trm'],
     ['cert-cls','cert-trm'], ['pg-cls','pg-trm'], ['est-cls','est-trm']
   ];
-  const assignments = _sgeGetTeacherDirectorAssignments();
-  if (!assignments.length) return;
   pairs.forEach(([classId,turmaId]) => {
     const classSelect=$(classId), turmaSelect=$(turmaId);
     if (!classSelect || !turmaSelect) return;
     popClasses(classId,false);
     const availableClasses=[...classSelect.options].map(option=>option.value).filter(Boolean);
-    if (!availableClasses.length) return;
-    if (!availableClasses.includes(classSelect.value)) classSelect.value=availableClasses[0];
+    if (availableClasses.length) {
+      if (!availableClasses.includes(classSelect.value)) classSelect.value=availableClasses[0];
+    } else {
+      classSelect.value='';
+    }
     popTurmas(turmaId,false);
     const availableTurmas=[...turmaSelect.options].map(option=>option.value).filter(Boolean);
-    if (availableTurmas.length && !availableTurmas.includes(turmaSelect.value)) turmaSelect.value=availableTurmas[0];
+    if (availableTurmas.length) {
+      if (!availableTurmas.includes(turmaSelect.value)) turmaSelect.value=availableTurmas[0];
+    } else {
+      turmaSelect.value='';
+    }
+    classSelect.disabled=!availableClasses.length;
+    turmaSelect.disabled=!availableTurmas.length;
   });
 }
 window._sgeRefreshDirectorFilters = _sgeRefreshDirectorFilters;
@@ -5861,6 +5868,7 @@ function _sgeHandleLocalTeacherRosterChange(){
  _sgeTeacherRosterCache=null;_sgeTeacherRosterCacheAt=0;
  _sgeTeacherDashboardStatsDirty=true;
  _sgeApplyLocalTeacherRosterDirectors();
+ if(_sgeIsTeacherUser(currentUser))_sgeRefreshDirectorFilters();
  if(document.getElementById('def-profs-list')&&typeof loadDefProfDiscs==='function'){
   Promise.resolve(loadDefProfDiscs(false)).catch(error=>console.warn('[SGE] Não foi possível actualizar a lista de professores:',error));
  }
