@@ -10,6 +10,7 @@ const terms=read('js/termos-xlsm-engine.js');
 const pauta=read('js/pauta-xlsm-engine.js');
 const history=read('js/academic-history.js');
 const app=read('js/app.js');
+const statistics=read('js/statistics-school-report.js');
 const migration=read('supabase/migrations/20261226110000_academic_history_director_name.sql');
 const backupClient=read('js/sge-backup-integral.js');
 const backupFunction=read('supabase/functions/sge-backup-integral/index.ts');
@@ -62,6 +63,19 @@ test('filtros das seis abas DT são reconstruídos sem manter opções antigas e
  const rosterStart=app.indexOf('function _sgeHandleLocalTeacherRosterChange');
  const rosterEnd=app.indexOf('function _carregarTab',rosterStart);
  assert.match(app.slice(rosterStart,rosterEnd),/_sgeRefreshDirectorFilters\(\)/);
+});
+
+test('Estatística filtra turmas DT pela atribuição e selecciona automaticamente a primeira opção válida',()=>{
+ const start=statistics.indexOf('async function ensureFilterOptions(){');
+ const end=statistics.indexOf('async function computeSelected',start);
+ assert.notEqual(start,-1);
+ assert.notEqual(end,-1);
+ const filters=statistics.slice(start,end);
+ assert.match(filters,/const scopedRoster=isTeacher\?\(rosterCache\|\|\[\]\)\.filter\(a=>teacherOwns\(a\.classe,a\.turma\)\)/);
+ assert.match(filters,/classFilter\.value=isTeacher&&classes\.length\?classes\[0\]:''/);
+ assert.match(filters,/turmaFilter\.value=isTeacher&&turmas\.length\?turmas\[0\]:''/);
+ const init=statistics.slice(statistics.indexOf('function init(){'));
+ assert.doesNotMatch(init,/rosterCache\|\|\[\]\)\.filter\(a=>String\(a\.classe\|\|''\)\.trim\(\)===code\)/);
 });
 
 test('consulta histórica obtém o Director a partir do resultado do encerramento',()=>{
