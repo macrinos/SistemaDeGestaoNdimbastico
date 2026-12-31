@@ -163,7 +163,8 @@ async function ensureFilterOptions(){
  const selectedClass=String(classFilter.value||'');
  const scopedRoster=isTeacherUser()?(rosterCache||[]).filter(a=>teacherOwns(a.classe,a.turma)):(rosterCache||[]);
  const classes=[...new Set(scopedRoster.map(a=>String(a.classe||'').trim()).filter(Boolean))].sort(classSort);
- if(classFilter.options.length<=1||!classes.every(code=>[...classFilter.options].some(o=>o.value===code))){
+ const existingClasses=[...classFilter.options].map(o=>String(o.value||'')).filter(Boolean);
+ if(existingClasses.length!==classes.length||!classes.every(code=>existingClasses.includes(code))){
   classFilter.innerHTML='<option value="">Seleccione a classe</option>'+classes.map(code=>'<option value="'+esc(code)+'">'+esc(classLabel(code))+'</option>').join('');
   if(selectedClass&&classes.includes(selectedClass))classFilter.value=selectedClass;
  }
