@@ -11,6 +11,9 @@ const GROUPS_TOP=['C/APROV.','S/APROV.','DESISTIDOS','FALECIDOS','TRANSFERIDOS (
 const GROUPS_BOTTOM=['APROVADOS','EM RECURSO','REPROVADOS','DESISTIDOS','FALECIDOS','TRANSFERIDOS (SAÍDA)','AVALIADOS','MATRICULADOS','% APROV.','% REPROV.','% REND.','% ABANDONO'];
 const esc=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const state=()=>window.S||{};
+const isTeacherUser=()=>{const u=window.currentUser||{},roles=[u.role,u.profileRole].map(x=>String(x||'').toLowerCase());return !roles.includes('admin')&&roles.includes('teacher');};
+const teacherOwns=(classe,turma)=>!isTeacherUser()||!!(window._sgeTeacherIsDirectorOfClass&&window._sgeTeacherIsDirectorOfClass(classe,turma));
+const teacherAssignments=()=>isTeacherUser()&&window._sgeGetTeacherDirectorAssignments?window._sgeGetTeacherDirectorAssignments():[];
 function classLabel(code){
  const map={'7':'7.ª Classe','8':'8.ª Classe','9':'9.ª Classe',EJA1:'1.º Ano EJA',EJA2:'2.º Ano EJA'};
  return map[String(code)]||String(code||'Classe');
@@ -158,7 +161,8 @@ async function ensureFilterOptions(){
  const classFilter=$('est-cls'),turmaFilter=$('est-trm');
  if(!classFilter||!turmaFilter)return rosterCache;
  const selectedClass=String(classFilter.value||'');
- const classes=[...new Set((rosterCache||[]).map(a=>String(a.classe||'').trim()).filter(Boolean))].sort(classSort);
+ const scopedRoster=isTeacherUser()?(rosterCache||[]).filter(a=>teacherOwns(a.classe,a.turma)):(rosterCache||[]);
+ const classes=[...new Set(scopedRoster.map(a=>String(a.classe||'').trim()).filter(Boolean))].sort(classSort);
  if(classFilter.options.length<=1||!classes.every(code=>[...classFilter.options].some(o=>o.value===code))){
   classFilter.innerHTML='<option value="">Seleccione a classe</option>'+classes.map(code=>'<option value="'+esc(code)+'">'+esc(classLabel(code))+'</option>').join('');
   if(selectedClass&&classes.includes(selectedClass))classFilter.value=selectedClass;
@@ -166,7 +170,7 @@ async function ensureFilterOptions(){
  const selectedTurma=String(turmaFilter.value||'');
  const populateTurmas=()=>{
   const code=String(classFilter.value||'');
-  const turmas=[...new Set((rosterCache||[]).filter(a=>String(a.classe||'').trim()===code).map(a=>String(a.turma||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt',{numeric:true}));
+  const turmas=[...new Set(scopedRoster.filter(a=>String(a.classe||'').trim()===code).map(a=>String(a.turma||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt',{numeric:true}));
   turmaFilter.innerHTML='<option value="">Seleccione a turma</option>'+turmas.map(t=>'<option value="'+esc(t)+'">'+esc(t)+'</option>').join('');
   if(selectedTurma&&turmas.includes(selectedTurma))turmaFilter.value=selectedTurma;
  };
@@ -177,6 +181,7 @@ async function computeSelected(classCode,turma){
  const s=state(),year=String(s.ano||'').trim();
  const cls=String(classCode||'').trim(),trm=String(turma||'').trim();
  if(!year||!cls||!trm)return null;
+ if(!teacherOwns(cls,trm))throw new Error('Apenas pode consultar a Estatística das turmas em que é Director de Turma.');
  const key='sge_stats_turma_v2|'+year+'|'+cls+'|'+trm;
  if(typeof window.dbGet==='function'){
   const cached=await window.dbGet('cfg',key);
@@ -212,11 +217,14 @@ async function computeAll(){
  if(!year)throw new Error('Não foi identificado o ano lectivo activo.');
  if(typeof window.getAllAlunosAno!=='function'||typeof window.getAllNotasAno!=='function')throw new Error('Os leitores oficiais das Pautas Trimestrais ainda não estão disponíveis.');
  if(typeof window._sgeClassificarAlunoPautaTrimestral!=='function'||typeof window._sgeDiscsPautaTrimestral!=='function')throw new Error('O motor oficial das Pautas Trimestrais ainda não está disponível.');
- const cacheKey=year+'|official-trimester-pauta';
+ const scopeKey=isTeacherUser()?String((window.currentUser||{}).id||'')+'|'+teacherAssignments().map(x=>String(x.classe)+'|'+String(x.turma)).sort().join(','):'all';
+ const cacheKey=year+'|official-trimester-pauta|'+scopeKey;
  if(computedPromise&&computedPromise.key===cacheKey)return computedPromise.promise;
  const promise=(async()=>{
   const [allStudents,allNotes]=await Promise.all([window.getAllAlunosAno(),window.getAllNotasAno()]);
-  const students=Array.isArray(allStudents)?allStudents:[];
+  const all=Array.isArray(allStudents)?allStudents:[];
+  const students=isTeacherUser()?all.filter(a=>teacherOwns(a.classe,a.turma)):all;
+  if(isTeacherUser()&&!students.length)throw new Error('Não existem turmas de Direcção atribuídas a esta conta.');
   const notes=(Array.isArray(allNotes)?allNotes:[]).filter(note=>String(note&&note.anoLectivo||'')===year);
   const notesMap=getNotesMap(notes),groups=new Map();
   students.forEach(a=>{
