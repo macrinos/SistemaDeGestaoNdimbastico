@@ -9,6 +9,7 @@ const lifecycle=read('js/academic-year-lifecycle.js');
 const terms=read('js/termos-xlsm-engine.js');
 const pauta=read('js/pauta-xlsm-engine.js');
 const history=read('js/academic-history.js');
+const app=read('js/app.js');
 const migration=read('supabase/migrations/20261226110000_academic_history_director_name.sql');
 const backupClient=read('js/sge-backup-integral.js');
 const backupFunction=read('supabase/functions/sge-backup-integral/index.ts');
@@ -41,11 +42,26 @@ test('consultas e materialização mantêm o campo da matrícula histórica',()=
  assert.match(history,/_historicoEnrollment:e/);
  assert.match(history,/function invalidateStudentHistoryCache\(\)/);
  assert.match(history,/getStudentHistory\(student\.id,\{force:true,fallbackToCache:true\}\)/);
- assert.doesNotMatch(history.slice(history.indexOf('async function getTermData'),history.indexOf('async function fetchHistoryRows')),/navigator\.onLine/);
+ assert.doesNotMatch(history.slice(history.indexOf('async function getTermData'),history.indexOf('async function fetchHistoryRows')),/const refreshOnline|navigator\.onLine\s*!==\s*false/);
  assert.match(history,/normalizeTermClassCode\(student\.classe\)/);
  assert.match(history,/fallbackToCache=force&&/);
  assert.match(history,/if\(fallbackRecords\)return fallbackRecords/);
  assert.match(history,/if\(force&&fallbackToCache\)fallbackRecords=local\.records/);
+});
+
+test('filtros das seis abas DT são reconstruídos sem manter opções antigas e após sync do roster',()=>{
+ const start=app.indexOf('function _sgeRefreshDirectorFilters(){');
+ const end=app.indexOf('window._sgeRefreshDirectorFilters',start);
+ assert.notEqual(start,-1);
+ assert.notEqual(end,-1);
+ const refresh=app.slice(start,end);
+ assert.doesNotMatch(refresh,/if\s*\(!assignments\.length\)\s*return/);
+ assert.match(refresh,/classSelect\.disabled=!availableClasses\.length/);
+ assert.match(refresh,/turmaSelect\.disabled=!availableTurmas\.length/);
+ for(const id of ['da-cls','bol-cls','ter-cls','cert-cls','pg-cls','est-cls'])assert.ok(refresh.includes("['"+id+"'"));
+ const rosterStart=app.indexOf('function _sgeHandleLocalTeacherRosterChange');
+ const rosterEnd=app.indexOf('function _carregarTab',rosterStart);
+ assert.match(app.slice(rosterStart,rosterEnd),/_sgeRefreshDirectorFilters\(\)/);
 });
 
 test('consulta histórica obtém o Director a partir do resultado do encerramento',()=>{
