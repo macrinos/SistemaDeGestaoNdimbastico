@@ -2144,17 +2144,32 @@
   }
   function findFinalHeaderCell(doc, sharedStrings, pattern, label) {
     const data = firstByName(doc, 'sheetData');
+    const rows = getRows(data);
+    const readValue = cell => {
+      const type = cell.getAttribute('t');
+      if (type === 's') return sharedStrings[Number(nodeText(cell))] || '';
+      if (type === 'inlineStr') return Array.from(cell.getElementsByTagNameNS(MAIN_NS, 't')).map(node => node.textContent || '').join('');
+      return nodeText(cell);
+    };
     const matches = [];
-    for (const row of getRows(data)) {
-      for (const cell of Array.from(row.children).filter(node => node.localName === 'c')) {
-        const ref = cell.getAttribute('r');
-        const type = cell.getAttribute('t');
-        const value = type === 's'
-          ? (sharedStrings[Number(nodeText(cell))] || '')
-          : type === 'inlineStr'
-            ? Array.from(cell.getElementsByTagNameNS(MAIN_NS, 't')).map(node => node.textContent || '').join('')
-            : nodeText(cell);
-        if (pattern.test(value)) matches.push({ ref, value, row });
+    for (const row of rows) {
+      const cells = Array.from(row.children).filter(node => node.localName === 'c');
+      const values = cells.map(cell => ({ cell, ref: cell.getAttribute('r'), value: readValue(cell) }));
+      for (const item of values) {
+        pattern.lastIndex = 0;
+        if (pattern.test(item.value)) matches.push({ ref: item.ref, value: item.value, row, extraRefs: [] });
+      }
+      // Alguns modelos separam visualmente "PAUTA" e "Nº" em células adjacentes.
+      if (label === 'PAUTA Nº' && !matches.some(item => item.row === row)) {
+        for (let i = 0; i < values.length; i++) {
+          if (!/^\\s*PAUTA\\s*$/i.test(values[i].value)) continue;
+          for (let j = i + 1; j < Math.min(values.length, i + 4); j++) {
+            if (/^\\s*N\\s*\\.?\\s*[º°o]?\\s*$/i.test(values[j].value)) {
+              matches.push({ ref: values[i].ref, value: values[i].value + ' ' + values[j].value, row, extraRefs: [values[j].ref] });
+              break;
+            }
+          }
+        }
       }
     }
     if (matches.length !== 1) {
@@ -2181,6 +2196,7 @@
       if (setCellValue(doc, pauta.ref, combined, 'text') === false) throw new Error('A célula do cabeçalho da Pauta Final contém uma fórmula e não pode ser substituída com segurança.');
     } else {
       if (setCellValue(doc, pauta.ref, pautaText, 'text') === false) throw new Error('A célula do número da pauta contém uma fórmula e não pode ser substituída com segurança.');
+      (pauta.extraRefs || []).forEach(ref => clearCellValue(doc, ref));
       const municipalityHasCity = /CATUMBELA|CARUMBELA/i.test(municipality.value);
       const sameRowCityCells = Array.from(municipality.row.children)
         .filter(node => node.localName === 'c' && node.getAttribute('r') !== municipality.ref)
