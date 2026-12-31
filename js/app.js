@@ -9842,6 +9842,9 @@ function _sgeLigarBotaoDesistidos(id, recarregar) {
   }
 }
 
+// Instalar o listener logo no arranque, mesmo antes de existir uma pauta carregada.
+_sgeLigarBotaoDesistidos('btn-toggle-desistidos-pt', () => loadPT());
+
 async function loadPT(){
   const _tPT=(typeof getDocTypo==='function')?getDocTypo('pautatrim'):{fontFamily:'Arial,sans-serif',fontSize:'10px',fontSizeTable:'9px',fontSizeTitle:'12px'};
   const c=gv('pt-cls'), t=gv('pt-trm'), tri=gv('pt-tri')||'1';
