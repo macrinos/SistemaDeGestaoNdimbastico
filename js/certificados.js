@@ -10,6 +10,9 @@
 // ── helpers lazy (acesso após login, quando window.S já existe) ─
 function S()       { return window.S || {}; }
 function isAdminUser() { const u=window.currentUser; return !!u && [u.role,u.profileRole].some(role=>String(role||'').toLowerCase()==='admin'); }
+function isTeacherUser() { const u=window.currentUser||{}; const roles=[u.role,u.profileRole].map(role=>String(role||'').toLowerCase()); return !roles.includes('admin')&&roles.includes('teacher'); }
+function canAccessCertificates() { return isAdminUser() || (isTeacherUser() && typeof window._sgeTeacherCanAccessDirectorTab==='function' && window._sgeTeacherCanAccessDirectorTab('certificados')); }
+function teacherOwnsStudent(student) { return !isTeacherUser() || !!(student && typeof window._sgeTeacherIsDirectorOfClass==='function' && window._sgeTeacherIsDirectorOfClass(student.classe,student.turma)); }
 function dbAll(s)  { return window.dbAll ? window.dbAll(s) : Promise.resolve([]); }
 function dbGet(s,k){ return window.dbGet ? window.dbGet(s,k) : Promise.resolve(null); }
 function toast(m,t){ if(window.toast) window.toast(m,t); }
@@ -417,10 +420,20 @@ async function loadCertificados() {
   const pv    = document.getElementById('cert-preview');
   if (!lista) return;
 
-  if (!isAdminUser()) {
-    lista.innerHTML = '<div class="empty"><div class="empty-ico">🔒</div><h3>Acesso restrito ao administrador</h3></div>';
+  if (!canAccessCertificates()) {
+    lista.innerHTML = '<div class="empty"><div class="empty-ico">🔒</div><h3>Acesso reservado aos Directores das respectivas turmas.</h3></div>';
     if (pv) pv.innerHTML = '';
     return;
+  }
+  if (isTeacherUser()) {
+    const mediaTab=document.querySelector('[data-cert-subtab="medias"]');
+    if(mediaTab)mediaTab.style.display='none';
+    const mediaPane=document.getElementById('cert-medias-pane');
+    if(mediaPane)mediaPane.style.display='none';
+    const emissionTab=document.querySelector('[data-cert-subtab="emissao"]');
+    if(emissionTab)emissionTab.classList.add('active');
+    const emissionPane=document.getElementById('cert-emissao-pane');
+    if(emissionPane)emissionPane.style.display='';
   }
 
   // Mostrar loading enquanto carrega
@@ -482,14 +495,26 @@ async function loadCertificados() {
   // A emissão oficial está limitada às classes com modelos DOCX aprovados.
   const classesComCertificado = new Set(['9', 'EJA2']);
   const filtroClasse = document.getElementById('cert-cls');
+  const filtroTurma = document.getElementById('cert-trm');
+  const assignments = isTeacherUser() && typeof window._sgeGetTeacherDirectorAssignments==='function'
+    ? window._sgeGetTeacherDirectorAssignments() : [];
+  const classesPermitidas = isTeacherUser()
+    ? [...new Set(assignments.map(x=>String(x.classe)))].filter(cl=>classesComCertificado.has(cl))
+    : ['9','EJA2'];
   if (filtroClasse) {
     const valorAnterior = filtroClasse.value;
-    filtroClasse.innerHTML = '<option value="">Todas as classes elegíveis</option>'
-      + '<option value="9">9.ª Classe</option>'
-      + '<option value="EJA2">2.º Ano EJA</option>';
-    filtroClasse.value = classesComCertificado.has(valorAnterior) ? valorAnterior : '';
+    filtroClasse.innerHTML = '<option value="">Todas as classes elegíveis</option>' +
+      classesPermitidas.map(cl=>'<option value="'+cl+'">'+(cl==='9'?'9.ª Classe':'2.º Ano EJA')+'</option>').join('');
+    filtroClasse.value = classesPermitidas.includes(valorAnterior) ? valorAnterior : '';
   }
-  alunos = (alunos || []).filter(a => classesComCertificado.has(String(a.classe)));
+  if (filtroTurma && isTeacherUser()) {
+    const classeEscolhida = filtroClasse?.value || '';
+    const turmasPermitidas = [...new Set(assignments.filter(x=>!classeEscolhida||String(x.classe)===classeEscolhida).map(x=>String(x.turma)))].sort();
+    const turmaAnterior = filtroTurma.value;
+    filtroTurma.innerHTML = '<option value="">Todas as turmas atribuídas</option>' + turmasPermitidas.map(t=>'<option value="'+t+'">Turma '+t+'</option>').join('');
+    filtroTurma.value = turmasPermitidas.includes(turmaAnterior) ? turmaAnterior : '';
+  }
+  alunos = (alunos || []).filter(a => classesComCertificado.has(String(a.classe)) && teacherOwnsStudent(a));
 
   const srch = (document.getElementById('cert-search')?.value||'').toLowerCase().trim();
   const cls  = document.getElementById('cert-cls')?.value  || '';
@@ -565,9 +590,9 @@ async function _sgeVerificarElegibilidadeCertificado(aluno,dadosCiclo,notas){
 window._sgeVerificarElegibilidadeCertificado=_sgeVerificarElegibilidadeCertificado;
 
 async function previewCertificado(aid) {
-  if (!isAdminUser()) {
+  if (!canAccessCertificates()) {
     const target=document.getElementById('cert-preview');
-    if(target)target.innerHTML='<div class="empty"><h3>Acesso restrito ao administrador.</h3></div>';
+    if(target)target.innerHTML='<div class="empty"><h3>Acesso reservado aos Directores das respectivas turmas.</h3></div>';
     return;
   }
   const pv = document.getElementById('cert-preview');
@@ -575,6 +600,7 @@ async function previewCertificado(aid) {
 
   const a = await dbGet('alunos', aid);
   if (!a) { if(pv) pv.innerHTML='<div class="empty"><h3>Aluno não encontrado</h3></div>'; return; }
+  if (!teacherOwnsStudent(a)) { if(pv) pv.innerHTML='<div class="empty"><h3>Turma não autorizada</h3></div>'; return; }
 
   // A pré-visualização é administrativa e não depende da situação de aprovação.
   const dadosCiclo = await (window.calcNotasCiclo||calcNotasCiclo)(a);
@@ -705,14 +731,14 @@ async function previewCertificado(aid) {
 }
 
 async function exportarCertExcel() {
-  if (!isAdminUser()) { (window.toast||function(){})('Apenas o administrador pode gerar certificados.','warning'); return; }
+  if (!canAccessCertificates()) { (window.toast||function(){})('A emissão de certificados está reservada aos Directores das respectivas turmas.','warning'); return; }
   if (typeof XLSX === 'undefined') { (window.toast||function(){})('Biblioteca XLSX não disponível.','error'); return; }
 
   const Sv = S();
   let alunos = await getAllAlunosAno(); // OPT-1
   const todosAlunosCertificados = alunos || [];
   // A exportação em lote respeita os mesmos dois modelos oficiais disponíveis.
-  alunos = todosAlunosCertificados.filter(a => ['9','EJA2'].includes(String(a.classe)));
+  alunos = todosAlunosCertificados.filter(a => ['9','EJA2'].includes(String(a.classe)) && teacherOwnsStudent(a));
   // getAllAlunosAno já filtra por ano activo
   const clsF = document.getElementById('cert-cls')?.value || '';
   const trmF = document.getElementById('cert-trm')?.value || '';
