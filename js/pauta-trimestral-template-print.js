@@ -224,13 +224,12 @@
     const divisor=['EJA1','EJA2'].includes(group.classe)?Math.max(1,disciplines.length):12;
     for(let i=0;i<60;i++)for(let c=1;c<=17;c++)out[colLetters(c)+(18+i)]='';
     group.alunos.slice(offset,offset+60).forEach((student,i)=>{
-      const row=18+i,isDrop=typeof window._sgeAlunoDesistidoPorNotas==='function'&&window._sgeAlunoDesistidoPorNotas(student,disciplines,notes,window.S.ano,false);
-      const showDrop=window._sgeMostrarNotasDesistidos===true;
+      const row=18+i,isDrop=typeof window._sgeAlunoDesistidoPorNotas==='function'&&window._sgeAlunoDesistidoPorNotas(student,disciplines,notes,window.S.ano,false,tri);
       const blocked=blockedStudentIds&&blockedStudentIds.has(String(student.id));out['A'+row]=offset+i+1;out['B'+row]=(student.nome||'')+(blocked?' — Contactar a Secretaria':'');
       let sum=0,hasMark=false,negativeCount=0,negativePortuguese=false,negativeMathematics=false;
       for(let d=0;d<12;d++){
         const col=colLetters(3+d),disc=disciplines[d];let value='';
-        if(!blocked&&disc&&(!isDrop||showDrop)){
+        if(!blocked&&disc&&!isDrop){
           const note=window.getN(notes,student.id,disc,window.S.ano)||{},raw=note['mt'+tri];
           const hasRaw=raw!==null&&raw!==undefined&&raw!=='';
           const n=hasRaw?Number(raw):NaN;
@@ -241,7 +240,7 @@
         }else if(disc){negativeCount++;if(disc==='Língua Portuguesa')negativePortuguese=true;if(disc==='Matemática')negativeMathematics=true;}
         out[col+row]=value;
       }
-      const status=blocked?'Contactar a Secretaria':(isDrop?'Desistido/a':quarterlyStatusFromNegatives(negativeCount,negativePortuguese,negativeMathematics));
+      const status=blocked?'Contactar a Secretaria':(isDrop?(String(student.genero||student.sexo||student.sex||'').trim().toLowerCase().startsWith('f')?'Desistida':'Desistido'):quarterlyStatusFromNegatives(negativeCount,negativePortuguese,negativeMathematics));
       out['O'+row]=status;
       out['P'+row]=student.genero||student.sexo||student.sex||'';
       out['Q'+row]=!blocked&&hasMark?new Intl.NumberFormat('pt-PT',{minimumFractionDigits:2,maximumFractionDigits:2}).format(sum/divisor):'';
@@ -256,13 +255,12 @@
     const divisor=['EJA1','EJA2'].includes(group.classe)?Math.max(1,disciplines.length):12;
     for(let i=0;i<group.alunos.length;i++)for(let c=1;c<=17;c++)out[colLetters(c)+(18+i)]='';
     group.alunos.forEach((student,i)=>{
-      const row=18+i,isDrop=typeof window._sgeAlunoDesistidoPorNotas==='function'&&window._sgeAlunoDesistidoPorNotas(student,disciplines,notes,window.S.ano,false);
-      const showDrop=window._sgeMostrarNotasDesistidos===true;
+      const row=18+i,isDrop=typeof window._sgeAlunoDesistidoPorNotas==='function'&&window._sgeAlunoDesistidoPorNotas(student,disciplines,notes,window.S.ano,false,tri);
       const blocked=blockedStudentIds&&blockedStudentIds.has(String(student.id));out['A'+row]=i+1;out['B'+row]=(student.nome||'')+(blocked?' — Contactar a Secretaria':'');
       let sum=0,hasMark=false,negativeCount=0,negativePortuguese=false,negativeMathematics=false;
       for(let d=0;d<12;d++){
         const col=colLetters(3+d),disc=disciplines[d];let value='';
-        if(!blocked&&disc&&(!isDrop||showDrop)){
+        if(!blocked&&disc&&!isDrop){
           const note=window.getN(notes,student.id,disc,window.S.ano)||{},raw=note['mt'+tri];
           const hasRaw=raw!==null&&raw!==undefined&&raw!=='';
           const n=hasRaw?Number(raw):NaN;
@@ -275,7 +273,7 @@
         }else if(disc){negativeCount++;if(disc==='Língua Portuguesa')negativePortuguese=true;if(disc==='Matemática')negativeMathematics=true;}
         out[col+row]=value;
       }
-      const status=blocked?'Contactar a Secretaria':(isDrop?'Desistido/a':quarterlyStatusFromNegatives(negativeCount,negativePortuguese,negativeMathematics));
+      const status=blocked?'Contactar a Secretaria':(isDrop?(String(student.genero||student.sexo||student.sex||'').trim().toLowerCase().startsWith('f')?'Desistida':'Desistido'):quarterlyStatusFromNegatives(negativeCount,negativePortuguese,negativeMathematics));
       out['O'+row]=status;if(!isDrop)(status==='Não Apto/a'?statusRedRefs:statusBlueRefs)?.push('O'+row);
       out['P'+row]=student.genero||student.sexo||student.sex||'';
       const roundedMft=hasMark?Math.round(sum/divisor):null;out['Q'+row]=!blocked&&hasMark?String(roundedMft):'';if(!blocked&&hasMark)(roundedMft<10?mftRedRefs:mftBlueRefs)?.push('Q'+row);
