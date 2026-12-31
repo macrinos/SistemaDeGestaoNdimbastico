@@ -243,9 +243,9 @@ GRANT EXECUTE ON FUNCTION private.sge_sync_visible_notes(text) TO authenticated;
 
 
 -- Termos de Frequência also need the student's linked academic history.
--- Keep historical tables private; expose only this read-only, student-scoped RPC
--- to the Director assigned to the current student's class.
-CREATE OR REPLACE FUNCTION public.get_student_academic_history(p_current_student_id text)
+-- Keep the privileged reader in the non-exposed private schema. The public RPC
+-- remains SECURITY INVOKER and delegates only after the helper validates scope.
+CREATE OR REPLACE FUNCTION private.get_student_academic_history_scoped(p_current_student_id text)
 RETURNS jsonb
 LANGUAGE plpgsql
 STABLE
@@ -293,6 +293,20 @@ BEGIN
 
   RETURN v_result;
 END;
+$function$;
+
+ALTER FUNCTION private.get_student_academic_history_scoped(text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.get_student_academic_history_scoped(text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION private.get_student_academic_history_scoped(text) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.get_student_academic_history(p_current_student_id text)
+RETURNS jsonb
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path TO ''
+AS $function$
+  SELECT private.get_student_academic_history_scoped(p_current_student_id);
 $function$;
 
 REVOKE ALL ON FUNCTION public.get_student_academic_history(text) FROM PUBLIC, anon;
