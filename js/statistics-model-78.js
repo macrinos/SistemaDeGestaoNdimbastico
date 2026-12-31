@@ -48,6 +48,8 @@ function makeData(){
  const d=window._estDataAtual;if(!d||!Array.isArray(d.alunos)||!Array.isArray(d.notas))return null;
  const selectedClass=$('est-cls')?.value||'',selectedTurma=$('est-trm')?.value||'';
  if(!selectedClass||!selectedTurma||!CL.has(String(selectedClass)))return null;
+ const user=window.currentUser||{},roles=[user.role,user.profileRole].map(x=>String(x||'').toLowerCase());
+ if(!roles.includes('admin')&&roles.includes('teacher')&&!(window._sgeTeacherIsDirectorOfClass&&window._sgeTeacherIsDirectorOfClass(selectedClass,selectedTurma)))return null;
  let alunos=d.alunos.filter(a=>String(a.classe)===String(selectedClass)&&String(a.turma)===String(selectedTurma));
  if(!alunos.length)return null;
  const notas=d.notas,dd=disciplines(alunos[0]);
