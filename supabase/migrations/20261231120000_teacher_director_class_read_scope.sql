@@ -62,6 +62,7 @@ AS $function$
   );
 $function$;
 
+ALTER FUNCTION private.teacher_is_director_of_class(text, text) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.teacher_is_director_of_class(text, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION private.teacher_is_director_of_class(text, text) TO authenticated;
 
