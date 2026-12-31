@@ -13,6 +13,7 @@ const esc=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;'
 const state=()=>window.S||{};
 const isTeacherUser=()=>{const u=window.currentUser||{},roles=[u.role,u.profileRole].map(x=>String(x||'').toLowerCase());return !roles.includes('admin')&&roles.includes('teacher');};
 const teacherOwns=(classe,turma)=>!isTeacherUser()||!!(window._sgeTeacherIsDirectorOfClass&&window._sgeTeacherIsDirectorOfClass(classe,turma));
+const teacherCanAccess=()=>!isTeacherUser()||!!(window._sgeTeacherCanAccessDirectorTab&&window._sgeTeacherCanAccessDirectorTab('estatistica'));
 const teacherAssignments=()=>isTeacherUser()&&window._sgeGetTeacherDirectorAssignments?window._sgeGetTeacherDirectorAssignments():[];
 function classLabel(code){
  const map={'7':'7.ª Classe','8':'8.ª Classe','9':'9.ª Classe',EJA1:'1.º Ano EJA',EJA2:'2.º Ano EJA'};
@@ -182,6 +183,7 @@ async function computeSelected(classCode,turma){
  const s=state(),year=String(s.ano||'').trim();
  const cls=String(classCode||'').trim(),trm=String(turma||'').trim();
  if(!year||!cls||!trm)return null;
+ if(!teacherCanAccess())throw new Error('A aba Estatística não foi autorizada pelo administrador.');
  if(!teacherOwns(cls,trm))throw new Error('Apenas pode consultar a Estatística das turmas em que é Director de Turma.');
  const key='sge_stats_turma_v2|'+year+'|'+cls+'|'+trm;
  if(typeof window.dbGet==='function'){
@@ -216,6 +218,7 @@ async function computeSelected(classCode,turma){
 async function computeAll(){
  const s=state(),year=String(s.ano||'').trim();
  if(!year)throw new Error('Não foi identificado o ano lectivo activo.');
+ if(!teacherCanAccess())throw new Error('A aba Estatística não foi autorizada pelo administrador.');
  if(typeof window.getAllAlunosAno!=='function'||typeof window.getAllNotasAno!=='function')throw new Error('Os leitores oficiais das Pautas Trimestrais ainda não estão disponíveis.');
  if(typeof window._sgeClassificarAlunoPautaTrimestral!=='function'||typeof window._sgeDiscsPautaTrimestral!=='function')throw new Error('O motor oficial das Pautas Trimestrais ainda não está disponível.');
  const scopeKey=isTeacherUser()?String((window.currentUser||{}).id||'')+'|'+teacherAssignments().map(x=>String(x.classe)+'|'+String(x.turma)).sort().join(','):'all';
