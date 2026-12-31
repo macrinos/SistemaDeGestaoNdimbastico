@@ -2515,8 +2515,16 @@
       const teachers = await resolveTeachers(pkg, map, classCode, group, disciplines, users, configuration.teachers);
       reportProgress('professores resolvidos');
       setMeta(pkg, map, classCode, group, students, disciplines, classLanguageKind, configuration.metadata);
-      const pautaHeader = setFinalPautaHeader(pkg, map, allStudents, classCode, group, window.S.ano, configuration.metadata.shift);
-      reportProgress('cabeçalho da Pauta Final preenchido', 'Pauta Nº ' + pautaHeader.number + ' · Município da Catumbela');
+      let pautaHeader = null;
+      try {
+        pautaHeader = setFinalPautaHeader(pkg, map, allStudents, classCode, group, window.S.ano, configuration.metadata.shift);
+        reportProgress('cabeçalho da Pauta Final preenchido', 'Pauta Nº ' + pautaHeader.number + ' · Município da Catumbela');
+      } catch (headerError) {
+        // O preenchimento do cabeçalho é complementar: nunca deve impedir
+        // a extracção dos alunos, notas, termos e restantes folhas do XLSM.
+        console.warn('[Pauta XLSM] Cabeçalho não actualizado; a geração continuará:', headerError);
+        reportProgress('aviso: cabeçalho da Pauta Final não actualizado', headerError && headerError.message ? headerError.message : String(headerError));
+      }
       reportProgress('metadados escritos');
       const growth = await expandForRoster(pkg, map, students.length);
       reportProgress('estrutura expandida', JSON.stringify(growth));
