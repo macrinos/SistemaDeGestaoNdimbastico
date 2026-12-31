@@ -53,7 +53,7 @@
     ...XLSX_LIB,
     'js/academic-history-matching.js?v=20261222-primeiro-nome-exacto',
     'js/academic-history-xlsm.js',
-    'js/academic-history.js?v=director-terms-mobile-v3-20261231'
+    'js/academic-history.js?v=director-terms-mobile-v4-20261231'
   ];
   const DOCS = ['js/documents-models.js'];
   const YEAR_LIFECYCLE = [...JSZIP_LIB, 'js/academic-year-lifecycle.js?v=local-zip-20261223-v2'];
@@ -80,7 +80,7 @@
     historico: [...XLSX_LIB],
     historicoescolar: [...HISTORY],
     certificados: [...DOCS, ...CERTIFICATES, ...HISTORY],
-    estatistica: [...XLSX_LIB, ...JSZIP_LIB, 'js/statistics-school-report.js?v=statistics-repair-v5-20261230', 'js/statistics-model-78.js?v=statistics-export-official-xlsm-v1-20261229'],
+    estatistica: [...XLSX_LIB, ...JSZIP_LIB, 'js/statistics-school-report.js?v=director-statistics-filter-v6-20261231', 'js/statistics-model-78.js?v=statistics-export-official-xlsm-v1-20261229'],
     definicoes: [...DOCS, ...CERTIFICATE_MODULES],
     users: [...JSZIP_LIB, 'js/utils.js', 'js/sge-user-admin.js?v=credentials-docx-session-recovery-v2-20261228']
   };
