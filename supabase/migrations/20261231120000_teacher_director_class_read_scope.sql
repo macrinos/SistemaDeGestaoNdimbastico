@@ -32,13 +32,13 @@ AS $function$
          (
            (regexp_match(
              assignment.label,
-             '^([789])ª?\\s*(?:Classe\\s*)?([A-R])$',
+             '^([789])ª?\s*(?:Classe\s*)?([A-R])$',
              'i'
            ))[1] = upper(trim(coalesce(p_class, '')))
            AND upper((
              regexp_match(
                assignment.label,
-               '^([789])ª?\\s*(?:Classe\\s*)?([A-R])$',
+               '^([789])ª?\s*(?:Classe\s*)?([A-R])$',
                'i'
              )
            )[2]) = upper(trim(coalesce(p_turma, '')))
@@ -47,13 +47,13 @@ AS $function$
          (
            ('EJA' || (regexp_match(
              assignment.label,
-             '^([12])º?\\s*Ano\\s*EJA\\s*-?\\s*([A-R])$',
+             '^([12])º?\s*Ano\s*EJA\s*-?\s*([A-R])$',
              'i'
            ))[1]) = upper(trim(coalesce(p_class, '')))
            AND upper((
              regexp_match(
                assignment.label,
-               '^([12])º?\\s*Ano\\s*EJA\\s*-?\\s*([A-R])$',
+               '^([12])º?\s*Ano\s*EJA\s*-?\s*([A-R])$',
                'i'
              )
            )[2]) = upper(trim(coalesce(p_turma, '')))
@@ -160,12 +160,12 @@ AS $function$
   director_assignments AS MATERIALIZED (
     SELECT DISTINCT
       COALESCE(
-        (regexp_match(assignment.label, '^([789])ª?\\s*(?:Classe\\s*)?([A-R])$', 'i'))[1],
-        'EJA' || (regexp_match(assignment.label, '^([12])º?\\s*Ano\\s*EJA\\s*-?\\s*([A-R])$', 'i'))[1]
+        (regexp_match(assignment.label, '^([789])ª?\s*(?:Classe\s*)?([A-R])$', 'i'))[1],
+        'EJA' || (regexp_match(assignment.label, '^([12])º?\s*Ano\s*EJA\s*-?\s*([A-R])$', 'i'))[1]
       ) AS classe,
       upper(COALESCE(
-        (regexp_match(assignment.label, '^([789])ª?\\s*(?:Classe\\s*)?([A-R])$', 'i'))[2],
-        (regexp_match(assignment.label, '^([12])º?\\s*Ano\\s*EJA\\s*-?\\s*([A-R])$', 'i'))[2]
+        (regexp_match(assignment.label, '^([789])ª?\s*(?:Classe\s*)?([A-R])$', 'i'))[2],
+        (regexp_match(assignment.label, '^([12])º?\s*Ano\s*EJA\s*-?\s*([A-R])$', 'i'))[2]
       )) AS turma
     FROM public.profiles profile
     JOIN public.teachers roster ON roster.id = 'main'
@@ -181,8 +181,8 @@ AS $function$
       AND profile.teacher_id IS NOT NULL
       AND assignment.teacher_id = profile.teacher_id
       AND (
-        assignment.label ~* '^([789])ª?\\s*(?:Classe\\s*)?([A-R])$'
-        OR assignment.label ~* '^([12])º?\\s*Ano\\s*EJA\\s*-?\\s*([A-R])$'
+        assignment.label ~* '^([789])ª?\s*(?:Classe\s*)?([A-R])$'
+        OR assignment.label ~* '^([12])º?\s*Ano\s*EJA\s*-?\s*([A-R])$'
       )
   ),
   council_assignments AS MATERIALIZED (
