@@ -29,7 +29,7 @@ function canReadTermHistory(student){
   &&typeof window._sgeTeacherCanAccessDirectorTab==='function'
   &&window._sgeTeacherCanAccessDirectorTab('termos')
   &&typeof window._sgeTeacherIsDirectorOfClass==='function'
-  &&window._sgeTeacherIsDirectorOfClass(student.classe,student.turma);
+  &&window._sgeTeacherIsDirectorOfClass(normalizeTermClassCode(student.classe),student.turma);
 }
 function invalidateStudentHistoryCacheForCurrentUser(){
  const userId=String(window.currentUser&&window.currentUser.id||'anonymous').replace(/[^a-zA-Z0-9_-]/g,'_');
