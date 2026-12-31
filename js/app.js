@@ -7947,6 +7947,10 @@ window.salvarEdit = salvarEdit;
 
 // ========== DADOS ==========
 async function loadDados(){
+  if (_sgeIsTeacherUser(currentUser) && !_sgeTeacherCanAccessDirectorTab('dados')) {
+    const denied=$('da-list'); if(denied)denied.innerHTML='<div class="empty"><div class="empty-ico">🔒</div><h3>Acesso negado</h3></div>';
+    return;
+  }
   let alunos = await getAllAlunosAno(); // OPT-1/2
   if (_sgeIsTeacherUser(currentUser)) alunos = _sgeFilterStudentsForDirector(alunos);
   const s=gv('da-search').toLowerCase(), c=gv('da-cls'), t=gv('da-trm');
@@ -9954,8 +9958,8 @@ async function loadPG(){
   const c=gv('pg-cls'), t=gv('pg-trm');
   const cont=$('pg-container');
   if(!c||!t){ cont.innerHTML='<div class="empty"><div class="empty-ico">🗂️</div><h3>Seleccione Classe e Turma</h3></div>'; return; }
-  if (_sgeIsTeacherUser(currentUser) && !_sgeTeacherIsDirectorOfClass(c, t)) {
-    cont.innerHTML='<div class="empty"><div class="empty-ico">🔒</div><h3>Turma não autorizada</h3><p>Apenas pode consultar a Pauta Geral das turmas em que é Director de Turma.</p></div>';
+  if (_sgeIsTeacherUser(currentUser) && (!_sgeTeacherCanAccessDirectorTab('pautageral') || !_sgeTeacherIsDirectorOfClass(c, t))) {
+    cont.innerHTML='<div class="empty"><div class="empty-ico">🔒</div><h3>Turma não autorizada</h3><p>Apenas pode consultar a Pauta Geral das turmas em que é Director de Turma e que lhe foram autorizadas.</p></div>';
     return;
   }
   // Fechar modo edição ao recarregar
@@ -10101,8 +10105,8 @@ async function loadBol(){
   const cont=$('bol-container');
   if(!c||!t){ cont.innerHTML='<div class="empty"><div class="empty-ico">📄</div><h3>Seleccione Classe e Turma</h3></div>'; return; }
   
-  if (_sgeIsTeacherUser(currentUser) && !_sgeTeacherIsDirectorOfClass(c, t)) {
-    cont.innerHTML='<div class="empty"><div class="empty-ico">🔒</div><h3>Acesso negado</h3><p>Apenas o Director de Turma da classe e turma seleccionadas pode aceder.</p></div>';
+  if (_sgeIsTeacherUser(currentUser) && (!_sgeTeacherCanAccessDirectorTab('boletim') || !_sgeTeacherIsDirectorOfClass(c, t))) {
+    cont.innerHTML='<div class="empty"><div class="empty-ico">🔒</div><h3>Acesso negado</h3><p>Apenas o Director de Turma autorizado da classe e turma seleccionadas pode aceder.</p></div>';
     return;
   }
   
