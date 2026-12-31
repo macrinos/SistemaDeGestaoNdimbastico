@@ -16,6 +16,16 @@
     const user=window.currentUser;
     return !!user && [user.role,user.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
   }
+  function isTeacherUser() {
+    const user=window.currentUser||{},roles=[user.role,user.profileRole].map(role=>String(role||'').toLowerCase());
+    return !roles.includes('admin')&&roles.includes('teacher');
+  }
+  function canAccessCertificates() {
+    return isAdminUser() || (isTeacherUser() && typeof window._sgeTeacherCanAccessDirectorTab==='function' && window._sgeTeacherCanAccessDirectorTab('certificados'));
+  }
+  function teacherOwnsStudent(student) {
+    return !isTeacherUser() || !!(student && typeof window._sgeTeacherIsDirectorOfClass==='function' && window._sgeTeacherIsDirectorOfClass(student.classe,student.turma));
+  }
   function state() {
     const s = window.S;
     return typeof s === 'function' ? (s() || {}) : (s || {});
@@ -453,13 +463,14 @@
 
   async function emitDocx(alunoId, options) {
     options = options || {};
-    if (!isAdminUser()) throw new Error('Apenas o administrador pode gerar ou visualizar certificados.');
+    if (!canAccessCertificates()) throw new Error('A emissão de certificados está reservada aos Directores das respectivas turmas.');
     if (!window.JSZip) throw new Error('A biblioteca JSZip não está disponível. Actualize a página e tente novamente.');
     if (typeof window.dbGet !== 'function' || typeof window.calcNotasCiclo !== 'function') {
       throw new Error('O módulo académico ainda não está pronto. Aguarde alguns segundos e tente novamente.');
     }
     const aluno = await window.dbGet('alunos', alunoId);
     if (!aluno) throw new Error('Aluno não encontrado na base de dados local: ' + alunoId);
+    if (!teacherOwnsStudent(aluno)) throw new Error('Apenas pode emitir certificados de alunos das turmas em que é Director de Turma.');
     const isEJA = aluno.classe === 'EJA2';
     if (aluno.classe !== '9' && !isEJA) throw new Error('Os modelos oficiais disponíveis são para a 9.ª Classe e o 2.º Ano EJA.');
     const data = await window.calcNotasCiclo(aluno);
@@ -508,7 +519,7 @@
   }
 
   async function exportarCertificadosLote(alunoIds) {
-    if (!isAdminUser()) throw new Error('Apenas o administrador pode gerar ou visualizar certificados.');
+    if (!canAccessCertificates()) throw new Error('A emissão de certificados está reservada aos Directores das respectivas turmas.');
     if (!window.JSZip) throw new Error('A biblioteca JSZip não está disponível.');
     const ids = Array.from(new Set((alunoIds || []).map(String).filter(Boolean)));
     if (!ids.length) throw new Error('Seleccione pelo menos um aluno.');
@@ -555,6 +566,10 @@
     if (!classe || !turma) {
       if (window.toast) window.toast('Seleccione primeiro uma classe e uma turma.','warning');
       else window.alert('Seleccione primeiro uma classe e uma turma.');
+      return;
+    }
+    if (isTeacherUser() && !(typeof window._sgeTeacherIsDirectorOfClass==='function' && window._sgeTeacherIsDirectorOfClass(classe,turma))) {
+      if (window.toast) window.toast('Só pode exportar certificados da turma em que é Director de Turma.','error');
       return;
     }
     const ids = Array.from(document.querySelectorAll('#cert-lista .cert-aluno-check:checked'))
