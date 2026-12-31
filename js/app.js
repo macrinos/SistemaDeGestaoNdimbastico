@@ -21,6 +21,7 @@ const TOTAL_DISC = 12;
 const DEFAULT_TEACHER_TABS_ACESSO = ['dashboard', 'minipautas', 'boletim'];
 const DEFAULT_TEACHER_TABS_EDICAO = ['minipautas']; // Por padrão, só podem editar mini-pautas
 const ALL_TABS = ['dashboard','matricula','alunos','dados','minipautas','pautastrim','pautageral','conselho','boletim','termos','certificados','historicoescolar','cartao','estatistica','users','definicoes'];
+const DIRECTOR_ONLY_TABS = ['termos','boletim','dados','certificados','pautageral','estatistica'];
 const ALL_BTNS = [
   {id:'btn-print-pt-vetado', label:'Exportar Modelo Excel Vetado (Pauta Trimestral)'},
   {id:'btn-gerar-pauta-xlsm-vetada', label:'Gerar Pauta XLSM Vetada (Pauta Geral)'},
@@ -3997,7 +3998,7 @@ function applyPermissions() {
   }
   const effectiveProfileRoles = [currentUser.profileRole,currentUser.role].map(role=>String(role||'').toLowerCase());
   const isAcademicSecretary = effectiveProfileRoles.some(role=>['chefe_secretaria','secretario_administrativo','secretario_pedagogico'].includes(role));
-  const isTeacher = String(currentUser.profileRole||currentUser.role||'').toLowerCase() === 'teacher';
+  const isTeacher = _sgeIsTeacherUser(currentUser);
   const btnGerirProfessores = document.getElementById('btn-gerir-professores');
   if (btnGerirProfessores) btnGerirProfessores.style.display = isAdmin ? '' : 'none';
 
@@ -4078,14 +4079,13 @@ function applyPermissions() {
 
     // Os perfis de Secretaria podem abrir o Histórico Escolar mesmo mantendo
     // o perfil-base "teacher" usado pelo restante do sistema.
-    // Certificados: acesso exclusivo ao administrador, mesmo para perfis de Secretaria.
-    if (tab === 'certificados' && !isAdmin) {
+    if (tab === 'certificados' && !isAdmin && !(isTeacher && _sgeTeacherCanAccessDirectorTab(tab))) {
       btn.style.display = 'none';
       btn.classList.add('disabled');
       return;
     }
 
-    if (isAcademicSecretary && ['matricula','alunos','dados','historicoescolar','termos'].includes(tab)) {
+    if (isAcademicSecretary && ['matricula','alunos','historicoescolar'].includes(tab)) {
       btn.classList.remove('disabled');
       btn.style.display = '';
       return;
@@ -4099,15 +4099,11 @@ function applyPermissions() {
 
     // Teacher restrictions - use dynamic permissions from BD
     if (isTeacher) {
-      const allowedTabs = getPermTabsAcesso(); // dynamic from BD
-      
-      // controlo and historico always hidden for teachers
       if (tab === 'controlo' || tab === 'historico') {
         btn.style.display = 'none';
         return;
       }
-      
-            if (allowedTabs.includes(tab)) {
+      if (_sgeTeacherCanAccessDirectorTab(tab)) {
         btn.classList.remove('disabled');
         btn.style.display = '';
       } else {
@@ -5620,11 +5616,13 @@ function popClasses(selId,withAll){
   const el=$(selId);if(!el)return;
   const v=el.value;
   el.innerHTML=withAll?'<option value="">Todas</option>':'<option value="">-- Seleccionar --</option>';
-  // Se for professor com classes definidas, mostrar só as suas classes
-  const isTeacher = currentUser && currentUser.role === 'teacher';
-  // Para o conselho de notas, usar conselhoClasse se definida
+  const isTeacher = _sgeIsTeacherUser(currentUser);
+  const directorScoped = ['da-cls','pg-cls','bol-cls','ter-cls','est-cls'].includes(selId);
   let classesFiltradas;
-  if (isTeacher && selId === 'cn-cls' && currentUser.conselhoClasse) {
+  if (isTeacher && directorScoped) {
+    const assigned = _sgeGetTeacherDirectorAssignments().map(x=>x.classe);
+    classesFiltradas = CLASSES_LIST.filter(c=>assigned.includes(_sgeNormalizeDirectorClass(c)));
+  } else if (isTeacher && selId === 'cn-cls' && currentUser.conselhoClasse) {
     classesFiltradas = [currentUser.conselhoClasse];
   } else if (isTeacher && currentUser.classes && currentUser.classes.length > 0) {
     classesFiltradas = CLASSES_LIST.filter(c => currentUser.classes.includes(c));
@@ -5639,11 +5637,15 @@ function popTurmas(selId,withAll){
   const el=$(selId);if(!el)return;
   const v=el.value;
   el.innerHTML=withAll?'<option value="">Todas</option>':'<option value="">-- Seleccionar --</option>';
-  // Se for professor com turmas definidas, mostrar só as suas turmas
-  const isTeacher = currentUser && currentUser.role === 'teacher';
-  // Para o conselho de notas, usar conselhoTurmas se definidas
+  const isTeacher = _sgeIsTeacherUser(currentUser);
+  const directorScoped = ['da-trm','pg-trm','bol-trm','ter-trm','est-trm'].includes(selId);
   let turmasFiltradas;
-  if (isTeacher && selId === 'cn-trm' && currentUser.conselhoTurmas && currentUser.conselhoTurmas.length > 0) {
+  if (isTeacher && directorScoped) {
+    const classBySelector = { 'da-trm':'da-cls','pg-trm':'pg-cls','bol-trm':'bol-cls','ter-trm':'ter-cls','est-trm':'est-cls' };
+    const selectedClass = $(classBySelector[selId])?.value || '';
+    const assignments = _sgeGetTeacherDirectorAssignments().filter(x=>!selectedClass || x.classe===_sgeNormalizeDirectorClass(selectedClass));
+    turmasFiltradas = [...new Set(assignments.map(x=>x.turma))].sort();
+  } else if (isTeacher && selId === 'cn-trm' && currentUser.conselhoTurmas && currentUser.conselhoTurmas.length > 0) {
     turmasFiltradas = TURMAS.filter(t => currentUser.conselhoTurmas.includes(t));
   } else if (isTeacher && currentUser.turmas && currentUser.turmas.length > 0) {
     turmasFiltradas = TURMAS.filter(t => currentUser.turmas.includes(t));
@@ -5680,7 +5682,7 @@ function showTab(name){
   if (!currentUser) return;
   
   const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
-  const isTeacher = currentUser.role === 'teacher';
+  const isTeacher = _sgeIsTeacherUser(currentUser);
   if (name === 'mapafinanceiro' && (!isAdmin || !isVip)) { toast('Mapa Financeiro reservado ao Administrador VIP.','warning'); return; }
   if (name === 'users' && (!isAdmin || !isVip)) {
     toast('A Gestão de Utilizadores está reservada ao Administrador VIP.','warning');
@@ -5702,20 +5704,12 @@ function showTab(name){
     return;
   }
 
-  // Certificados e respectivos documentos são reservados ao administrador.
-  if (name === 'certificados' && !isAdmin) {
-    toast('A aba Certificados está disponível apenas para o administrador.','warning');
-    return;
-  }
-
   // Tabs permitidas para professores — usar permissões dinâmicas da BD
   if (isTeacher && !isAdmin) {
-    const teacherAllowedTabs = getPermTabsAcesso();
-    // Controlo nunca é mostrado para professores
     if (name === 'controlo' || name === 'historico') {
       toast('Acesso negado.','error'); return;
     }
-    if (!teacherAllowedTabs.includes(name)) {
+    if (!_sgeTeacherCanAccessDirectorTab(name)) {
       toast('Sem permissão para aceder a esta secção.', 'warning');
       name = 'dashboard';
     }
@@ -7952,6 +7946,7 @@ window.salvarEdit = salvarEdit;
 // ========== DADOS ==========
 async function loadDados(){
   let alunos = await getAllAlunosAno(); // OPT-1/2
+  if (_sgeIsTeacherUser(currentUser)) alunos = _sgeFilterStudentsForDirector(alunos);
   const s=gv('da-search').toLowerCase(), c=gv('da-cls'), t=gv('da-trm');
   if(s) alunos = alunos.filter(a=>a.nome.toLowerCase().includes(s)||(a.processo||'').includes(s));
   if(c) alunos = alunos.filter(a=>a.classe===c);
@@ -9957,6 +9952,10 @@ async function loadPG(){
   const c=gv('pg-cls'), t=gv('pg-trm');
   const cont=$('pg-container');
   if(!c||!t){ cont.innerHTML='<div class="empty"><div class="empty-ico">🗂️</div><h3>Seleccione Classe e Turma</h3></div>'; return; }
+  if (_sgeIsTeacherUser(currentUser) && !_sgeTeacherIsDirectorOfClass(c, t)) {
+    cont.innerHTML='<div class="empty"><div class="empty-ico">🔒</div><h3>Turma não autorizada</h3><p>Apenas pode consultar a Pauta Geral das turmas em que é Director de Turma.</p></div>';
+    return;
+  }
   // Fechar modo edição ao recarregar
   const barraOld = document.getElementById('rec-edit-barra-pg');
   if (barraOld) barraOld.remove();
@@ -10100,14 +10099,9 @@ async function loadBol(){
   const cont=$('bol-container');
   if(!c||!t){ cont.innerHTML='<div class="empty"><div class="empty-ico">📄</div><h3>Seleccione Classe e Turma</h3></div>'; return; }
   
-  if (currentUser && currentUser.role === 'teacher') {
-    // Comparação normalizada: ignora espaços extra, acentos e capitalização
-    const _normNome = s => (s||'').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
-    const isDirector = (S.directores||[]).some(d => d.classe === c && d.turma === t && _normNome(d.nome) === _normNome(currentUser.nome));
-    if (!isDirector) {
-      cont.innerHTML='<div class="empty"><div class="empty-ico">🔒</div><h3>Acesso negado</h3><p>Apenas o director de turma pode aceder.</p></div>';
-      return;
-    }
+  if (_sgeIsTeacherUser(currentUser) && !_sgeTeacherIsDirectorOfClass(c, t)) {
+    cont.innerHTML='<div class="empty"><div class="empty-ico">🔒</div><h3>Acesso negado</h3><p>Apenas o Director de Turma da classe e turma seleccionadas pode aceder.</p></div>';
+    return;
   }
   
   let alunos = await getAllAlunosAno();
@@ -10189,13 +10183,12 @@ async function loadBol(){
 // ========== TERMOS ==========
 async function loadTermos(){
   _terAidAtivo = null; // Não reutilizar um aluno de uma filtragem anterior.
-  // Verificar permissão
-  if (currentUser && currentUser.role === 'teacher') {
-    toast('Acesso negado. Apenas administradores podem acessar Termos de Frequência.', 'error');
+  if (_sgeIsTeacherUser(currentUser) && !_sgeTeacherCanAccessDirectorTab('termos')) {
+    toast('Acesso negado. Os Termos de Frequência estão reservados aos Directores das respectivas turmas.', 'error');
     return;
   }
-  
   let alunos = await getAllAlunosAno();
+  if (_sgeIsTeacherUser(currentUser)) alunos = _sgeFilterStudentsForDirector(alunos);
   const s=gv('ter-search').toLowerCase(), c=gv('ter-cls'), t=gv('ter-trm');
   if(s) alunos = alunos.filter(a=>a.nome.toLowerCase().includes(s)||(a.processo||'').includes(s));
   if(c) alunos = alunos.filter(a=>a.classe===c);
@@ -10224,6 +10217,10 @@ async function loadTermos(){
 async function previewTermo(aid, modoEdicao){
   _terAidAtivo = aid; // Guardar para o botão "Editar Termo"
   const a = await dbGet('alunos',aid); if(!a) return;
+  if (_sgeIsTeacherUser(currentUser) && !_sgeTeacherIsDirectorOfClass(a.classe, a.turma)) {
+    toast('Acesso negado. Este aluno não pertence a uma turma da sua Direcção de Turma.', 'error');
+    return;
+  }
   await _sgeExigirDecisoesConselhoActualizadas(S.ano);
   const isNoite = a.periodo==='Noite';
   const clsOrdem = isNoite?['EJA1','EJA2']:['7','8','9'];
@@ -15741,6 +15738,59 @@ function getPermTabsAcesso() {
   return [...DEFAULT_TEACHER_TABS_ACESSO];
 }
 
+function _sgeIsTeacherUser(user) {
+  if (!user) return false;
+  const roles = [user.role, user.profileRole].map(role => String(role || '').toLowerCase());
+  if (roles.includes('admin')) return false;
+  return roles.includes('teacher');
+}
+function _sgeNormalizeDirectorClass(value) {
+  const raw = String(value || '').trim().toUpperCase();
+  const match = raw.match(/^(?:([789])(?:ª|A)?|EJA\s*([12])|([12])º?\s*ANO\s*EJA)$/);
+  if (!match) return raw;
+  return match[1] || ('EJA' + (match[2] || match[3]));
+}
+function _sgeNormalizeDirectorName(value) {
+  return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+function _sgeGetTeacherDirectorAssignments(user) {
+  const target = user || currentUser;
+  if (!_sgeIsTeacherUser(target)) return [];
+  const id = String(target.id || '');
+  const name = _sgeNormalizeDirectorName(target.nome);
+  return (Array.isArray(S.directores) ? S.directores : []).filter(item => {
+    if (!item || !String(item.classe || '').trim() || !String(item.turma || '').trim()) return false;
+    const assignedId = String(item.professorId || item.professor_id || '').trim();
+    if (assignedId) return !!id && assignedId === id;
+    return !!name && _sgeNormalizeDirectorName(item.nome) === name;
+  }).map(item => ({
+    classe: _sgeNormalizeDirectorClass(item.classe),
+    turma: String(item.turma || '').trim().toUpperCase()
+  }));
+}
+function _sgeTeacherIsDirectorOfClass(classe, turma, user) {
+  const wantedClass = _sgeNormalizeDirectorClass(classe);
+  const wantedTurma = String(turma || '').trim().toUpperCase();
+  if (!wantedClass || !wantedTurma) return false;
+  return _sgeGetTeacherDirectorAssignments(user).some(item => item.classe === wantedClass && item.turma === wantedTurma);
+}
+function _sgeTeacherCanAccessDirectorTab(tab, user) {
+  const target = user || currentUser;
+  if (!_sgeIsTeacherUser(target)) return true;
+  if (!getPermTabsAcesso().includes(tab)) return false;
+  return !DIRECTOR_ONLY_TABS.includes(tab) || _sgeGetTeacherDirectorAssignments(target).length > 0;
+}
+function _sgeFilterStudentsForDirector(students, user) {
+  if (!_sgeIsTeacherUser(user || currentUser)) return Array.isArray(students) ? students : [];
+  return (Array.isArray(students) ? students : []).filter(student =>
+    _sgeTeacherIsDirectorOfClass(student && student.classe, student && student.turma, user)
+  );
+}
+window._sgeGetTeacherDirectorAssignments = _sgeGetTeacherDirectorAssignments;
+window._sgeTeacherIsDirectorOfClass = _sgeTeacherIsDirectorOfClass;
+window._sgeTeacherCanAccessDirectorTab = _sgeTeacherCanAccessDirectorTab;
+window._sgeFilterStudentsForDirector = _sgeFilterStudentsForDirector;
+
 function getPermTabsEdicao() {
   try {
     const raw = localStorage.getItem(window._sgeProjectStorageKey('sge_adm_permissoes_tabs_edicao'));
@@ -16201,7 +16251,7 @@ function setupPermissoesListener() {
 
 // Função melhorada para aplicar permissões ao professor
 function aplicarPermissoesParaProfessor() {
-  if (!currentUser || currentUser.role !== 'teacher') return;
+  if (!_sgeIsTeacherUser(currentUser)) return;
   
   const permTabs = getPermTabsAcesso();
   const permBtns = getPermBtns();
@@ -16211,7 +16261,7 @@ function aplicarPermissoesParaProfessor() {
   // 1. Esconder/mostrar abas na navegação lateral.
   document.querySelectorAll('.nav-btn[data-tab]').forEach(btn => {
     const tab = btn.dataset.tab;
-    const permitido = !['controlo','historico','users','definicoes'].includes(tab) && permTabs.includes(tab);
+    const permitido = !['controlo','historico','users','definicoes'].includes(tab) && _sgeTeacherCanAccessDirectorTab(tab);
     btn.style.display = permitido ? '' : 'none';
     btn.classList.toggle('disabled', !permitido);
   });
@@ -16230,7 +16280,7 @@ function aplicarPermissoesParaProfessor() {
   document.querySelectorAll('#mobile-bottom-nav .mob-nav-btn[data-mob-tab]').forEach(btn => {
     const tab = btn.dataset.mobTab;
     if (tab === '__menu__') { btn.style.display = ''; return; }
-    const permitido = permTabs.includes(tab);
+    const permitido = _sgeTeacherCanAccessDirectorTab(tab);
     btn.style.display = permitido ? '' : 'none';
     btn.disabled = !permitido;
   });
@@ -16240,7 +16290,7 @@ function aplicarPermissoesParaProfessor() {
   const activePane = document.querySelector('.tab-pane.active');
   const activeTab = activePane ? activePane.id.replace('tab-', '') : '';
   if (activeTab && activeTab !== 'dashboard' &&
-      (!permTabs.includes(activeTab) || ['controlo','historico','users','definicoes'].includes(activeTab))) {
+      (!_sgeTeacherCanAccessDirectorTab(activeTab) || ['controlo','historico','users','definicoes'].includes(activeTab))) {
     if (typeof showTab === 'function') showTab('dashboard');
   }
   
@@ -16317,7 +16367,7 @@ function aplicarPermissoesParaProfessor() {
 
   // Repopular selectores de classe com as classes atribuídas a este professor
   const clsSels = ['mp-cls','pt-cls','pg-cls','cn-cls','bol-cls','ter-cls','cart-cls','est-cls','al-cls','da-cls','cf-cls','pst-cls','pl-cls'];
-  clsSels.forEach(id => popClasses(id, ['al-cls','da-cls','ter-cls','cart-cls','est-cls','cf-cls'].includes(id)));
+  clsSels.forEach(id => popClasses(id, ['al-cls','da-cls','cart-cls','est-cls','cf-cls'].includes(id)));
   popDiscs('mp-dis');
 }
 
