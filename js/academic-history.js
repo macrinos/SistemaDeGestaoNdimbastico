@@ -1251,7 +1251,11 @@ async function getTermData(student){
  try{
   const refreshOnline=typeof navigator!=='undefined'&&navigator.onLine!==false;
   history=await getStudentHistory(student.id,refreshOnline?{force:true,fallbackToCache:true}:undefined);
- }catch(error){console.warn('[Histórico Escolar] Migração ainda indisponível; manter dados actuais.',error);return {students:[],notes:[],blockedTransfers:[]};}
+ }catch(error){
+  console.error('[Histórico Escolar] Falha ao consultar o histórico necessário para os Termos de Frequência:',error);
+  toast('Não foi possível carregar o histórico das classes anteriores. Verifique a ligação e as permissões da conta. Detalhe: '+String(error&&error.message||error),'error');
+  return {students:[],notes:[],blockedTransfers:[],historyLoadError:String(error&&error.message||error)};
+ }
  const classes=student.classe==='EJA2'?['EJA1']:student.classe==='9'?['7','8']:student.classe==='8'?['7']:[];
  const selected=classes.map(cl=>chooseEnrollment(history,cl)).filter(Boolean);
  const students=[],notes=[],blockedTransfers=[];
