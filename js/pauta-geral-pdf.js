@@ -556,11 +556,13 @@
     if(!user||(user.role!=='admin'&&!(user.role==='teacher'&&window.SGEFinancialMap&&window.SGEFinancialMap.canExport('normal')))){
       window.toast?.('A exportação da Pauta Geral normal não está autorizada pelo Administrador VIP.','error');return;
     }
+    if(user.role==='teacher'&&!(window._sgeTeacherCanAccessDirectorTab&&window._sgeTeacherCanAccessDirectorTab('pautageral'))){window.toast?.('A Pauta Geral não foi autorizada pelo administrador.','error');return;}
     const btn=$('btn-pg-pdf'),oldNumber=window.S?.pautaNumero;
     if(btn)btn.disabled=true;
     try{
       await loadPdfLibraries(false);
       const group=await currentGroup(),groups=allGroups(await window.getAllAlunosAno());
+      if(user.role==='teacher'&&!(window._sgeTeacherIsDirectorOfClass&&window._sgeTeacherIsDirectorOfClass(group.classe,group.turma)))throw new Error('Só pode exportar a Pauta Geral da turma em que é Director de Turma.');
       const sequence=sequenceGroups(groups).get(group.classe+'\u0000'+group.turma);
       if(!sequence)throw new Error('Não foi possível determinar o número sequencial desta pauta.');
       const year=String(window.S?.ano||'').trim();
@@ -580,13 +582,15 @@
     if(!user||(user.role!=='admin'&&!(user.role==='teacher'&&window.SGEFinancialMap&&window.SGEFinancialMap.canExport('normal')))){
       window.toast?.('A exportação das Pautas Gerais normais não está autorizada pelo Administrador VIP.','error');return;
     }
+    if(user.role==='teacher'&&!(window._sgeTeacherCanAccessDirectorTab&&window._sgeTeacherCanAccessDirectorTab('pautageral'))){window.toast?.('A Pauta Geral não foi autorizada pelo administrador.','error');return;}
     const btn=$('btn-pg-pdf-all'),c=$('pg-cls'),t=$('pg-trm');
     const oldC=c?.value||'',oldT=t?.value||'',oldNumber=window.S?.pautaNumero;
     if(btn)btn.disabled=true;
     try{
       await loadPdfLibraries(true);
-      const groups=allGroups(await window.getAllAlunosAno());
-      if(!groups.length)throw new Error('Não existem alunos activos para gerar pautas.');
+      let groups=allGroups(await window.getAllAlunosAno());
+      if(user.role==='teacher')groups=groups.filter(group=>window._sgeTeacherIsDirectorOfClass&&window._sgeTeacherIsDirectorOfClass(group.classe,group.turma));
+      if(!groups.length)throw new Error('Não existem turmas de Direcção autorizadas para gerar pautas.');
       const sequences=sequenceGroups(groups),year=String(window.S?.ano||'').trim();
       if(!year)throw new Error('O ano lectivo activo não está definido.');
       await window._sgeExigirDecisoesConselhoActualizadas?.(year);
