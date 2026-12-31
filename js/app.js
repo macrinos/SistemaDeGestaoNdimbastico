@@ -3568,6 +3568,8 @@ async function _sgeRestrictTeacherLocalCache(){
  if(!currentUser||currentUser.role!=='teacher')return;
  await ensureDB();
  const assignments=Array.isArray(currentUser.teacherAssignments)?currentUser.teacherAssignments:[];
+  const directorAssignments=_sgeGetTeacherDirectorAssignments(currentUser);
+  const directorPairs=new Set(directorAssignments.map(x=>String(_sgeNormalizeClass(x.classe))+'_'+String(x.turma||'').toUpperCase()));
  // Se o âmbito de docência mudou, a marca de cache completa deixa de ser válida:
  // a próxima sincronização verifica os novos alunos/notas visíveis por RLS.
  try{
@@ -3577,7 +3579,7 @@ async function _sgeRestrictTeacherLocalCache(){
    String(x.classe||''),
    String(x.turma||'').toUpperCase(),
    _sgeCanonicalDisc(x.disciplina)
-  ].join('_')).sort().join('|');
+  ].join('_')).concat([...directorPairs].map(pair=>'DT_'+pair)).sort().join('|');
   if(localStorage.getItem(scopeKey)!==scopeSignature){
    const cursorPrefix=window._sgeProjectStorageKey('sge_sync_change_cursor') + '_'+uid+'_';
    for(let i=localStorage.length-1;i>=0;i--){
@@ -3597,7 +3599,8 @@ async function _sgeRestrictTeacherLocalCache(){
   if(!allowedDisciplinesByPair.has(pair))allowedDisciplinesByPair.set(pair,new Set());
   allowedDisciplinesByPair.get(pair).add(_sgeCanonicalDisc(x.disciplina));
  });
- const removerLote=async(store,ids)=>{
+ directorPairs.forEach(pair=>allowedPairs.add(pair));
+  const removerLote=async(store,ids)=>{
   if(!ids.length)return;
   await new Promise((resolve,reject)=>{
    let transaction;
@@ -3627,7 +3630,7 @@ async function _sgeRestrictTeacherLocalCache(){
   if(!student){if(n&&n.id!==undefined)notasRemover.push(n.id);continue;}
   const pair=String(_sgeNormalizeClass(student.classe))+'_'+String(student.turma||'').toUpperCase();
   const allowedDisciplines=allowedDisciplinesByPair.get(pair);
-  const allowed=!!(allowedDisciplines&&allowedDisciplines.has(_sgeCanonicalDisc(n.disciplina)));
+  const allowed=directorPairs.has(pair)||!!(allowedDisciplines&&allowedDisciplines.has(_sgeCanonicalDisc(n.disciplina)));
   if(!allowed&&n&&n.id!==undefined)notasRemover.push(n.id);
  }
  await removerLote('notas',notasRemover);
