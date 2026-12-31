@@ -15824,7 +15824,7 @@ function _sgeIsTeacherUser(user) {
 }
 function _sgeNormalizeDirectorClass(value) {
   const raw = String(value || '').trim().toUpperCase();
-  const match = raw.match(/^(?:([789])(?:ª|A)?|EJA\s*([12])|([12])º?\s*ANO\s*EJA)$/);
+  const match = raw.match(/^(?:([789])(?:ª|A)?(?:\s*CLASSE)?|EJA\s*([12])|([12])º?\s*ANO\s*EJA)$/);
   if (!match) return raw;
   return match[1] || ('EJA' + (match[2] || match[3]));
 }
