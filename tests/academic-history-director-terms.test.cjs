@@ -40,7 +40,9 @@ test('consultas e materialização mantêm o campo da matrícula histórica',()=
  assert.doesNotMatch(history,/foreign_language,director_name,attempt_number/);
  assert.match(history,/_historicoEnrollment:e/);
  assert.match(history,/function invalidateStudentHistoryCache\(\)/);
- assert.match(history,/refreshOnline\?\{force:true,fallbackToCache:true\}:undefined/);
+ assert.match(history,/getStudentHistory\(student\.id,\{force:true,fallbackToCache:true\}\)/);
+ assert.doesNotMatch(history.slice(history.indexOf('async function getTermData'),history.indexOf('async function saveManualTermData')),/navigator\.onLine/);
+ assert.match(history,/normalizeTermClassCode\(student\.classe\)/);
  assert.match(history,/fallbackToCache=force&&/);
  assert.match(history,/if\(fallbackRecords\)return fallbackRecords/);
  assert.match(history,/if\(force&&fallbackToCache\)fallbackRecords=local\.records/);
