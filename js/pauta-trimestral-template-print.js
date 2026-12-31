@@ -457,7 +457,7 @@
     for(const ref of new Set(refs)){
       const cell=getCell(ref);if(!cell)throw new Error('Não foi possível localizar a célula '+ref+' para aplicar negrito.');
       const baseId=Number(cell.getAttribute('s')||0),baseXf=xfs.children[baseId];if(!baseXf)throw new Error('Estilo base inválido na célula '+ref+'.');
-      let styleId=cache.get(baseId);
+      let styleId=cache.styles.get('bold:'+baseId);
       if(styleId===undefined){
         const fontId=Number(baseXf.getAttribute('fontId')||0),originalFont=fonts.children[fontId];if(!originalFont)throw new Error('Fonte base inválida na célula '+ref+'.');
         let boldFontId=fontId;
@@ -466,7 +466,7 @@
           boldFontId=cache.fonts.get(fontKey);
           if(boldFontId===undefined){const nextFont=originalFont.cloneNode(true),boldNode=stylesDoc.createElementNS(NS,'b'),before=Array.from(nextFont.children).find(node=>['i','strike','outline','shadow','condense','extend','color','sz','u','vertAlign','scheme'].includes(node.localName));nextFont.insertBefore(boldNode,before||null);boldFontId=fonts.children.length;fonts.appendChild(nextFont);fonts.setAttribute('count',String(fonts.children.length));cache.fonts.set(fontKey,boldFontId);}
         }
-        const nextXf=baseXf.cloneNode(true);nextXf.setAttribute('fontId',String(boldFontId));nextXf.setAttribute('applyFont','1');styleId=xfs.children.length;xfs.appendChild(nextXf);xfs.setAttribute('count',String(xfs.children.length));cache.set(baseId,styleId);
+        const nextXf=baseXf.cloneNode(true);nextXf.setAttribute('fontId',String(boldFontId));nextXf.setAttribute('applyFont','1');styleId=xfs.children.length;xfs.appendChild(nextXf);xfs.setAttribute('count',String(xfs.children.length));cache.styles.set('bold:'+baseId,styleId);
       }
       cell.setAttribute('s',String(styleId));
       const applied=xfs.children[styleId],appliedFont=fonts.children[Number(applied.getAttribute('fontId')||0)];
@@ -615,7 +615,7 @@
     Object.entries(overrides).forEach(([ref,value])=>setXlsxCell(template.sheetDoc,ref,value,template));
     stripConditionalFormatting(template.sheetDoc);
     applyNoteCellStyles(template.sheetDoc,template.stylesDoc,negativeRefs,template,styleCache,'FFFF0000',true);
-    applyNoteCellStyles(template.sheetDoc,template.stylesDoc,positiveRefs,template,styleCache,'FF0000FF',true);applyCellBoldStyles(template.sheetDoc,template.stylesDoc,boldRefs, {fonts:styleCache.fonts, get:ref=>styleCache.styles.get(ref), set:(ref,value)=>styleCache.styles.set(ref,value)});applyNoteCellStyles(template.sheetDoc,template.stylesDoc,statusBlueRefs,template,styleCache,'FF0000FF',true);applyNoteCellStyles(template.sheetDoc,template.stylesDoc,statusRedRefs,template,styleCache,'FFFF0000',true);applyNoteCellStyles(template.sheetDoc,template.stylesDoc,mftBlueRefs,template,styleCache,'FF0000FF',true);applyNoteCellStyles(template.sheetDoc,template.stylesDoc,mftRedRefs,template,styleCache,'FFFF0000',true);
+    applyNoteCellStyles(template.sheetDoc,template.stylesDoc,positiveRefs,template,styleCache,'FF0000FF',true);applyCellBoldStyles(template.sheetDoc,template.stylesDoc,boldRefs, styleCache);applyNoteCellStyles(template.sheetDoc,template.stylesDoc,statusBlueRefs,template,styleCache,'FF0000FF',true);applyNoteCellStyles(template.sheetDoc,template.stylesDoc,statusRedRefs,template,styleCache,'FFFF0000',true);applyNoteCellStyles(template.sheetDoc,template.stylesDoc,mftBlueRefs,template,styleCache,'FF0000FF',true);applyNoteCellStyles(template.sheetDoc,template.stylesDoc,mftRedRefs,template,styleCache,'FFFF0000',true);
     applyCellHorizontalAlignment(template.sheetDoc,template.stylesDoc,['B'+(80+extraRows)],new Map());
     applyWorksheetMerges(template.sheetDoc,template.merges);
     applyCellHorizontalAlignment(template.sheetDoc,template.stylesDoc,['A7'],new Map());
