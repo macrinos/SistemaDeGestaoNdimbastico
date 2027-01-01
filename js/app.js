@@ -11306,9 +11306,17 @@ function _imprimirQuadroHonra() {
     thead th{background:#1d4ed8;color:#fff;padding:8px 6px;font-size:11px;text-align:center;border:1px solid #1d4ed8;white-space:nowrap}
     thead th.nome{text-align:left}
     tbody tr:hover{background:#eff6ff}
+    /* A tipografia e o espaçamento são ajustados pela quantidade de alunos
+       e pela altura útil da página, sem dividir uma linha de aluno. */
+    table{table-layout:auto}
+    tbody tr{break-inside:avoid;page-break-inside:avoid}
+    tbody td{font-size:var(--honra-font,12px)!important;padding:var(--honra-pad-y,5px) var(--honra-pad-x,8px)!important;line-height:1.25}
+    tbody td:nth-child(3){white-space:nowrap}
+    thead th{font-size:calc(var(--honra-font,12px)*.78)!important}
+    .assinatura{break-inside:avoid;page-break-inside:avoid}
     .rodape{margin-top:24px;text-align:center;font-size:9px;color:#aaa;border-top:1px solid #e5e7eb;padding-top:8px}
     @media print{
-      body{padding:8mm 12mm}
+      body{padding:0}
       @page{margin:8mm 12mm}
     }
   </style>
@@ -11335,7 +11343,30 @@ function _imprimirQuadroHonra() {
     <tbody>${rows}</tbody>
   </table>
   <div class="assinatura" style="margin:48px auto 0;text-align:center;page-break-inside:avoid;font-size:12px;line-height:1.8"><div style="font-weight:700">O Director do Colégio</div><div style="margin:8px auto 2px;letter-spacing:1px">________________________________________</div><div style="font-weight:700">Dr. Fernando César</div></div>
-  <script>window.onload=function(){setTimeout(function(){window.print()},300)}<\/script>
+  <script>
+    window.onload=function(){
+      setTimeout(function(){
+        var root=document.documentElement;
+        var font=12, maxFont=26, padY=5, maxPadY=18;
+        var target=260*96/25.4;
+        var body=document.body;
+        // Aumentar primeiro a letra; só depois aumentar o espaço vertical
+        // das linhas. Assim, um único aluno não é empurrado para outra página.
+        root.style.setProperty('--honra-font',font+'px');
+        root.style.setProperty('--honra-pad-y',padY+'px');
+        root.style.setProperty('--honra-pad-x','8px');
+        while(body.scrollHeight<target && font<maxFont){
+          font=Math.min(maxFont,font+0.5);
+          root.style.setProperty('--honra-font',font+'px');
+        }
+        while(body.scrollHeight<target && padY<maxPadY){
+          padY=Math.min(maxPadY,padY+1);
+          root.style.setProperty('--honra-pad-y',padY+'px');
+        }
+        window.print();
+      },350);
+    };
+  <\/script>
   </body></html>`;
 
   const win = window.open('','_blank','width=900,height=700');
