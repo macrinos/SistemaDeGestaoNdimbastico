@@ -11363,6 +11363,19 @@ function _imprimirQuadroHonra() {
           padY=Math.min(maxPadY,padY+1);
           root.style.setProperty('--honra-pad-y',padY+'px');
         }
+        // Se ainda houver espaço, distribuí-lo pelas linhas existentes.
+        // Uma lista curta (incluindo um único aluno) ocupa assim a folha
+        // sem criar linhas artificiais nem dividir o registo entre páginas.
+        var rows=Array.prototype.slice.call(document.querySelectorAll('tbody tr'));
+        var remaining=target-body.scrollHeight;
+        if(remaining>1 && rows.length && body.scrollHeight<=target){
+          var extra=remaining/rows.length;
+          rows.forEach(function(row){
+            row.style.height=(row.getBoundingClientRect().height+extra)+'px';
+            row.style.pageBreakInside='avoid';
+            row.style.breakInside='avoid';
+          });
+        }
         window.print();
       },350);
     };
