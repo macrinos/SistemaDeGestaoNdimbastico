@@ -11171,6 +11171,12 @@ async function loadHonra(alunos,notas){
   const cont=$('honra-container');
   const tri=honraTri;
 
+  // O Quadro de Honra é global: não depende da classe/turma seleccionada
+  // na área de Estatística. Recolher todos os alunos do ano lectivo activo
+  // e as respectivas notas, mantendo os filtros apenas nas restantes estatísticas.
+  alunos = await getAllAlunosAno();
+  notas = (await Promise.all(alunos.map(a=>dbByIdx('notas','aid',a.id)))).flat();
+
   // Calcular nº de ordem de cada aluno na sua turma
   const turmasMap = new Map();
   alunos.forEach(a => {
