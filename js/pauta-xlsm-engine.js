@@ -2149,7 +2149,9 @@
       const type = cell.getAttribute('t');
       if (type === 's') return sharedStrings[Number(nodeText(cell))] || '';
       if (type === 'inlineStr') return Array.from(cell.getElementsByTagNameNS(MAIN_NS, 't')).map(node => node.textContent || '').join('');
-      return nodeText(cell);
+      const formula = firstByName(cell, 'f');
+      // O cabeçalho pode ser uma fórmula concatenada sem valor em cache.
+      return formula ? formula.textContent || '' : nodeText(cell);
     };
     const matches = [];
     for (const row of rows) {
@@ -2185,7 +2187,21 @@
     const number = getPautaNumber(allStudents, classCode, group, selectedShift);
     const pautaText = 'PAUTA Nº ' + number + ' / ' + String(year || '');
     const municipalityText = 'MUNICÍPIO DA CATUMBELA';
-    if (pauta.ref === municipality.ref) {
+    const pautaCell = getCell(doc, pauta.ref);
+    const pautaFormula = firstByName(pautaCell, 'f');
+    if (pautaFormula) {
+      // Preservar a fórmula oficial e alterar somente o número literal:
+      // ="PAUTA Nº 1 / "&Início!$C$7&" ... MUNICÍPIO DA "&MAIÚSCULAS(Início!$L$2)
+      const formula = pautaFormula.textContent || '';
+      const updatedFormula = formula.replace(
+        /("PAUTA\\s*N\\.?\\s*[º°o]\\s*)\\d+(\\s*\\/\\s*")/i,
+        (match, before, after) => before + number + after
+      );
+      if (updatedFormula === formula) {
+        throw new Error('A fórmula do cabeçalho foi localizada, mas o número literal da pauta não pôde ser actualizado.');
+      }
+      pautaFormula.textContent = updatedFormula;
+    } else     if (pauta.ref === municipality.ref) {
       const pautaMatch = /PAUTA\s*N\.?\s*[º°o][\s\S]*?(?=MUNIC[IÍ]PIO\s+D)/i.exec(pauta.value);
       const municipalityMatch = /MUNIC[IÍ]PIO\s+D[\s\S]*$/i.exec(pauta.value);
       if (!pautaMatch || !municipalityMatch) {
