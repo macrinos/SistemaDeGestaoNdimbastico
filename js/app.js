@@ -11196,9 +11196,9 @@ async function loadHonra(alunos,notas){
       tot += (v !== null ? v : 0);
     });
     return { a, avg: Math.round(tot/12*100)/100 };
-  }).filter(x=>x.avg>=15).sort((a,b)=>b.avg-a.avg);
+  }).filter(x=>Math.round(x.avg)>=16).sort((a,b)=>b.avg-a.avg);
 
-  if(!m.length){ cont.innerHTML='<div class="empty" style="grid-column:1/-1"><div class="empty-ico">🏆</div><h3>Nenhum aluno com média ≥ 15</h3></div>'; return; }
+  if(!m.length){ cont.innerHTML='<div class="empty" style="grid-column:1/-1"><div class="empty-ico">🏆</div><h3>Nenhum aluno com média ≥ 16</h3></div>'; return; }
 
   cont.innerHTML=m.map((it,i)=>{
     const rc=i===0?'hr-g':i===1?'hr-s':i===2?'hr-b':'hr-o';
@@ -11285,7 +11285,7 @@ function _imprimirQuadroHonra() {
     <div style="font-size:10px;color:#555;margin-top:3px">Ano Lectivo ${anoLect}</div>
   </div>
   <div class="titulo">🏆 QUADRO DE HONRA</div>
-  <div class="sub-wrap"><div class="subtitulo">📅 ${triLabel} &nbsp;·&nbsp; Alunos com Média ≥ 15 valores &nbsp;·&nbsp; Total: ${lista.length} aluno(s)</div></div>
+  <div class="sub-wrap"><div class="subtitulo">📅 ${triLabel} &nbsp;·&nbsp; Alunos com Média ≥ 16 valores &nbsp;·&nbsp; Total: ${lista.length} aluno(s)</div></div>
   <table>
     <thead><tr>
       <th style="width:36px">Pos.</th>
