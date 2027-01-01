@@ -10806,7 +10806,7 @@ async function loadEst(options){
     :(await getAllAlunosAno()).filter(a=>String(a.classe||'')===String(c)&&String(a.turma||'')===String(t));
   if(!alunos.length){
     window._estDataAtual=null;
-    ['est-tbody','est-dis-tbody','est-risco-lista','est-progress-bars','honra-container'].forEach(id=>{
+    ['est-tbody','est-dis-tbody','est-risco-lista','est-progress-bars'].forEach(id=>{
       const el=$(id); if(el) el.innerHTML='<div class="empty"><div class="empty-ico">📊</div><h3>Nenhum aluno encontrado</h3></div>';
     });
     ['kpi-total','kpi-taxa-ap','kpi-media','kpi-disc-crit'].forEach(id=>{ const el=$(id); if(el) el.textContent='—'; });
