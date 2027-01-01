@@ -2194,7 +2194,7 @@
       // ="PAUTA Nº 1 / "&Início!$C$7&" ... MUNICÍPIO DA "&MAIÚSCULAS(Início!$L$2)
       const formula = pautaFormula.textContent || '';
       const updatedFormula = formula.replace(
-        /("PAUTA\\s*N\\.?\\s*[º°o]\\s*)\\d+(\\s*\\/\\s*")/i,
+        /("PAUTA\s*N\.?\s*[º°o]\s*)\d+(\s*\/\s*")/i,
         (match, before, after) => before + number + after
       );
       if (updatedFormula === formula) {
