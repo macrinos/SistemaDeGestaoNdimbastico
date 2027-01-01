@@ -11195,12 +11195,17 @@ async function loadHonra(alunos,notas){
     if (!turmasMap.has(key)) turmasMap.set(key, []);
     turmasMap.get(key).push(a);
   });
-  turmasMap.forEach((lista,key) => turmasMap.set(key, window.sgeOrdenarAlunosPorLista(lista)));
-  // Atribuir nOrdem
+  // Ordenar cada turma uma única vez e criar um índice de posições.
+  // Evita executar findIndex para cada aluno (custo quadrático em turmas grandes).
+  const ordemPorAluno = new Map();
+  turmasMap.forEach((lista,key) => {
+    const ordenados = window.sgeOrdenarAlunosPorLista(lista);
+    turmasMap.set(key, ordenados);
+    ordenados.forEach((aluno,index) => ordemPorAluno.set(String(aluno.id), index + 1));
+  });
+  // Atribuir nOrdem em tempo constante por aluno.
   alunos.forEach(a => {
-    const key = a.classe + '_' + a.turma;
-    const lista = turmasMap.get(key) || [];
-    a._nOrdemTurma = lista.findIndex(x=>x.id===a.id) + 1;
+    a._nOrdemTurma = ordemPorAluno.get(String(a.id)) || 0;
   });
 
   const m=alunos.map((a)=>{
