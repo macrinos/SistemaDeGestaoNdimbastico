@@ -802,17 +802,22 @@ function init(){
  document.addEventListener('click',handleExport,true);
  const classFilter=$('est-cls'),turmaFilter=$('est-trm');
  if(classFilter&&classFilter.options.length)classFilter.options[0].textContent='Seleccione a classe';
+ classFilter?.addEventListener('focus',()=>{
+  ensureFilterOptions().catch(error=>setPersistStatus('⚠️ '+(error.message||error),false));
+ },{once:true});
  if(turmaFilter&&turmaFilter.options.length)turmaFilter.options[0].textContent='Seleccione a turma';
  classFilter?.addEventListener('change',()=>{
    if(turmaFilter){turmaFilter.value='';}
    lastRenderedKey='';
-   ensureFilterOptions().then(()=>render()).catch(error=>setPersistStatus('⚠️ '+(error.message||error),false));
+   ensureFilterOptions().then(async()=>{
+    if(classFilter?.value&&turmaFilter?.value&&typeof window.loadEst==='function')await window.loadEst();
+    await render();
+   }).catch(error=>setPersistStatus('⚠️ '+(error.message||error),false));
   });
   turmaFilter?.addEventListener('change',async()=>{
   lastRenderedKey='';
   const key='sge_stats_turma_v2|'+String(state().ano||'')+'|'+String(classFilter?.value||'')+'|'+String(turmaFilter?.value||'');
-  const cached=typeof window.dbGet==='function'?await window.dbGet('cfg',key):null;
-  if(!cached&&typeof window.loadEst==='function')await window.loadEst();
+  if(typeof window.loadEst==='function')await window.loadEst();
   await render();
  });
  $('est-tri')?.addEventListener('change',()=>setTimeout(render,250));
