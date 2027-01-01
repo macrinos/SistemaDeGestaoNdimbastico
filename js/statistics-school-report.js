@@ -318,7 +318,7 @@ function renderGroups(data){
  const group={statistics};
  const first=statistics.filter(x=>x.tri===1||x.tri===2),third=statistics.filter(x=>x.tri===3);
  const classes=new Set(data.groups.map(g=>g.classCode));
- host.innerHTML='<section class="sge-stat-turma"><div class="sge-stat-turma-title">ESTATÍSTICA GERAL DA ESCOLA · '+classes.size+' classes · '+data.groups.length+' turmas · '+allStudents.length+' alunos</div>'+
+ host.innerHTML='<section class="sge-stat-turma"><div class="sge-stat-turma-title">ESTATÍSTICA · '+classes.size+' classe(s) · '+data.groups.length+' turma(s) · '+allStudents.length+' alunos</div>'+
   '<div class="sge-stat-block"><div class="sge-stat-subtitle">I e II Trimestres</div>'+tableHtml(first,false)+'</div>'+
   '<div class="sge-stat-block"><div class="sge-stat-subtitle">III Trimestre</div>'+tableHtml(third,true)+'</div></section>';
 }
@@ -392,8 +392,17 @@ async function render(){
  try{await ensureFilterOptions();}catch(error){console.warn('[SGE Estatística] Não foi possível preparar os filtros:',error);}
  renderBusy=true;
  try{
-  const data=await computeAll();
-  const renderKey=data.year+'|geral|'+JSON.stringify(snapshotPayload(data));
+  const classCode=String($('est-cls')?.value||'').trim();
+  const turma=String($('est-trm')?.value||'').trim();
+  if(!classCode||!turma){
+   const host=$('est-matricula-aproveitamento-list');
+   if(host)host.innerHTML='<div class="empty"><div class="empty-ico">📊</div><h3>Seleccione a classe e a turma para carregar esta estatística.</h3></div>';
+   setPersistStatus('A aguardar selecção de classe e turma.',false);
+   return;
+  }
+  const data=await computeSelected(classCode,turma);
+  if(!data)return;
+  const renderKey=data.year+'|'+classCode+'|'+turma+'|'+JSON.stringify(snapshotPayload(data));
   if(renderKey!==lastRenderedKey){renderGroups(data);lastRenderedKey=renderKey;}
   setPersistStatus('📦 Estatísticas gerais disponíveis na cache local IndexedDB.',true);
  }catch(e){
@@ -791,9 +800,6 @@ function init(){
   mo.observe(tbody,{childList:true,subtree:true,characterData:true});
  }
  document.addEventListener('click',handleExport,true);
- document.addEventListener('click',e=>{
-  if(e.target&&e.target.closest&&e.target.closest('[data-tab="estatistica"]'))setTimeout(render,500);
- },true);
  const classFilter=$('est-cls'),turmaFilter=$('est-trm');
  if(classFilter&&classFilter.options.length)classFilter.options[0].textContent='Seleccione a classe';
  if(turmaFilter&&turmaFilter.options.length)turmaFilter.options[0].textContent='Seleccione a turma';
@@ -810,7 +816,6 @@ function init(){
   await render();
  });
  $('est-tri')?.addEventListener('change',()=>setTimeout(render,250));
- if($('tab-estatistica')?.classList.contains('active'))setTimeout(render,300);
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
 window.SGEStatistics={render,computeAll,classifyStudent,save:async()=>persist(await computeAll()),exportExcel:async()=>exportExcel(await computeAll())};
