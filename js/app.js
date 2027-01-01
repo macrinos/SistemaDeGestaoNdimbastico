@@ -479,7 +479,7 @@ async function _sgeInvalidateStatisticsCache(){
       request.onsuccess=()=>{
         const cursor=request.result;
         if(!cursor)return;
-        if(String(cursor.key||'').startsWith('sge_stats_turma_v2|'))cursor.delete();
+        if(String(cursor.key||'').startsWith('sge_stats_turma_v2|')||String(cursor.key||'').startsWith('sge_honra_v1|'))cursor.delete();
         cursor.continue();
       };
       request.onerror=()=>reject(request.error||new Error('Falha ao percorrer a cache estatística.'));
@@ -1875,7 +1875,7 @@ async function _sincronizarDoSupabase() {
     if (tabId === 'minipautas')  { loadMP     && loadMP();     }
     if (tabId === 'pautastrim')  { loadPT     && loadPT();     }
     if (tabId === 'pautageral')  { loadPG     && loadPG();     }
-    if (tabId === 'estatistica') { loadEst    && loadEst();    }
+    if (tabId === 'estatistica') { loadHonra && loadHonra(); }
     if (tabId === 'boletim')     { loadBol    && loadBol();    }
 
   } catch(e) {
@@ -2236,7 +2236,7 @@ async function _pollNotasTempoReal() {
             else if (tabId === 'pautageral') loadPG && loadPG();
             else if (tabId === 'conselho') typeof loadConselho === 'function' && loadConselho();
             else if (tabId === 'boletim') loadBol && loadBol();
-            else if (tabId === 'estatistica') loadEst && loadEst();
+            else if (tabId === 'estatistica') loadHonra && loadHonra();
             else if (tabId === 'termos') loadTermos && loadTermos();
           }, 500);
         }
@@ -5975,7 +5975,7 @@ function _carregarTab(n) {
     }
   }
   else if(n==='cartao') loadCart();
-  else if(n==='estatistica') loadEst();
+  else if(n==='estatistica') loadHonra();
   else if(n==='matricula') loadConf();
   else if(n==='definicoes') {
     if(isVip) { setTimeout(()=>{(window.renderDiscsPorClasse||renderDiscsPorClasse)();}, 150); }
@@ -10770,13 +10770,17 @@ async function loadEst(options){
   const c=gv('est-cls'), t=gv('est-trm'), tri=gv('est-tri');
   const clearStats=message=>{
     window._estDataAtual=null;
-    ['est-tbody','est-dis-tbody','est-risco-lista','est-progress-bars','honra-container'].forEach(id=>{
+    ['est-tbody','est-dis-tbody','est-risco-lista','est-progress-bars'].forEach(id=>{
       const el=$(id);if(el)el.innerHTML='<div class="empty"><div class="empty-ico">📊</div><h3>'+message+'</h3></div>';
     });
     ['kpi-total','kpi-taxa-ap','kpi-media','kpi-disc-crit'].forEach(id=>{const el=$(id);if(el)el.textContent='—';});
     const host=$('est-matricula-aproveitamento-list');if(host)host.innerHTML='<div class="empty"><div class="empty-ico">📊</div><h3>'+message+'</h3></div>';
   };
-  if(!c||!t){clearStats('Seleccione a classe e a turma para carregar as estatísticas.');return;}
+  if(!c||!t){
+    clearStats('Seleccione a classe e a turma para carregar as estatísticas.');
+    await loadHonra();
+    return;
+  }
   if (_sgeIsTeacherUser(currentUser) && (!_sgeTeacherCanAccessDirectorTab('estatistica') || !_sgeTeacherIsDirectorOfClass(c,t))) {
     clearStats('Apenas pode consultar a Estatística das turmas em que é Director de Turma e que lhe foram autorizadas.');
     return;
@@ -11142,7 +11146,6 @@ async function loadEst(options){
   // Guardar dados para export/print
   window._estDataAtual={ano:S.ano,classe:c,turma:t,alunos,notas,discStats,taxaAp,apTot,repTot,desTot,mediaEscola,riscoAlunos};
 
-  loadHonra(alunos,notas);
 }
 
 function toggleEstChart(mode) {
@@ -11171,9 +11174,17 @@ async function loadHonra(alunos,notas){
   const cont=$('honra-container');
   const tri=honraTri;
 
-  // O Quadro de Honra é global: não depende da classe/turma seleccionada
-  // na área de Estatística. Recolher todos os alunos do ano lectivo activo
-  // e as respectivas notas, mantendo os filtros apenas nas restantes estatísticas.
+  // O Quadro de Honra é o único conteúdo carregado ao abrir a aba.
+  // Reutilizar o snapshot IndexedDB até uma alteração de alunos/notas o invalidar.
+  const cacheKey='sge_honra_v1|'+String(S.ano||'')+'|'+String(tri||'geral');
+  const cached=await dbGet('cfg',cacheKey).catch(()=>null);
+  if(cached&&cached.v&&cached.v.year===String(S.ano||'')&&Array.isArray(cached.v.lista)){
+    window._honraDataAtual={lista:cached.v.lista,tri};
+    cont.innerHTML=cached.v.html||'<div class="empty"><div class="empty-ico">🏆</div><h3>Nenhum aluno com média ≥ 16</h3></div>';
+    const btn=document.getElementById('btn-print-honra');
+    if(btn)btn.onclick=()=>_imprimirQuadroHonra();
+    return;
+  }
   alunos = await getAllAlunosAno();
   notas = (await Promise.all(alunos.map(a=>dbByIdx('notas','aid',a.id)))).flat();
 
@@ -11204,7 +11215,12 @@ async function loadHonra(alunos,notas){
     return { a, avg: Math.round(tot/12*100)/100 };
   }).filter(x=>Math.round(x.avg)>=16).sort((a,b)=>b.avg-a.avg);
 
-  if(!m.length){ cont.innerHTML='<div class="empty" style="grid-column:1/-1"><div class="empty-ico">🏆</div><h3>Nenhum aluno com média ≥ 16</h3></div>'; return; }
+  if(!m.length){
+    cont.innerHTML='<div class="empty" style="grid-column:1/-1"><div class="empty-ico">🏆</div><h3>Nenhum aluno com média ≥ 16</h3></div>';
+    window._honraDataAtual={lista:[],tri};
+    await dbPutRemote('cfg',{k:cacheKey,v:{year:String(S.ano||''),lista:[],html:cont.innerHTML}}).catch(error=>console.warn('[SGE Estatística] Cache do Quadro de Honra não guardada:',error));
+    return;
+  }
 
   cont.innerHTML=m.map((it,i)=>{
     const rc=i===0?'hr-g':i===1?'hr-s':i===2?'hr-b':'hr-o';
@@ -11217,6 +11233,8 @@ async function loadHonra(alunos,notas){
 
   // Guardar dados para impressão
   window._honraDataAtual = { lista: m, tri };
+
+  await dbPutRemote('cfg',{k:cacheKey,v:{year:String(S.ano||''),lista:m,html:cont.innerHTML}}).catch(error=>console.warn('[SGE Estatística] Cache do Quadro de Honra não guardada:',error));
 
   // Ligar botão de impressão
   const btnPrint = document.getElementById('btn-print-honra');
@@ -15640,14 +15658,14 @@ ${riscoHTML}
   // geridos pelo módulo statistics-school-report.js sob pedido.
   
   const estTri = document.getElementById('est-tri');
-  if (estTri) estTri.addEventListener('change', loadEst);
+  if (estTri) estTri.addEventListener('change', ()=>{ if(gv('est-cls')&&gv('est-trm'))loadEst(); else loadHonra(); });
 
   document.querySelectorAll('[data-honra]').forEach(b=>{
     b.addEventListener('click',()=>{
       document.querySelectorAll('[data-honra]').forEach(x=>x.classList.remove('active'));
       b.classList.add('active');
       honraTri = b.dataset.honra;
-      loadEst();
+      if(gv('est-cls')&&gv('est-trm'))loadEst(); else loadHonra();
     });
   });
 
