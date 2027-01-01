@@ -11186,7 +11186,7 @@ async function loadHonra(alunos,notas){
     return;
   }
   alunos = await getAllAlunosAno();
-  notas = (await Promise.all(alunos.map(a=>dbByIdx('notas','aid',a.id)))).flat();
+  notas = await getAllNotasAno();
 
   // Calcular nº de ordem de cada aluno na sua turma
   const turmasMap = new Map();
