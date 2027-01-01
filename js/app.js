@@ -11170,7 +11170,13 @@ function toggleEstChart(mode) {
 }
 
 
-async function loadHonra(alunos,notas){
+let _honraLoadPromise = null;
+function loadHonra(alunos,notas){
+  if(_honraLoadPromise)return _honraLoadPromise;
+  _honraLoadPromise=_loadHonra(alunos,notas).finally(()=>{_honraLoadPromise=null;});
+  return _honraLoadPromise;
+}
+async function _loadHonra(alunos,notas){
   const cont=$('honra-container');
   const tri=honraTri;
 
