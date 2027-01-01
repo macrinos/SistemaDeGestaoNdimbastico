@@ -72,7 +72,7 @@
     dados: [...XLSX_LIB],
     minipautas: [...XLSX_LIB, ...DOCS, ...PRINT],
     pautastrim: [...XLSX_LIB, ...JSZIP_LIB, ...DOCS, ...PRINT, 'js/pauta-trimestral-template-print.js?v=eja-quarterly-no-physical-education-v2-20261228', 'js/financial-map.js?v=finance-map-v6-fuzzy-match-20261229'],
-    pautageral: [...XLSX_LIB, ...JSZIP_LIB, ...DOCS, ...PRINT, 'js/pauta-xlsm-engine.js?v=pauta-header-nonblocking-v1-20270101', 'js/financial-map.js?v=finance-map-v6-fuzzy-match-20261229'],
+    pautageral: [...XLSX_LIB, ...JSZIP_LIB, ...DOCS, ...PRINT, 'js/pauta-xlsm-engine.js?v=pauta-header-formula-number-v2-20270101', 'js/financial-map.js?v=finance-map-v6-fuzzy-match-20261229'],
     mapafinanceiro: [...XLSX_LIB, 'js/financial-map.js?v=finance-map-v6-fuzzy-match-20261229'],
     boletim: [...DOCS, ...PRINT],
     termos: [...XLSX_LIB, ...DOCS, ...PRINT, ...HISTORY],
@@ -204,7 +204,7 @@
     if (!button || loadedFeatures.has('pauta-xlsm')) return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    loadFeature('pauta-xlsm', [...HISTORY, ...JSZIP_LIB, 'js/pauta-xlsm-engine.js?v=pauta-header-nonblocking-v1-20270101'])
+    loadFeature('pauta-xlsm', [...HISTORY, ...JSZIP_LIB, 'js/pauta-xlsm-engine.js?v=pauta-header-formula-number-v2-20270101'])
       .then(() => { if (button.isConnected) button.click(); })
       .catch(showLoadError);
   }, true);
