@@ -11291,7 +11291,7 @@ function _imprimirQuadroHonra() {
     <div style="font-size:10px;color:#555;margin-top:3px">Ano Lectivo ${anoLect}</div>
   </div>
   <div class="titulo">🏆 QUADRO DE HONRA</div>
-  <div class="sub-wrap"><div class="subtitulo">📅 ${triLabel} &nbsp;·&nbsp; Alunos com Média ≥ 16 valores &nbsp;·&nbsp; Total: ${lista.length} aluno(s)</div></div>
+  <div class="sub-wrap"><div class="subtitulo">📅 ${triLabel} &nbsp;·&nbsp; Total: ${lista.length} aluno(s)</div></div>
   <table>
     <thead><tr>
       <th style="width:36px">Pos.</th>
@@ -11305,7 +11305,7 @@ function _imprimirQuadroHonra() {
     </tr></thead>
     <tbody>${rows}</tbody>
   </table>
-  <div class="rodape">Impresso em ${new Date().toLocaleDateString('pt-PT')} às ${new Date().toLocaleTimeString('pt-PT')} &nbsp;·&nbsp; SGE Escolar</div>
+  <div class="assinatura" style="margin:48px auto 0;text-align:center;page-break-inside:avoid;font-size:12px;line-height:1.8"><div style="font-weight:700">O Director do Colégio</div><div style="margin:8px auto 2px;letter-spacing:1px">________________________________________</div><div style="font-weight:700">Dr. Fernando César</div></div>
   <script>window.onload=function(){setTimeout(function(){window.print()},300)}<\/script>
   </body></html>`;
 
