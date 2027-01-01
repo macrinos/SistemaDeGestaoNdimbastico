@@ -59,6 +59,7 @@ const ALL_BTNS = [
   {id:'btn-exp-excel-cert', label:'Exportar Excel (Certificados)'},
   {id:'btn-print-cart',     label:'Imprimir Cartões de Estudante'},
   {id:'btn-print-honra',    label:'Imprimir Quadro de Honra'},
+  {id:'btn-exp-docx-honra', label:'Exportar Quadro de Honra (DOCX)'},
   {id:'btn-print-conselho', label:'Imprimir Conselho de Notas'},
   {id:'btn-exp-dados-excel',label:'Exportar Excel (Dados Alunos)'},
   {id:'btn-print-dados',    label:'Imprimir Dados Alunos'},
@@ -11189,6 +11190,8 @@ async function _loadHonra(alunos,notas){
     cont.innerHTML=cached.v.html||'<div class="empty"><div class="empty-ico">🏆</div><h3>Nenhum aluno com média ≥ 16</h3></div>';
     const btn=document.getElementById('btn-print-honra');
     if(btn)btn.onclick=()=>_imprimirQuadroHonra();
+    const btnDocx=document.getElementById('btn-exp-docx-honra');
+    if(btnDocx)btnDocx.onclick=()=>_exportarQuadroHonraDocx();
     return;
   }
   alunos = await getAllAlunosAno();
@@ -11249,9 +11252,9 @@ async function _loadHonra(alunos,notas){
 
   // Ligar botão de impressão
   const btnPrint = document.getElementById('btn-print-honra');
-  if (btnPrint) {
-    btnPrint.onclick = () => _imprimirQuadroHonra();
-  }
+  if (btnPrint) btnPrint.onclick = () => _imprimirQuadroHonra();
+  const btnDocx = document.getElementById('btn-exp-docx-honra');
+  if (btnDocx) btnDocx.onclick = () => _exportarQuadroHonraDocx();
 }
 
 function _imprimirQuadroHonra() {
@@ -11385,6 +11388,80 @@ function _imprimirQuadroHonra() {
   const win = window.open('','_blank','width=900,height=700');
   if (win) { win.document.write(html); win.document.close(); }
   else toast('Popup bloqueado. Permita popups para imprimir.','warning');
+}
+
+
+async function _exportarQuadroHonraDocx() {
+  const data = window._honraDataAtual;
+  if (!data || !Array.isArray(data.lista) || !data.lista.length) {
+    toast('Nenhum aluno no Quadro de Honra para exportar.', 'warning');
+    return;
+  }
+  const btn = document.getElementById('btn-exp-docx-honra');
+  if (btn) { btn.disabled = true; btn.dataset.originalText = btn.textContent; btn.textContent = '⏳ A preparar...'; }
+  const esc = value => String(value == null ? '' : value).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
+  const run = (value, size=20, bold=false, color='222222') =>
+    '<w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:sz w:val="'+size+'"/><w:color w:val="'+color+'"/>'+(bold?'<w:b/>':'')+'</w:rPr><w:t xml:space="preserve">'+esc(value)+'</w:t></w:r>';
+  const para = (value, size=20, bold=false, align='left', color='222222', after=60) =>
+    '<w:p><w:pPr><w:jc w:val="'+align+'"/><w:spacing w:after="'+after+'"/></w:pPr>'+run(value,size,bold,color)+'</w:p>';
+  const cell = (value, width, opts={}) => {
+    const fill=opts.fill||'FFFFFF', align=opts.align||'center';
+    const content=opts.raw||para(value,opts.size||18,!!opts.bold,align,opts.color||'222222',0);
+    return '<w:tc><w:tcPr><w:tcW w:w="'+width+'" w:type="dxa"/><w:shd w:fill="'+fill+'"/><w:vAlign w:val="center"/></w:tcPr>'+content+'</w:tc>';
+  };
+  const widths=[520,850,4400,1250,700,850,900,650];
+  const border='<w:tblBorders><w:top w:val="single" w:sz="5" w:color="B8C4D6"/><w:left w:val="single" w:sz="5" w:color="B8C4D6"/><w:bottom w:val="single" w:sz="5" w:color="B8C4D6"/><w:right w:val="single" w:sz="5" w:color="B8C4D6"/><w:insideH w:val="single" w:sz="4" w:color="D5DCE5"/><w:insideV w:val="single" w:sz="4" w:color="D5DCE5"/></w:tblBorders>';
+  const header=['Pos.','Foto','Nome Completo do Aluno','Classe','Turma','Nº Ord.','Média','🏅'];
+  const headerRow='<w:tr><w:trPr><w:tblHeader/></w:trPr>'+header.map((v,i)=>cell(v,widths[i],{fill:'1D4ED8',size:17,bold:true,color:'FFFFFF'})).join('')+'</w:tr>';
+  const rows=data.lista.map((it,i)=>{
+    const a=it.a||{}, fill=i%2===0?'FFFFFF':'F3F6FA';
+    const medal=i===0?'🥇':i===1?'🥈':i===2?'🥉':'⭐';
+    const avgColor=it.avg>=18?'15803D':it.avg>=15?'1D4ED8':'555555';
+    return '<w:tr><w:trPr><w:cantSplit/></w:trPr>'
+      +cell((i+1)+'º',widths[0],{fill,size:17,bold:true})
+      +cell('👤',widths[1],{fill,size:22})
+      +cell(a.nome||'',widths[2],{fill,size:19,bold:true,align:'left'})
+      +cell(cls(a.classe),widths[3],{fill,size:17})
+      +cell(a.turma||'',widths[4],{fill,size:17,bold:true})
+      +cell((a._nOrdemTurma||'-')+'º',widths[5],{fill,size:17})
+      +cell(Number(it.avg||0).toFixed(1),widths[6],{fill,size:22,bold:true,color:avgColor})
+      +cell(medal,widths[7],{fill,size:21})+'</w:tr>';
+  }).join('');
+  const cab=[S.cab1,S.cab2,S.cab3,S.cab4].filter(Boolean).map(v=>para(v,17,true,'center','333333',20)).join('');
+  const escola=para(S.escola||S.cab5||'',24,true,'center','111111',30);
+  const triLabel=data.tri?data.tri+'º Trimestre':'Ano Lectivo Completo';
+  const title=para('🏆 QUADRO DE HONRA',34,true,'center','B45309',50);
+  const subtitle=para('📅 '+triLabel+' · Total: '+data.lista.length+' aluno(s)',20,true,'center','92400E',140);
+  const table='<w:tbl><w:tblPr><w:tblW w:w="10120" w:type="dxa"/><w:tblLayout w:type="fixed"/>'+border+'</w:tblPr><w:tblGrid>'+widths.map(w=>'<w:gridCol w:w="'+w+'"/>').join('')+'</w:tblGrid>'+headerRow+rows+'</w:tbl>';
+  const signature='<w:p><w:pPr><w:spacing w:before="900" w:after="80"/><w:jc w:val="center"/></w:pPr>'+run('O Director do Colégio',22,true)+'</w:p>'
+    +'<w:p><w:pPr><w:jc w:val="center"/></w:pPr>'+run('________________________________________',20)+'</w:p>'
+    +'<w:p><w:pPr><w:jc w:val="center"/></w:pPr>'+run('Dr. Fernando César',22,true)+'</w:p>';
+  const docXml='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    +'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
+    +cab+escola+para('Ano Lectivo '+(S.ano||''),16,false,'center','555555',100)+title+subtitle+table+signature
+    +'<w:sectPr><w:pgSz w:w="15840" w:h="12240" w:orient="landscape"/><w:pgMar w:top="480" w:right="480" w:bottom="480" w:left="480" w:header="0" w:footer="0" w:gutter="0"/></w:sectPr>'
+    +'</w:body></w:document>';
+  const contentTypes='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>';
+  const rootRels='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>';
+  try {
+    const Zip=await ensureBackupZipLibrary();
+    const zip=new Zip();
+    zip.file('[Content_Types].xml',contentTypes);
+    zip.file('_rels/.rels',rootRels);
+    zip.file('word/document.xml',docXml);
+    const blob=await zip.generateAsync({type:'blob',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
+    const url=URL.createObjectURL(blob), link=document.createElement('a');
+    link.href=url;
+    link.download='quadro_honra_'+String(S.ano||'sge').replace(/[^a-zA-Z0-9_-]/g,'_')+'.docx';
+    document.body.appendChild(link);link.click();document.body.removeChild(link);
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+    toast('Quadro de Honra exportado em DOCX.','success');
+  } catch(error) {
+    console.error('[SGE Quadro de Honra DOCX]',error);
+    toast('Não foi possível exportar o DOCX: '+(error.message||error),'error',7000);
+  } finally {
+    if(btn){btn.disabled=false;btn.textContent=btn.dataset.originalText||'📄 Exportar DOCX';delete btn.dataset.originalText;}
+  }
 }
 
 // ========== CONFIRMAR MATRÍCULAS ==========
