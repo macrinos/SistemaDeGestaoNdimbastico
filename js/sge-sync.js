@@ -1142,10 +1142,9 @@
       throw new Error('As operações IndexedDB necessárias para a quarentena não estão disponíveis.');
     }
 
-    await _ensurePendingQueueLoaded();
-    // A quarentena protege alterações ainda não sincronizadas; não precisa
-    // de descarregar todas as notas da escola em cada autenticação.
-    // A restrição da cache de leitura é executada separadamente no arranque docente.
+    // A quarentena precisa apenas da fila de notas. Não executar aqui o
+    // backfill geral de todas as stores: no primeiro acesso móvel isso fazia
+    // uma leitura sequencial de alunos, users, cfg e histórico sem necessidade.
     const [queued, deletions] = await Promise.all([
       window.dbAllStrict('sync_queue'),
       window.dbAllStrict('sync_deletions')
@@ -1153,6 +1152,23 @@
     const queueById = new Map((queued || []).filter(item =>
       item && item.table === 'notas' && item.store === 'notas'
     ).map(item => [String(item.recordId || item.id || '').replace(/^notas\//, ''), item]));
+    // Compatibilidade com dispositivos antigos: antes da conclusão do
+    // backfill, procurar apenas notas marcadas como pendentes, nunca todas as
+    // restantes stores. Assim nenhuma alteração docente legada fica por proteger.
+    let queueBackfillDone = false;
+    try { queueBackfillDone = localStorage.getItem(_syncQueueBackfillKey()) === '1'; } catch (_) {}
+    if (!queueBackfillDone) {
+      const legacyNotes = await window.dbAllStrict('notas');
+      for (const note of legacyNotes || []) {
+        if (!note || !note._syncPending || note.id === undefined || note.id === null) continue;
+        const noteId = String(note.id);
+        if (!queueById.has(noteId)) {
+          queueById.set(noteId, {
+            store: 'notas', table: 'notas', id: noteId, recordId: noteId, data: note
+          });
+        }
+      }
+    }
     // A fila em memória pode conter uma mutação mais recente cuja persistência
     // IndexedDB falhou; preservá-la também, sem a voltar a colocar na fila activa.
     for (const item of _localWriteQueue.values()) {
