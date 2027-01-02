@@ -702,16 +702,20 @@
     // até mais 7 segundos ao primeiro acesso em redes móveis.
     let authData = null, authError = null, data = null, profileError = null;
     try {
-      const results = await Promise.all([
+      const results = await Promise.allSettled([
         withTimeout(client.auth.getUser(), 7000, 'Tempo limite ao validar a sessão no servidor.'),
         withTimeout(client.from('profiles')
           .select('id,full_name,email,role,status,disciplinas,permissions,avatar_url,avatar_emoji,created_at,teacher_id')
           .eq('id', session.user.id).single(), 7000, 'Tempo limite ao carregar o perfil no servidor.')
       ]);
-      authData = results[0].data;
-      authError = results[0].error;
-      data = results[1].data;
-      profileError = results[1].error;
+      if (results[0].status === 'fulfilled') {
+        authData = results[0].value.data;
+        authError = results[0].value.error;
+      } else authError = results[0].reason;
+      if (results[1].status === 'fulfilled') {
+        data = results[1].value.data;
+        profileError = results[1].value.error;
+      } else profileError = results[1].reason;
     } catch (error) {
       authError = error;
     }
