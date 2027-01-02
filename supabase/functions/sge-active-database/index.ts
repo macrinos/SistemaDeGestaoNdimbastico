@@ -114,7 +114,7 @@ Deno.serve(async (req: Request) => {
       label: projectName,
       revision: Number(active.revision),
       updatedAt: active.updated_at
-    });
+    }, req);
   } catch (error) {
     console.error("[sge-active-database] Falha ao obter a base activa:", error instanceof Error ? error.message : "unknown");
     return json(503, { error: "Não foi possível confirmar a base de dados activa." }, req);
