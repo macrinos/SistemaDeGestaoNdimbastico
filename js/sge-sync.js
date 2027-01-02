@@ -1192,6 +1192,11 @@
       const queuedVersionAllowed = !queuedData ||
         _teacherNoteWriteStillAllowed(queuedData, studentMap, assignments);
       if (noteAllowed && queuedVersionAllowed) continue;
+      // Notas sem escrita pendente são apenas cache de leitura: o servidor mantém
+      // a cópia oficial e a restrição local remove-as depois. Só é necessário
+      // preservar na quarentena notas associadas a alterações ainda não sincronizadas.
+      // Isto evita copiar milhares de notas de outras turmas em cada login docente.
+      if (!queueItem) continue;
       const quarantineId = idUser + '/notas/' + noteId;
       const existing = await window.dbGet('access_quarantine', quarantineId);
       const record = {
