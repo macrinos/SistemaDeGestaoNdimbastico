@@ -3640,6 +3640,20 @@ async function _sgeRestrictTeacherLocalCache(){
 
 async function iniciarSessaoUI(user) {
   // Não existe validação/licenciamento externo nesta instalação dedicada.
+  // Leituras auxiliares não podem manter o ecrã de autenticação bloqueado em redes móveis.
+  const aguardarTarefaAuxiliar = async (tarefa, limiteMs, descricao) => {
+    let temporizador;
+    try {
+      return await Promise.race([
+        Promise.resolve().then(tarefa),
+        new Promise((_, rejeitar) => {
+          temporizador = setTimeout(() => rejeitar(new Error('Tempo limite: ' + descricao)), limiteMs);
+        })
+      ]);
+    } finally {
+      clearTimeout(temporizador);
+    }
+  };
 
   document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
   document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
@@ -3666,7 +3680,16 @@ async function iniciarSessaoUI(user) {
   // Carregar primeiro as permissões remotas para que uma sessão/dispositivo novo
   // não fique limitado às permissões padrão ou a uma cópia local desactualizada.
   if (_sgeIsTeacherUser(user)) {
-    await carregarPermissoesDoSupabase();
+    try {
+      await aguardarTarefaAuxiliar(
+        () => carregarPermissoesDoSupabase(),
+        6000,
+        'carregamento das permissões do professor'
+      );
+    } catch (error) {
+      // A última configuração local continua disponível; RLS mantém a autorização remota.
+      console.warn('[SGE] A leitura auxiliar das permissões demorou; a sessão continuará com a configuração local:', error);
+    }
   }
 
   // Aplicar a mesma configuração depois da leitura remota.
@@ -3677,7 +3700,15 @@ async function iniciarSessaoUI(user) {
     aplicarPermissoesParaProfessor();
     // Re-popular selector de disciplinas com filtro do professor
     popDiscs('mp-dis');
-    await _sgePopulateMiniPautaTeacherFilters();
+    try {
+      await aguardarTarefaAuxiliar(
+        () => _sgePopulateMiniPautaTeacherFilters(),
+        6000,
+        'preparação dos filtros da Mini-Pauta'
+      );
+    } catch (error) {
+      console.warn('[SGE] Os filtros da Mini-Pauta serão preparados quando a consulta estiver disponível:', error);
+    }
   }
 
   // Não descarregar dados automaticamente ao iniciar sessão.
