@@ -741,23 +741,29 @@ Deno.serve(async(req:Request)=>{
    if(profilesError)throw profilesError;
    const matched:any[]=[],claimedIds=new Set<string>();
    let skipped=0;
+   const failed:any[]=[];
    for(const candidate of candidates){
     const matches=(Array.isArray(profiles)?profiles:[]).filter((profile:any)=>candidate.kind==="teacher"
      ?profile.role==="teacher"&&String(profile.teacher_id||"")===candidate.teacherId
      :normalizedPersonName(profile.full_name)===normalizedPersonName(candidate.name)&&(
       profile.role===candidate.expectedRole&&(profile.teacher_id===null||profile.teacher_id===undefined)||
       candidate.expectedRole==="admin"&&!!candidate.teacherId&&profile.role==="teacher"&&String(profile.teacher_id||"")===candidate.teacherId));
-    if(matches.length>1)return response(409,{error:"Foi encontrada mais de uma conta para um registo da Força de Trabalho ("+candidate.name+"). Nenhuma conta foi eliminada."});
+    if(matches.length>1){
+     failed.push({name:candidate.name,reason:"Foi encontrada mais de uma conta para este registo da Força de Trabalho. Nenhuma destas contas foi alterada."});
+     continue;
+    }
     if(!matches.length){skipped++;continue;}
     const profile=matches[0],id=String(profile.id||"");
-    if(!id||claimedIds.has(id))return response(409,{error:"Uma conta está associada a mais de um registo operacional. Nenhuma conta foi eliminada."});
+    if(!id||claimedIds.has(id)){
+     failed.push({id:id||undefined,name:candidate.name,reason:"Esta conta está associada a mais de um registo operacional. Nenhuma conta ambígua foi alterada."});
+     continue;
+    }
     claimedIds.add(id);
     matched.push({candidate,profile});
    }
    const authUsers=await listAllAuthUsers(db.auth.admin,1000);
    const authById=new Map<string,any>(authUsers.map((user:any):[string,any]=>[String(user.id),user]));
    let deletedTeachers=0,deletedStaff=0;
-   const failed:any[]=[];
    for(const item of matched){
     const candidate=item.candidate,profile=item.profile,id=String(profile.id);
     try{
