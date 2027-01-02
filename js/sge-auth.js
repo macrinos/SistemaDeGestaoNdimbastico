@@ -623,15 +623,18 @@
     window.__SGE_OFFLINE_MODE = true;
     if (typeof window._sgeSetAuthUser === 'function') window._sgeSetAuthUser(user);
     window.currentUser = user;
-    const login = document.getElementById('login-screen');
-    const main = document.getElementById('main-system');
-    if (login) login.style.display = 'none';
-    if (main) main.style.display = 'flex';
     if (typeof window._sgeStartSession !== 'function') {
       showError('A interface principal não foi inicializada. Actualize a página quando tiver ligação.');
       return false;
     }
-    await window._sgeStartSession(user);
+    try {
+      await window._sgeStartSession(user);
+    } catch (startupError) {
+      window.currentUser = null;
+      if (typeof window._sgeSetAuthUser === 'function') window._sgeSetAuthUser(null);
+      showError('Não foi possível preparar os dados locais para abrir a sessão. Tente novamente.');
+      throw startupError;
+    }
     window.dispatchEvent(new CustomEvent('sge-login-ok', { detail: { user, offline: true } }));
     showConnectionStatus();
     console.warn('[SGE-AUTH] Sessão offline iniciada com o último perfil validado. A revogação de acesso só pode ser confirmada após reconexão.');
@@ -839,19 +842,27 @@
         return false;
       }
     }
-    const login = document.getElementById('login-screen');
-    const main = document.getElementById('main-system');
-    if (login) login.style.display = 'none';
-    if (main) main.style.display = 'flex';
-    if (typeof window._sgeStartSession === 'function') {
-      await window._sgeStartSession(user);
-      window.dispatchEvent(new CustomEvent('sge-login-ok', { detail: { user } }));
-    } else {
+    if (typeof window._sgeStartSession !== 'function') {
       showError('A interface principal não foi inicializada. Actualize a página.');
-      if (login) login.style.display = '';
-      if (main) main.style.display = 'none';
       return false;
     }
+    try {
+      await window._sgeStartSession(user);
+    } catch (startupError) {
+      window.__SGE_ACCESS_REVOKED = true;
+      stopAccessWatch();
+      window.currentUser = null;
+      if (typeof window._sgeSetAuthUser === 'function') window._sgeSetAuthUser(null);
+      if (client && client.auth) Promise.resolve(client.auth.signOut({ scope: 'local' })).catch(() => {});
+      const failedMain = document.getElementById('main-system');
+      const failedLogin = document.getElementById('login-screen');
+      if (failedMain) failedMain.style.display = 'none';
+      if (failedLogin) failedLogin.style.display = 'flex';
+      showError('Não foi possível preparar os dados locais para abrir a sessão. O acesso não foi concedido; tente novamente.');
+      console.error('[SGE-AUTH] Preparação local da sessão falhou:', startupError);
+      return false;
+    }
+    window.dispatchEvent(new CustomEvent('sge-login-ok', { detail: { user } }));
     return true;
   }
 
