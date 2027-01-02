@@ -722,26 +722,44 @@ Deno.serve(async(req:Request)=>{
    const roster=row?.data;
    const resolved=resolveGeneratedAccountRoster(roster);
    if(!resolved)return response(400,{error:"A Força de Trabalho está incompleta ou inconsistente. Actualize os vínculos dos professores e os nomes dos funcionários antes de eliminar contas. Nenhuma conta foi eliminada."});
-   const candidates:any[]=[];
+   const candidates:any[]=[],failed:any[]=[];
    for(const teacher of resolved.teachers){
     const teacherId=str(teacher.id,80),name=str(teacher.nome,160);
-    if(!teacherId||!name)return response(400,{error:"Foi encontrado um professor sem identificador ou nome válido. Nenhuma conta foi eliminada."});
+    if(!teacherId||!name){
+     failed.push({name:name||"Professor sem identificação",reason:"Registo da Força de Trabalho sem identificador ou nome válido. Nenhuma conta foi alterada."});
+     continue;
+    }
     candidates.push({kind:"teacher",name,expectedRole:"teacher",teacherId});
    }
-   const staffKeys=new Set<string>();
+   const staffKeyCounts=new Map<string,number>();
    for(const staff of resolved.staff){
     const name=str(staff.nome,160);
     const expectedRole=staff.grupo==="Direcção do Colégio"?"director":"admin";
     const key=expectedRole+"|"+normalizedPersonName(name);
-    if(!name||staffKeys.has(key))return response(409,{error:"Existem funcionários com nomes repetidos ou inválidos na Força de Trabalho. Nenhuma conta foi eliminada."});
-    staffKeys.add(key);
+    staffKeyCounts.set(key,(staffKeyCounts.get(key)||0)+1);
+   }
+   const reportedDuplicateStaff=new Set<string>();
+   for(const staff of resolved.staff){
+    const name=str(staff.nome,160);
+    const expectedRole=staff.grupo==="Direcção do Colégio"?"director":"admin";
+    const key=expectedRole+"|"+normalizedPersonName(name);
+    if(!name){
+     failed.push({name:"Funcionário sem nome",reason:"Registo da Força de Trabalho sem nome válido. Nenhuma conta foi alterada."});
+     continue;
+    }
+    if((staffKeyCounts.get(key)||0)>1){
+     if(!reportedDuplicateStaff.has(key)){
+      failed.push({name,reason:"Existem registos operacionais duplicados para este funcionário. As contas correspondentes foram preservadas por segurança."});
+      reportedDuplicateStaff.add(key);
+     }
+     continue;
+    }
     candidates.push({kind:"staff",name,expectedRole,teacherId:str(staff.operacionalProfessorId,80)});
    }
    const {data:profiles,error:profilesError}=await db.from("profiles").select("id,email,role,teacher_id,full_name,status").in("role",["teacher","director","admin"]);
    if(profilesError)throw profilesError;
    const matched:any[]=[],claimedIds=new Set<string>();
    let skipped=0;
-   const failed:any[]=[];
    for(const candidate of candidates){
     const matches=(Array.isArray(profiles)?profiles:[]).filter((profile:any)=>candidate.kind==="teacher"
      ?profile.role==="teacher"&&String(profile.teacher_id||"")===candidate.teacherId
