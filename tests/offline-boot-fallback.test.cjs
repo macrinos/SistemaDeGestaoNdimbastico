@@ -106,7 +106,7 @@ test('a quarentena docente tem limite de espera e falha de forma fechada sem rep
 });
 
 test('falha ao preparar a cache não deixa a sessão autenticada parcialmente aberta', () => {
-  const start = auth.indexOf('try {\\n      await window._sgeStartSession(user);', auth.indexOf('async function enterWithSession'));
+  const start = auth.indexOf('try {\n      await window._sgeStartSession(user);', auth.indexOf('async function enterWithSession'));
   const end = auth.indexOf('window.dispatchEvent(new CustomEvent(\'sge-login-ok\'', start);
   const block = auth.slice(start, end);
   assert.ok(start >= 0 && end > start);
