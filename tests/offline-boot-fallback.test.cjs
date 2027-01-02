@@ -8,9 +8,9 @@ const sync = fs.readFileSync(require.resolve('../js/sge-sync.js'), 'utf8');
 
 test('a confirmação da base global tem timeout e aborta o pedido pendurado', () => {
   assert.match(init, /new AbortController\(\)/);
-  assert.match(init, /\}, 4500\)/);
+  assert.match(init, /\}, tempoLimiteMs \|\| 4500\)/);
   assert.match(init, /signal: controller\.signal/);
-  const fetchStart = init.indexOf('async function _fetchGlobalActiveConfig()');
+  const fetchStart = init.indexOf('async function _fetchGlobalActiveConfig(tempoLimiteMs)');
   const fetchEnd = init.indexOf('\nasync function _singleSchoolBoot()', fetchStart);
   const fetchConfig = init.slice(fetchStart, fetchEnd);
   assert.match(fetchConfig, /clearTimeout\(timeoutId\)/);
@@ -44,7 +44,7 @@ test('sessão usa perfil local quando a configuração global não pode ser conf
 
 test('a autenticação tem watchdog independente da inicialização Supabase', () => {
   assert.match(auth, /supabaseBootWatchdog = setTimeout/);
-  assert.match(auth, /\}, 12000\)/);
+  assert.match(auth, /\}, 30000\)/);
   assert.match(auth, /window\._SGE_GLOBAL_DB_UNVERIFIED = true/);
   assert.match(auth, /!window\._SGE_GLOBAL_DB_UNVERIFIED/);
   assert.match(sync, /if \(window\._SGE_GLOBAL_DB_UNVERIFIED\)/);
@@ -54,14 +54,14 @@ test('a autenticação tem watchdog independente da inicialização Supabase', (
 test('HTML e Service Worker publicam a correcção de arranque Offline', () => {
   const html = fs.readFileSync(require.resolve('../index.html'), 'utf8');
   const sw = fs.readFileSync(require.resolve('../sw.js'), 'utf8');
-  assert.match(html, /supabase-init\.js\?v=control-plane-milca-20261228-v2/);
+  assert.match(html, /supabase-init\.js\?v=control-plane-milca-20261228-v2-retry-20270102/);
   assert.match(sw, /offline-boot-fallback-v1-20261228/);
 });
 
 test('HTML publica versões coerentes para IndexedDB init e app', () => {
   const html = fs.readFileSync(require.resolve('../index.html'), 'utf8');
-  const init = html.indexOf('js/supabase-init.js?v=control-plane-milca-20261228-v2');
-  const app = html.indexOf('js/app.js?v=first-login-recovery-v3-20270102');
+  const init = html.indexOf('js/supabase-init.js?v=control-plane-milca-20261228-v2-retry-20270102');
+  const app = html.indexOf('js/app.js?v=teacher-freeze-fix-v1-20270102');
   assert.ok(init >= 0, 'supabase-init.js deve usar a versão cache-bust');
   assert.ok(app > init, 'app.js deve carregar depois do init e usar a mesma versão de correcção');
   assert.match(fs.readFileSync(require.resolve('../sw.js'), 'utf8'), /indexeddb-name-api-v1-20261228/);

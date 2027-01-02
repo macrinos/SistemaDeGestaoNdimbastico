@@ -167,7 +167,7 @@ test('preserva a ligação OAuth recém-autorizada e limpa a região ao mudar de
   const managerSource = fs.readFileSync(path.join(__dirname, '..', 'js', 'sge-database-manager.js'), 'utf8');
   const indexSource = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   const swSource = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
-  assert.match(indexSource, /js\/supabase-init\.js\?v=control-plane-milca-20261228-v2/,
+  assert.match(indexSource, /js\/supabase-init\.js\?v=control-plane-milca-20261228-v2-retry-20270102/,
     'A alteração do registo multi-projecto deve invalidar a versão anterior em cache.');
   assert.match(indexSource, /js\/sge-database-manager\.js\?v=control-plane-milca-20261228-v2/,
     'A alteração do gestor deve invalidar a versão anterior em cache.');

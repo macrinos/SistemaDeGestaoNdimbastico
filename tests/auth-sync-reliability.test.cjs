@@ -47,8 +47,8 @@ test('a sincronização repete apenas falhas transitórias e não contorna erros
 });
 
 test('o HTML força o browser a carregar os módulos corrigidos', () => {
-  assert.match(html, /js\/app\.js\?v=first-login-recovery-v3-20270102/);
-  assert.match(html, /js\/sge-auth\.js\?v=first-login-recovery-v3-20270102/);
+  assert.match(html, /js\/app\.js\?v=teacher-freeze-fix-v1-20270102/);
+  assert.match(html, /js\/sge-auth\.js\?v=teacher-freeze-fix-v1-20270102/);
 });
 
 test('o serviço expõe os detalhes das falhas sem perder a contagem de operações', () => {
