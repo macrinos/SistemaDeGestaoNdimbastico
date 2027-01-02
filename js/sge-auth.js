@@ -867,9 +867,24 @@
       }
       const entered = await enterWithSession(data.session);
       if (entered && !window.__SGE_OFFLINE_MODE) {
-        try { await saveOfflineCredential(email, password, data.session.user.id); }
-        catch (cacheError) {
-          console.warn('[SGE-AUTH] Não foi possível activar o acesso offline neste dispositivo:', cacheError);
+        // A derivação PBKDF2 (600 000 iterações) é intencionalmente dispendiosa.
+        // Num primeiro acesso, sobretudo em Android de entrada, não pode correr
+        // dentro da cadeia do login nem atrasar a libertação do botão/interface.
+        // O perfil remoto já foi validado; a credencial offline é apenas uma
+        // facilidade adicional e pode ser preparada quando o dispositivo estiver ocioso.
+        const saveOfflineWhenIdle = () => {
+          if (document.visibilityState === 'hidden') {
+            setTimeout(saveOfflineWhenIdle, 15000);
+            return;
+          }
+          saveOfflineCredential(email, password, data.session.user.id).catch(cacheError => {
+            console.warn('[SGE-AUTH] Não foi possível activar o acesso offline neste dispositivo:', cacheError);
+          });
+        };
+        if (typeof window.requestIdleCallback === 'function') {
+          window.requestIdleCallback(saveOfflineWhenIdle, { timeout: 30000 });
+        } else {
+          setTimeout(saveOfflineWhenIdle, 15000);
         }
       }
     } catch (error) {
