@@ -715,14 +715,66 @@ Deno.serve(async(req:Request)=>{
    }
    return response(failed.length?207:200,{reconciledTeachers,reconciledStaff,reconciled:reconciledTeachers+reconciledStaff,skipped,failed,firstAccessRequired:true,passwordsChanged:false});
   }
-  if(action==="delete_generated_accounts"){
+  function resolveGeneratedAccountRosterForDeletion(roster:any){
+ if(!roster||!Array.isArray(roster.profs))return null;
+ const force=Array.isArray(roster.forcaTrabalho)?roster.forcaTrabalho.filter((t:any)=>t&&t.ativo!==false):[];
+ const front=force.filter((t:any)=>t.grupo==="Professores frente ao aluno");
+ const direction=force.filter((t:any)=>t.grupo==="Direcção do Colégio");
+ const administrative=force.filter((t:any)=>t.grupo==="Pessoal administrativo");
+ if(front.length===0)return null;
+ const failures:any[]=[],teachers:any[]=[],unscheduledTeachers:any[]=[];
+ const idCounts=new Map<string,number>();
+ for(const item of front){
+  const id=str(item.operacionalProfessorId,80);
+  if(id)idCounts.set(id,(idCounts.get(id)||0)+1);
+ }
+ const reportedDuplicateIds=new Set<string>();
+ for(const item of front){
+  const id=str(item.operacionalProfessorId,80),name=str(item.nome,160);
+  if(!id||!name){
+   failures.push({name:name||"Professor sem identificação",reason:"Registo da Força de Trabalho sem identificador ou nome válido. Nenhuma conta foi alterada."});
+   continue;
+  }
+  if((idCounts.get(id)||0)>1){
+   if(!reportedDuplicateIds.has(id)){
+    failures.push({name,reason:"Existem vários registos da Força de Trabalho para o mesmo identificador de professor. As contas correspondentes foram preservadas por segurança."});
+    reportedDuplicateIds.add(id);
+   }
+   continue;
+  }
+  const matches=roster.profs.filter((t:any)=>t&&String(t.id)===id&&(!t.func||t.func==="Professor"));
+  if(matches.length!==1){
+   failures.push({name,reason:matches.length?"Existem vários registos de professor com o mesmo identificador. A conta foi preservada por segurança.":"O professor não foi encontrado na lista de professores. A conta foi preservada por segurança."});
+   continue;
+  }
+  const teacher=matches[0];
+  if(normalizedPersonName(item.nome)!==normalizedPersonName(teacher.nome)){
+   failures.push({name,reason:"O nome da Força de Trabalho não corresponde ao registo do professor. A conta foi preservada por segurança."});
+   continue;
+  }
+  if(teacherAssignments(teacher).assignments.length)teachers.push(teacher);
+  else unscheduledTeachers.push({...item,grupo:"Pessoal administrativo",categoria:"Professor sem horário",operacionalProfessorId:id,authUserId:teacher.authUserId||"",email:teacher.email||""});
+ }
+ const staff=[...direction,...administrative,...unscheduledTeachers];
+ const validStaff:any[]=[];
+ for(const item of staff){
+  if(!str(item.nome,160)){
+   failures.push({name:"Funcionário sem nome",reason:"Registo da Força de Trabalho sem nome válido. Nenhuma conta foi alterada."});
+   continue;
+  }
+  validStaff.push(item);
+ }
+ return {teachers,unscheduledTeachers,direction,administrative,staff:validStaff,failures};
+}
+
+if(action==="delete_generated_accounts"){
    if(!isVip)return response(403,{error:"Apenas o Administrador VIP pode eliminar contas de professores e funcionários."});
    const {data:row,error:rosterError}=await db.from("teachers").select("data").eq("id","main").maybeSingle();
    if(rosterError)throw rosterError;
    const roster=row?.data;
-   const resolved=resolveGeneratedAccountRoster(roster);
-   if(!resolved)return response(400,{error:"A Força de Trabalho está incompleta ou inconsistente. Actualize os vínculos dos professores e os nomes dos funcionários antes de eliminar contas. Nenhuma conta foi eliminada."});
-   const candidates:any[]=[],failed:any[]=[];
+   const resolved=resolveGeneratedAccountRosterForDeletion(roster);
+   if(!resolved)return response(400,{error:"A Força de Trabalho não contém uma lista válida de professores. Actualize os vínculos antes de eliminar contas. Nenhuma conta foi eliminada."});
+   const candidates:any[]=[],failed:any[]=[...(resolved.failures||[])];
    for(const teacher of resolved.teachers){
     const teacherId=str(teacher.id,80),name=str(teacher.nome,160);
     if(!teacherId||!name){
