@@ -159,10 +159,16 @@ test('uma sessão atrasada não pode abrir a interface depois de ser cancelada',
   assert.match(app, /window\._sgeStartSession = async function\(user, authGeneration\)/);
 });
 
-test('a quarentena não descarrega alunos e utilizadores quando não há notas pendentes', () => {
+test('a quarentena docente não executa o backfill geral no primeiro acesso móvel', () => {
   const start = sync.indexOf('async function _quarentenarNotasSemAcesso');
   const end = sync.indexOf('// ════════════════════════════════════════════════════════════════', start);
   const block = sync.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.doesNotMatch(block, /await _ensurePendingQueueLoaded\(\)/);
+  assert.match(block, /window\.dbAllStrict\('sync_queue'\)/);
+  assert.match(block, /window\.dbAllStrict\('sync_deletions'\)/);
+  assert.match(block, /window\.dbAllStrict\('notas'\)/);
+  assert.match(block, /note\._syncPending/);
   const earlyReturn = block.indexOf('if (!queueById.size && !pendingDeletes.length)');
   const studentsRead = block.indexOf("window.dbAllStrict('alunos')");
   const usersRead = block.indexOf("window.dbAllStrict('users')");
