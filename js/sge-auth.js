@@ -697,14 +697,24 @@
         return false;
       }
     }
-    // Ler os metadados actuais no servidor: o JWT guardado no browser pode conter
-    // metadados antigos depois de o Administrador restaurar o primeiro acesso.
-    let authData = null, authError = null;
+    // Confirmar em paralelo o token Auth e o perfil RLS. São duas leituras
+    // independentes para o mesmo utilizador; executá-las em série acrescentava
+    // até mais 7 segundos ao primeiro acesso em redes móveis.
+    let authData = null, authError = null, data = null, profileError = null;
     try {
-      const result = await withTimeout(client.auth.getUser(), 7000, 'Tempo limite ao validar a sessão no servidor.');
-      authData = result.data;
-      authError = result.error;
-    } catch (error) { authError = error; }
+      const results = await Promise.all([
+        withTimeout(client.auth.getUser(), 7000, 'Tempo limite ao validar a sessão no servidor.'),
+        withTimeout(client.from('profiles')
+          .select('id,full_name,email,role,status,disciplinas,permissions,avatar_url,avatar_emoji,created_at,teacher_id')
+          .eq('id', session.user.id).single(), 7000, 'Tempo limite ao carregar o perfil no servidor.')
+      ]);
+      authData = results[0].data;
+      authError = results[0].error;
+      data = results[1].data;
+      profileError = results[1].error;
+    } catch (error) {
+      authError = error;
+    }
     if (authError || !authData || !authData.user) {
       const cached = isNetworkFailure(authError) ? readOfflineProfile(session.user.id) : null;
       if (cached) return enterOfflineSession(session, cached);
@@ -713,16 +723,8 @@
         : 'Não foi possível validar a sessão actual. Verifique a ligação e tente novamente.');
       return false;
     }
-    session = Object.assign({}, session, { user: authData.user });
-    let data = null;
-    try {
-      const result = await withTimeout(client.from('profiles')
-        .select('id,full_name,email,role,status,disciplinas,permissions,avatar_url,avatar_emoji,created_at,teacher_id')
-        .eq('id', session.user.id).single(), 7000, 'Tempo limite ao carregar o perfil no servidor.');
-      if (result.error) throw result.error;
-      data = result.data;
-      if (!data) throw new Error('Perfil não encontrado.');
-    } catch (error) {
+    if (profileError || !data) {
+      const error = profileError || new Error('Perfil não encontrado.');
       const cached = isNetworkFailure(error) ? readOfflineProfile(session.user.id) : null;
       if (cached) return enterOfflineSession(session, cached);
       showError(isNetworkFailure(error)
@@ -730,6 +732,11 @@
         : 'Não foi possível carregar o perfil desta conta: ' + (error.message || error));
       return false;
     }
+    if (String(authData.user.id) !== String(session.user.id)) {
+      showError('A sessão autenticada não corresponde ao perfil solicitado. Inicie sessão novamente.');
+      return false;
+    }
+    session = Object.assign({}, session, { user: authData.user });
     if (session.user.user_metadata && session.user.user_metadata.sge_password_setup_required) {
       showInvitePasswordSetup(session);
       return false;
