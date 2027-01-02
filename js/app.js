@@ -16607,10 +16607,19 @@ function aplicarPermissoesParaProfessor() {
 
   // Os módulos podem criar botões depois do início da sessão. Observá-los
   // garante que também recebem a permissão configurada, sem exigir recarga.
+  // ATENÇÃO: o observador só pode alterar atributos/estilos. Se chamar esta função
+  // completa (que reescreve listas), volta a disparar-se a si próprio e bloqueia o navegador.
   if (!window._sgeTeacherButtonObserver && typeof MutationObserver !== 'undefined' && document.body) {
-    window._sgeTeacherButtonObserver = new MutationObserver(() => {
-      catalogarBotoesConfiguraveis();
-      aplicarPermissoesParaProfessor();
+    const seletor = 'button,input[type="button"],input[type="submit"],input[type="reset"],[role="button"]';
+    let agendado = null;
+    window._sgeTeacherButtonObserver = new MutationObserver(registos => {
+      const haBotoesNovos = registos.some(registo => Array.from(registo.addedNodes).some(no =>
+        no.nodeType === 1 && (no.matches(seletor) || !!no.querySelector(seletor))));
+      if (!haBotoesNovos || agendado) return;
+      agendado = setTimeout(() => {
+        agendado = null;
+        if (_sgeIsTeacherUser(currentUser)) _sgeAplicarPermissoesBotoes(getPermBtns());
+      }, 100);
     });
     window._sgeTeacherButtonObserver.observe(document.body, { childList: true, subtree: true });
   }
@@ -16656,10 +16665,27 @@ function aplicarPermissoesParaProfessor() {
     if (typeof showTab === 'function') showTab('dashboard');
   }
   
-  // 2. Desabilitar botões não permitidos
+  // 2 a 4. Botões
+  _sgeAplicarPermissoesBotoes(permBtns);
+
+  // Repopular selectores de classe com as classes atribuídas a este professor
+  const clsSels = ['mp-cls','pt-cls','pg-cls','cn-cls','bol-cls','ter-cls','cert-cls','cart-cls','est-cls','al-cls','da-cls','cf-cls','pst-cls','pl-cls'];
+  clsSels.forEach(id => popClasses(id, ['al-cls','da-cls','cart-cls','est-cls','cf-cls'].includes(id)));
+  _sgeRefreshDirectorFilters();
+  popDiscs('mp-dis');
+}
+
+// Botões sem os quais o professor não consegue entrar, sair, sincronizar ou navegar.
+// A navegação é controlada pelas permissões das abas, não pela lista de botões.
+function _sgeBotaoEssencial(el) {
+  return ['btn-login','btn-forgot-pw','logout-btn','btn-sync-cloud','sge-invite-save','sge-invite-cancel'].includes(el.id) ||
+    el.matches('.nav-btn,.mob-nav-btn,.mo-close,#sge-connection-status-close');
+}
+
+function _sgeAplicarPermissoesBotoes(permBtns) {
   ALL_BTNS.forEach(b => {
     const el = document.getElementById(b.id);
-    if (!el) return;
+    if (!el || _sgeBotaoEssencial(el)) return;
     const permitido = permBtns.includes(b.id) || (b.id === 'btn-exp-excel-ter-all' && permBtns.includes('btn-exp-excel-ter'));
     el.style.display = permitido ? '' : 'none';
     el.disabled = !permitido;
@@ -16724,14 +16750,6 @@ function aplicarPermissoesParaProfessor() {
       btn.style.pointerEvents = 'none';
     }
   });
-  
-  (window.toast||function(){})('🔒 Permissões aplicadas', 'info', 2000);
-
-  // Repopular selectores de classe com as classes atribuídas a este professor
-  const clsSels = ['mp-cls','pt-cls','pg-cls','cn-cls','bol-cls','ter-cls','cert-cls','cart-cls','est-cls','al-cls','da-cls','cf-cls','pst-cls','pl-cls'];
-  clsSels.forEach(id => popClasses(id, ['al-cls','da-cls','cart-cls','est-cls','cf-cls'].includes(id)));
-  _sgeRefreshDirectorFilters();
-  popDiscs('mp-dis');
 }
 
 // ── LIMPEZA DE DADOS ──────────────────────────────────────────────────────

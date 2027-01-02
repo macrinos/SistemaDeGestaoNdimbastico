@@ -223,7 +223,7 @@ function _writeProjectRegistry(items) {
   localStorage.setItem(_PROJECTS_KEY, JSON.stringify(safe));
 }
 
-async function _fetchGlobalActiveConfig() {
+async function _fetchGlobalActiveConfig(tempoLimiteMs) {
   const endpoint = _CONTROL_PLANE_DEFAULT_CFG.supabaseUrl + '/functions/v1/sge-active-database';
   const controller = typeof AbortController === 'function' ? new AbortController() : null;
   let timeoutId = null;
@@ -233,7 +233,7 @@ async function _fetchGlobalActiveConfig() {
       const error = new Error('Tempo limite ao confirmar a base de dados global.');
       error.name = 'TimeoutError';
       reject(error);
-    }, 4500);
+    }, tempoLimiteMs || 4500);
   });
   try {
     const response = await Promise.race([
@@ -265,10 +265,31 @@ async function _fetchGlobalActiveConfig() {
     clearTimeout(timeoutId);
   }
 }
+// Nova tentativa pedida pelo botão Entrar quando o arranque não confirmou a base.
+// Devolve true se pode continuar o login; se a base for outra, recarrega a página.
+window._sgeReconfirmarBaseActiva = async function () {
+  const active = await _fetchGlobalActiveConfig(15000);
+  localStorage.setItem(_GLOBAL_ACTIVE_CONFIG_CACHE_KEY, JSON.stringify(active));
+  if (window._SB && window._SB._schoolId === active.projectId) {
+    window._SGE_GLOBAL_DB_UNVERIFIED = false;
+    window._SGE_GLOBAL_DB_REVISION = active.globalRevision;
+    return true;
+  }
+  window.location.reload();
+  return false;
+};
+
 async function _singleSchoolBoot() {
   let active = null;
   try {
-    active = await _fetchGlobalActiveConfig();
+    try {
+      active = await _fetchGlobalActiveConfig();
+    } catch (primeiraFalha) {
+      // Num dispositivo sem configuração guardada, dar uma segunda oportunidade
+      // mais longa às redes móveis lentas antes de desistir.
+      if (navigator.onLine === false || localStorage.getItem(_GLOBAL_ACTIVE_CONFIG_CACHE_KEY)) throw primeiraFalha;
+      active = await _fetchGlobalActiveConfig(12000);
+    }
     localStorage.setItem(_GLOBAL_ACTIVE_CONFIG_CACHE_KEY, JSON.stringify(active));
     window._SGE_GLOBAL_DB_UNVERIFIED = false;
     window._SGE_GLOBAL_DB_REVISION = active.globalRevision;

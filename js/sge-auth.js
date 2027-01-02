@@ -552,10 +552,14 @@
       '<p style="font-size:13px;color:var(--tx2);margin:8px 0 14px">Esta conta tem uma palavra-passe inicial. Por segurança, crie agora uma palavra-passe pessoal antes de entrar no sistema.</p>' +
       '<div class="fg"><label class="fl">Nova palavra-passe</label><input class="fc" id="sge-invite-pw" type="password" minlength="8" autocomplete="new-password"></div>' +
       '<div class="fg"><label class="fl">Confirmar palavra-passe</label><input class="fc" id="sge-invite-pw2" type="password" minlength="8" autocomplete="new-password"></div>' +
+      '<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin:4px 0 8px"><input type="checkbox" id="sge-invite-show"> Mostrar palavra-passe</label>' +
       '<div id="sge-invite-pw-error" style="font-size:12px;color:#ef4444;min-height:18px"></div>' +
       '<div class="mo-ft"><button class="btn btn-s" id="sge-invite-cancel" type="button">Sair</button><button class="btn btn-p" id="sge-invite-save" type="button">Definir palavra-passe</button></div></div>';
     document.body.appendChild(modal);
     const error = modal.querySelector('#sge-invite-pw-error');
+    modal.querySelector('#sge-invite-show').addEventListener('change', function () {
+      modal.querySelectorAll('#sge-invite-pw,#sge-invite-pw2').forEach(campo => { campo.type = this.checked ? 'text' : 'password'; });
+    });
     modal.querySelector('#sge-invite-cancel').addEventListener('click', async function () {
       modal.remove();
       await client.auth.signOut();
@@ -602,7 +606,12 @@
           console.warn('[SGE-AUTH] O primeiro acesso não terminou após a actualização da palavra-passe:', entryError);
         }
       } catch (e) {
-        error.textContent = e.message || 'Não foi possível definir a palavra-passe.';
+        const motivo = String(e && e.message || '');
+        error.textContent = /different from the old/i.test(motivo)
+          ? 'Escolha uma palavra-passe diferente da palavra-passe inicial.'
+          : /weak|at least|should contain/i.test(motivo)
+            ? 'Escolha uma palavra-passe mais forte: junte letras e números (pelo menos 8).'
+            : motivo || 'Não foi possível definir a palavra-passe.';
         button.disabled = false; button.textContent = 'Definir palavra-passe';
       }
     });
@@ -937,6 +946,17 @@
     if (btn) { btn.disabled = true; btn.textContent = 'A autenticar…'; }
     showError('');
     try {
+      if (window._SGE_GLOBAL_DB_UNVERIFIED && navigator.onLine &&
+          typeof window._sgeReconfirmarBaseActiva === 'function') {
+        if (btn) btn.textContent = 'A ligar ao servidor…';
+        try {
+          if (!await window._sgeReconfirmarBaseActiva()) return;
+          client = clientReady() ? window._SB._client : client;
+        } catch (reconfirmError) {
+          console.warn('[SGE-AUTH] O servidor central continua inacessível:', reconfirmError);
+        }
+        if (btn) btn.textContent = 'A autenticar…';
+      }
       // Quando a configuração global não foi confirmada, não autenticar contra
       // um projecto local possivelmente desactualizado. Validar apenas as credenciais
       // PBKDF2 e o perfil previamente guardados neste dispositivo.
@@ -944,7 +964,7 @@
         const enteredOffline = await enterWithOfflineCredentials(email, password);
         if (!enteredOffline) {
           showError(window._SGE_GLOBAL_DB_UNVERIFIED
-            ? 'A base de dados activa ainda não foi confirmada. Não é seguro autenticar contra uma base possivelmente antiga. Se já iniciou sessão neste dispositivo, utilize as credenciais Offline guardadas; caso contrário, aguarde a ligação ao servidor central e tente novamente.'
+            ? 'A base de dados activa ainda não foi confirmada porque a Internet está fraca. Espere um pouco e toque novamente em Entrar.'
             : 'Credenciais offline não reconhecidas neste dispositivo ou perfil expirado. Ligue-se à Internet e inicie sessão.');
         }
         return;
@@ -1174,7 +1194,7 @@
     window._SGE_GLOBAL_DB_UNVERIFIED = true;
     window._SB_INIT_ERROR = 'O arranque remoto excedeu o tempo limite; a autenticação local será disponibilizada.';
     install();
-  }, 12000);
+  }, 30000);
 
   if (clientReady()) install();
   else if (window._SB_CONFIG_MISSING) {
