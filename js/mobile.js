@@ -175,6 +175,10 @@ body{overflow:hidden!important;}
 .msid-fb-dot{width:7px;height:7px;border-radius:50%;background:#22c55e;flex-shrink:0;}
 /* bottom nav */
 #sge-mob-botnav{position:fixed!important;bottom:0!important;left:0!important;right:0!important;height:var(--mob-bot)!important;background:var(--bg1)!important;border-top:1px solid var(--br)!important;display:flex!important;align-items:center!important;justify-content:space-around!important;z-index:500!important;padding:0 4px!important;box-shadow:0 -4px 20px rgba(0,0,0,.25)!important;}
+#mobile-bottom-nav{position:fixed!important;bottom:0!important;left:0!important;right:0!important;height:calc(var(--mob-bot) + env(safe-area-inset-bottom,0px))!important;padding:0 4px env(safe-area-inset-bottom,0px)!important;box-sizing:border-box!important;background:var(--bg1)!important;border-top:1px solid var(--br)!important;display:flex!important;align-items:center!important;justify-content:space-around!important;z-index:20000!important;pointer-events:auto!important;box-shadow:0 -4px 20px rgba(0,0,0,.25)!important;}
+#mobile-bottom-nav .mob-nav-btn{display:flex!important;flex:1 1 0!important;min-width:0!important;height:100%!important;align-items:center!important;justify-content:center!important;flex-direction:column!important;gap:2px!important;border:0!important;background:transparent!important;color:var(--tx3)!important;font:600 10px 'Outfit',sans-serif!important;cursor:pointer!important;pointer-events:auto!important;touch-action:manipulation!important;}
+#mobile-bottom-nav .mob-nav-btn.active{color:var(--ac)!important;}
+#mobile-bottom-nav .mob-nav-btn .mob-icon{font-size:22px!important;line-height:1!important;}
 .mbot-btn{display:flex;flex-direction:column;align-items:center;gap:2px;flex:1;border:none;background:transparent;color:var(--tx3);font-family:'Outfit',sans-serif;font-size:10px;font-weight:600;cursor:pointer;padding:8px 4px;border-radius:10px;transition:.15s;position:relative;-webkit-tap-highlight-color:transparent;touch-action:manipulation;}
 .mbot-icon{font-size:22px;line-height:1;transition:.15s;}
 .mbot-btn.active{color:var(--ac);}
