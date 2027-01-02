@@ -2006,7 +2006,31 @@ Para efeitos legais lhe é passado o presente CERTIFICADO, conforme consta do pr
         '</div>'
       ].join('');
 
+      // Em telemóveis, manter o banner acima da navegação inferior e
+      // garantir que os dois botões não ficam comprimidos/cortados.
+      if (window.matchMedia('(max-width: 768px)').matches) {
+        banner.style.bottom = 'calc(62px + env(safe-area-inset-bottom) + 12px)';
+        banner.style.left = '12px';
+        banner.style.right = '12px';
+        banner.style.width = 'auto';
+        banner.style.maxWidth = 'none';
+        banner.style.boxSizing = 'border-box';
+        banner.style.flexWrap = 'wrap';
+      }
       document.body.appendChild(banner);
+      const installButton = document.getElementById('sge-pwa-install-btn');
+      const dismissButton = document.getElementById('sge-pwa-dismiss-btn');
+      [installButton, dismissButton].forEach(button => {
+        if (!button) return;
+        button.style.setProperty('display', 'inline-flex', 'important');
+        button.style.setProperty('visibility', 'visible', 'important');
+        button.style.setProperty('opacity', '1', 'important');
+        button.style.setProperty('align-items', 'center', 'important');
+        button.style.setProperty('justify-content', 'center', 'important');
+        button.style.setProperty('min-height', '32px', 'important');
+        button.style.setProperty('position', 'relative', 'important');
+        button.style.setProperty('z-index', '1', 'important');
+      });
 
       // Botão instalar
       document.getElementById('sge-pwa-install-btn').addEventListener('click', async () => {
