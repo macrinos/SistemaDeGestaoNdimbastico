@@ -17,6 +17,20 @@ test('a aplicação de botões só altera atributos e estilos', () => {
   assert.doesNotMatch(body, /innerHTML|textContent|appendChild|toast|popClasses|popDiscs/);
 });
 
+test('os controlos de navegação, instalação, actualização e Sync não são bloqueados pelas permissões de negócio', () => {
+  const start = app.indexOf('function _sgeBotaoEssencial');
+  const end = app.indexOf('\n}', start) + 2;
+  const body = app.slice(start, end);
+  for (const id of [
+    'sge-mob-menu-btn', 'sge-mob-install-btn', 'sge-mob-refresh-btn',
+    'sge-mobile-sync-btn', 'sge-mob-logout-btn', 'sge-desktop-refresh-btn',
+    'sge-pwa-install-btn', 'sge-pwa-dismiss-btn'
+  ]) assert.match(body, new RegExp(id));
+  assert.match(body, /\.msid-item/);
+  assert.match(body, /\.mob-nav-btn/);
+});
+
+
 const mobile = fs.readFileSync(require.resolve('../js/mobile.js'), 'utf8').replace(/\\r/g, '');
 
 test('a navegação móvel reconstrói uma topbar parcial sem terminar antes dos controlos', () => {
