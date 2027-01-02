@@ -38,7 +38,7 @@ test('sessão usa perfil local quando a configuração global não pode ser conf
   const start = auth.indexOf('async function enterWithSession(session, entryGeneration)');
   const end = auth.indexOf('\n  async function signIn()', start);
   const entry = auth.slice(start, end);
-  assert.ok(entry.indexOf('if (window._SGE_GLOBAL_DB_UNVERIFIED)') < entry.indexOf('client.auth.getUser(token)'));
+  assert.ok(entry.indexOf('if (window._SGE_GLOBAL_DB_UNVERIFIED)') < entry.indexOf('client.auth.getUser()'));
   assert.match(entry, /return enterOfflineSession\(session, cached, entryGeneration\)/);
 });
 
