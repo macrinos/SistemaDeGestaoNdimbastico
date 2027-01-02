@@ -212,6 +212,9 @@ input[type="checkbox"],input[type="radio"]{-webkit-appearance:auto!important;app
 .com-card{border-radius:14px!important;padding:14px!important;margin-bottom:10px!important;}
 .login-box{border-radius:20px!important;padding:24px 20px!important;max-width:calc(100vw - 32px)!important;}
 #tab-minipautas table,#tab-pautastrim table,#tab-pautageral table,#tab-conselho table,#tab-termos table{display:block!important;overflow-x:auto!important;-webkit-overflow-scrolling:touch!important;min-width:max-content!important;}
+#tab-termos #ter-lista .card{display:block!important;width:100%!important;overflow:visible!important;}
+#tab-termos #ter-lista .card>.flex{display:flex!important;flex-wrap:wrap!important;align-items:stretch!important;gap:8px!important;width:100%!important;}
+#tab-termos #ter-lista .btn-ter{display:inline-flex!important;align-items:center!important;justify-content:center!important;visibility:visible!important;opacity:1!important;pointer-events:auto!important;max-width:100%!important;min-height:40px!important;white-space:normal!important;overflow-wrap:anywhere!important;}
 #notif-panel{width:calc(100vw - 20px)!important;right:-40px!important;}
 *{-webkit-tap-highlight-color:transparent;}
 button,a{touch-action:manipulation;}
