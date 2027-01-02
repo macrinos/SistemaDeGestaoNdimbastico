@@ -85,7 +85,7 @@ test('login usa credenciais offline quando a configuração global não foi conf
 
 test('o login só mostra a aplicação depois de concluir a restrição da cache docente', () => {
   const app = fs.readFileSync(require.resolve('../js/app.js'), 'utf8');
-  const start = app.indexOf('async function iniciarSessaoUI(user)');
+  const start = app.indexOf('async function iniciarSessaoUI(user, authGeneration)');
   const end = app.indexOf('\nwindow._sgeStartSession', start);
   const startup = app.slice(start, end);
   const restriction = startup.indexOf('() => _sgeRestrictTeacherLocalCache()');
