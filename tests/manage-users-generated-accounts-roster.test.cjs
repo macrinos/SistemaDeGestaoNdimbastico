@@ -18,6 +18,7 @@ const helper = source.slice(start, end)
 const sandbox = {
   str: (value, limit = 160) => String(value ?? '').trim().slice(0, limit),
   normalizedPersonName: value => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim(),
+  teacherAssignments: teacher => ({ assignments: teacher && Array.isArray(teacher.hor) && teacher.hor.length ? [{}] : [] }),
   Set, String, Array
 };
 vm.createContext(sandbox);
@@ -25,7 +26,8 @@ vm.runInContext(helper + '\nthis.resolve = resolveGeneratedAccountRoster;', sand
 
 function fixture(frontCount = 72, directionCount = 3, administrativeCount = 9, withoutSchedule = 3) {
   const profs = Array.from({ length: frontCount + withoutSchedule }, (_, i) => ({
-    id: i + 1, nome: 'Professor ' + (i + 1), func: 'Professor'
+    id: i + 1, nome: 'Professor ' + (i + 1), func: 'Professor',
+    hor: i < frontCount ? [[ '7ª Classe - A\\nMatemática' ]] : []
   }));
   const forcaTrabalho = [];
   for (let i = 0; i < frontCount; i++) forcaTrabalho.push({
