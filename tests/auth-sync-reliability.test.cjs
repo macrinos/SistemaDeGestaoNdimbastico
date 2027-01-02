@@ -94,7 +94,7 @@ test('a inclusão pela planificação respeita professores eliminados e evita du
 
 test('o primeiro acesso docente só revela a interface depois de proteger a cache local', () => {
   const start = app.indexOf('async function iniciarSessaoUI(user)');
-  const end = app.indexOf('\\nwindow._sgeStartSession', start);
+  const end = app.indexOf('\nwindow._sgeStartSession', start);
   const startup = app.slice(start, end);
   const restrict = startup.indexOf('() => _sgeRestrictTeacherLocalCache()');
   const reveal = startup.indexOf("document.getElementById('login-screen').style.display = 'none'");
