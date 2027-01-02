@@ -1694,18 +1694,27 @@
         const anterior = window.__SGE_SUPPRESS_REMOTE_APPLY;
         window.__SGE_SUPPRESS_REMOTE_APPLY = true;
         try {
-          for (const store of stores) {
-            const rows = await window.dbAllStrict(store);
-            for (const row of rows || []) {
-              const id = store === 'cfg' ? (row && (row.k || row.id)) : (row && row.id);
-              if (id === undefined || id === null || id === '') {
-                throw new Error('Não foi possível identificar uma chave local em ' + store + '.');
+          // Em dispositivos novos, a geração do servidor pode ser > 0 mas a
+          // IndexedDB ainda não contém dados. Confirmar todos os stores em
+          // paralelo evita dezenas de leituras e verificações sequenciais no
+          // primeiro acesso mobile. Só executar a limpeza completa se existir
+          // efectivamente algum registo local.
+          const initialRows = await Promise.all(stores.map(store => window.dbAllStrict(store)));
+          const hasLocalData = initialRows.some(rows => Array.isArray(rows) && rows.length > 0);
+          if (hasLocalData) {
+            for (const store of stores) {
+              const rows = await window.dbAllStrict(store);
+              for (const row of rows || []) {
+                const id = store === 'cfg' ? (row && (row.k || row.id)) : (row && row.id);
+                if (id === undefined || id === null || id === '') {
+                  throw new Error('Não foi possível identificar uma chave local em ' + store + '.');
+                }
+                await _dbDel(store, id);
               }
-              await _dbDel(store, id);
-            }
-            const remaining = await window.dbAllStrict(store);
-            if (remaining.length) {
-              throw new Error('A invalidação do cache não ficou completa em ' + store + '.');
+              const remaining = await window.dbAllStrict(store);
+              if (remaining.length) {
+                throw new Error('A invalidação do cache não ficou completa em ' + store + '.');
+              }
             }
           }
         } finally {
