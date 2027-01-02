@@ -10,6 +10,35 @@
   let accessFailureTimer = null;
   let accessFallbackTimer = null;
   let accessRevocationPromise = null;
+  let sessionEntryGeneration = 0;
+
+  function beginSessionEntry() {
+    sessionEntryGeneration += 1;
+    window.__SGE_AUTH_ENTRY_GENERATION = sessionEntryGeneration;
+    return sessionEntryGeneration;
+  }
+
+  function isSessionEntryCurrent(generation) {
+    return Number(generation) === sessionEntryGeneration;
+  }
+
+  function invalidateSessionEntry(generation) {
+    if (!isSessionEntryCurrent(generation)) return;
+    sessionEntryGeneration += 1;
+    window.__SGE_AUTH_ENTRY_GENERATION = sessionEntryGeneration;
+    stopAccessWatch();
+    window.currentUser = null;
+    if (typeof window._sgeSetAuthUser === 'function') window._sgeSetAuthUser(null);
+    const main = document.getElementById('main-system');
+    const login = document.getElementById('login-screen');
+    if (main) main.style.display = 'none';
+    if (login) login.style.display = 'flex';
+    if (client && client.auth) {
+      Promise.resolve(client.auth.signOut({ scope: 'local' })).catch(error =>
+        console.warn('[SGE-AUTH] Não foi possível limpar a sessão após uma preparação interrompida:', error)
+      );
+    }
+  }
 
   function stopAccessWatch() {
     if (accessFailureTimer) clearTimeout(accessFailureTimer);
@@ -614,8 +643,9 @@
     };
   }
 
-  async function enterOfflineSession(session, cached) {
-    if (window.__SGE_ACCESS_REVOKED === true) return false;
+  async function enterOfflineSession(session, cached, entryGeneration) {
+    entryGeneration = Number.isSafeInteger(entryGeneration) ? entryGeneration : beginSessionEntry();
+    if (!isSessionEntryCurrent(entryGeneration) || window.__SGE_ACCESS_REVOKED === true) return false;
     if (!cached || !session || !session.user || cached.userId !== session.user.id) return false;
     // O estatuto VIP em cache nunca autoriza acesso administrativo offline.
     const offlineProfile = { ...cached.profile, isVip: false };
@@ -628,7 +658,7 @@
       return false;
     }
     try {
-      await window._sgeStartSession(user);
+      await window._sgeStartSession(user, entryGeneration);
     } catch (startupError) {
       window.currentUser = null;
       if (typeof window._sgeSetAuthUser === 'function') window._sgeSetAuthUser(null);
@@ -673,17 +703,18 @@
     connectionStatusTimer = setTimeout(() => { if (el && el.isConnected) el.style.display = 'none'; }, 5200);
   }
 
-  async function enterWithSession(session) {
-    if (!session || !session.user) return false;
+  async function enterWithSession(session, entryGeneration) {
+    entryGeneration = Number.isSafeInteger(entryGeneration) ? entryGeneration : beginSessionEntry();
+    if (!isSessionEntryCurrent(entryGeneration) || !session || !session.user) return false;
     if (window._SGE_GLOBAL_DB_UNVERIFIED) {
       const cached = readOfflineProfile(session.user.id);
-      if (cached) return enterOfflineSession(session, cached);
+      if (cached) return enterOfflineSession(session, cached, entryGeneration);
       showError('O servidor central não está acessível e não existe um perfil offline válido neste dispositivo. Ligue-se à Internet para validar a conta.');
       return false;
     }
     if (!navigator.onLine) {
       const cached = readOfflineProfile(session.user.id);
-      if (cached) return enterOfflineSession(session, cached);
+      if (cached) return enterOfflineSession(session, cached, entryGeneration);
     }
     if (window.__SGE_OFFLINE_MODE && navigator.onLine) window.__SGE_OFFLINE_MODE = false;
     if (navigator.onLine && typeof window._sgeEnsureResetGeneration === 'function') {
@@ -691,10 +722,11 @@
         window._sgeEnsureResetGeneration(), 7000,
         'Tempo limite ao validar a geração de segurança.'
       ).catch(() => false);
+      if (!isSessionEntryCurrent(entryGeneration)) return false;
       if (!generationValid) {
         if (!window.__SGE_RESET_GENERATION_BLOCKED) {
           const cached = readOfflineProfile(session.user.id);
-          if (cached) return enterOfflineSession(session, cached);
+          if (cached) return enterOfflineSession(session, cached, entryGeneration);
         }
         showError('Não foi possível validar a segurança do sistema. Verifique a ligação e tente novamente.');
         return false;
@@ -722,9 +754,10 @@
     } catch (error) {
       authError = error;
     }
+    if (!isSessionEntryCurrent(entryGeneration)) return false;
     if (authError || !authData || !authData.user) {
       const cached = isNetworkFailure(authError) ? readOfflineProfile(session.user.id) : null;
-      if (cached) return enterOfflineSession(session, cached);
+      if (cached) return enterOfflineSession(session, cached, entryGeneration);
       showError(isNetworkFailure(authError)
         ? 'Não existe uma sessão offline válida neste dispositivo. Inicie sessão uma vez com Internet para activar o acesso offline.'
         : 'Não foi possível validar a sessão actual. Verifique a ligação e tente novamente.');
@@ -733,7 +766,7 @@
     if (profileError || !data) {
       const error = profileError || new Error('Perfil não encontrado.');
       const cached = isNetworkFailure(error) ? readOfflineProfile(session.user.id) : null;
-      if (cached) return enterOfflineSession(session, cached);
+      if (cached) return enterOfflineSession(session, cached, entryGeneration);
       showError(isNetworkFailure(error)
         ? 'Não foi possível carregar o perfil offline. Ligue-se à Internet e entre novamente.'
         : 'Não foi possível carregar o perfil desta conta: ' + (error.message || error));
@@ -789,6 +822,7 @@
         );
         if (permissionError) throw permissionError;
         teacherExtra = permissionRow && permissionRow.data ? permissionRow.data : {};
+        if (!isSessionEntryCurrent(entryGeneration)) return false;
       } catch (error) {
         const cached = isNetworkFailure(error) ? readOfflineProfile(session.user.id) : null;
         if (cached) teacherExtra = cached.teacherExtra || {};
@@ -806,6 +840,7 @@
     window.currentUser = user;
     try {
       await startAccessWatch(data.id, user);
+      if (!isSessionEntryCurrent(entryGeneration)) { stopAccessWatch(); return false; }
     } catch (watchError) {
       await revokeCurrentAccess('Não foi possível confirmar o controlo de acesso em tempo real. Por segurança, a sessão foi bloqueada. Tente novamente quando a ligação estiver estável.');
       console.warn('[SGE-AUTH] Sessão bloqueada porque o canal de permissões não ficou activo:', watchError);
@@ -842,12 +877,13 @@
         return false;
       }
     }
+    if (!isSessionEntryCurrent(entryGeneration)) return false;
     if (typeof window._sgeStartSession !== 'function') {
       showError('A interface principal não foi inicializada. Actualize a página.');
       return false;
     }
     try {
-      await window._sgeStartSession(user);
+      await window._sgeStartSession(user, entryGeneration);
     } catch (startupError) {
       window.__SGE_ACCESS_REVOKED = true;
       stopAccessWatch();
@@ -900,7 +936,12 @@
         if (error.message === 'Invalid login credentials') clearOfflineCredential(email);
         throw error;
       }
-      const entered = await enterWithSession(data.session);
+      const entryGeneration = beginSessionEntry();
+      const entered = await withTimeout(
+        enterWithSession(data.session, entryGeneration),
+        45000,
+        'A preparação da sessão demorou demasiado tempo. Tente novamente.'
+      ).catch(error => { invalidateSessionEntry(entryGeneration); throw error; });
       if (entered && !window.__SGE_OFFLINE_MODE) {
         // A derivação PBKDF2 (600 000 iterações) é intencionalmente dispendiosa.
         // Num primeiro acesso, sobretudo em Android de entrada, não pode correr
@@ -988,9 +1029,12 @@
     }, true);
 
     let initialAuthResolved = false;
+    let initialAuthWatchdog = null;
     function finishInitialAuth(showLogin) {
       if (initialAuthResolved) return;
       initialAuthResolved = true;
+      if (initialAuthWatchdog) clearTimeout(initialAuthWatchdog);
+      initialAuthWatchdog = null;
       if (showLogin) {
         if (login) login.style.display = 'flex';
         if (main) main.style.display = 'none';
@@ -1000,17 +1044,33 @@
       if (bootScreen) bootScreen.remove();
     }
 
+    initialAuthWatchdog = setTimeout(() => {
+      if (initialAuthResolved) return;
+      const generation = sessionEntryGeneration;
+      invalidateSessionEntry(generation);
+      finishInitialAuth(true);
+      showError('A verificação da sessão está a demorar mais do que o esperado. Pode tentar entrar novamente sem fechar o navegador.');
+    }, 50000);
+
     if (client) {
       withTimeout(client.auth.getSession(), 5000, 'Tempo limite ao restaurar a sessão local.').then(async ({ data, error }) => {
         if (error) console.warn('[SGE-AUTH] Não foi possível restaurar a sessão:', error.message);
         if (data && data.session) {
-          const entered = await enterWithSession(data.session);
+          const entryGeneration = beginSessionEntry();
+          const entered = await withTimeout(
+            enterWithSession(data.session, entryGeneration),
+            45000,
+            'A preparação da sessão excedeu o tempo limite.'
+          ).catch(error => { invalidateSessionEntry(entryGeneration); throw error; });
           finishInitialAuth(!entered);
         } else {
           finishInitialAuth(true);
         }
       }).catch(error => {
         console.warn('[SGE-AUTH] Falha ao verificar a sessão inicial:', error);
+        if (error && error.sgeTransient) {
+          showError('A verificação demorou demasiado tempo. Tente entrar novamente; não precisa de fechar o navegador.');
+        }
         finishInitialAuth(true);
       });
       client.auth.onAuthStateChange((event) => {
@@ -1050,7 +1110,12 @@
         const { data } = await withTimeout(client.auth.getSession(), 7000, 'Tempo limite ao restaurar a sessão após reconexão.');
         if (data && data.session) {
           window.__SGE_OFFLINE_MODE = false;
-          await enterWithSession(data.session);
+          const entryGeneration = beginSessionEntry();
+          await withTimeout(
+            enterWithSession(data.session, entryGeneration),
+            45000,
+            'A revalidação da sessão excedeu o tempo limite.'
+          ).catch(error => { invalidateSessionEntry(entryGeneration); throw error; });
         } else if (window.currentUser) {
           await revokeCurrentAccess('A ligação regressou, mas não existe uma sessão Auth válida para confirmar as permissões. Inicie sessão novamente.');
         }
