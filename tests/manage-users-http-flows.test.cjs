@@ -254,3 +254,16 @@ test('delete reporta resultado indeterminado sem fingir que a conta foi removida
   assert.equal(h.tables.profiles.length, 0, 'Os dados ficam removidos enquanto o estado Auth é indeterminado.');
   assert.equal(h.deleteCalls, 1);
 });
+
+
+test('a eliminação em lote isola registos operacionais duplicados e continua a processar os restantes', () => {
+  const start = source.indexOf('if(action==="delete_generated_accounts")');
+  const end = source.indexOf('if(action==="generate_teacher_accounts")', start);
+  const block = source.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.match(block, /staffKeyCounts\.set\(key,\(staffKeyCounts\.get\(key\)\|\|0\)\+1\)/);
+  assert.match(block, /reportedDuplicateStaff\.has\(key\)/);
+  assert.match(block, /Registos operacionais duplicados/);
+  assert.match(block, /if\(matches\.length>1\)[\s\S]*?failed\.push[\s\S]*?continue/);
+  assert.doesNotMatch(block, /Existem funcionários com nomes repetidos ou inválidos[\s\S]*?Nenhuma conta foi eliminada/);
+});
