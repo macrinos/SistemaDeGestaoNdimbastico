@@ -135,7 +135,7 @@ test('os módulos de arranque alterados mantêm sintaxe JavaScript válida', () 
 
 test('o dashboard não bloqueia a libertação do ecrã de autenticação', () => {
   const start = app.indexOf('async function iniciarSessaoUI(user)');
-  const end = app.indexOf('\\nwindow._sgeStartSession', start);
+  const end = app.indexOf('\nwindow._sgeStartSession', start);
   const startup = app.slice(start, end);
   assert.ok(start >= 0 && end > start);
   assert.match(startup, /setTimeout\(\(\) => \{[\s\S]*?onLoad\('dashboard'\)[\s\S]*?\}, 0\)/);
