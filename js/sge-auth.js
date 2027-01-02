@@ -812,17 +812,30 @@
     if (user.role === 'teacher' && window.SGESync &&
         typeof window.SGESync.quarentenarNotasSemAcesso === 'function') {
       try {
-        await window.SGESync.quarentenarNotasSemAcesso(
-          user.id,
-          user.teacherAssignments || [],
-          { includeCouncil: true, reason: 'Validação da autorização pedagógica antes de abrir a sessão.' }
+        await withTimeout(
+          window.SGESync.quarentenarNotasSemAcesso(
+            user.id,
+            user.teacherAssignments || [],
+            { includeCouncil: true, reason: 'Validação da autorização pedagógica antes de abrir a sessão.' }
+          ),
+          15000,
+          'Tempo limite ao proteger os dados locais do professor.'
         );
         window.__SGE_ACCESS_QUARANTINE_FAILED = false;
       } catch (quarantineError) {
-        console.error('[SGE-AUTH] Não foi possível reconciliar a cache local com as atribuições actuais:', quarantineError);
-        await revokeCurrentAccess('Não foi possível proteger os dados locais após validar as atribuições. A sessão foi bloqueada por segurança.', {
-          assignments: [], includeCouncil: false
-        });
+        console.error('[SGE-AUTH] A protecção local não terminou; o acesso permanece bloqueado:', quarantineError);
+        window.__SGE_ACCESS_REVOKED = true;
+        stopAccessWatch();
+        if (typeof window._sgeSetAuthUser === 'function') window._sgeSetAuthUser(null);
+        window.currentUser = null;
+        const protectedMain = document.getElementById('main-system');
+        const protectedLogin = document.getElementById('login-screen');
+        if (protectedMain) protectedMain.style.display = 'none';
+        if (protectedLogin) protectedLogin.style.display = 'flex';
+        if (client && client.auth) {
+          Promise.resolve(client.auth.signOut({ scope: 'local' })).catch(() => {});
+        }
+        showError('Não foi possível concluir a protecção dos dados locais. O acesso não foi aberto. Verifique a ligação e tente novamente.');
         return false;
       }
     }
