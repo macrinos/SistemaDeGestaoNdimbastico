@@ -105,3 +105,27 @@ test('a navegação inferior móvel usa os IDs e classes realmente criados pelo 
   assert.match(mobile, /botNav\.id = 'mobile-bottom-nav'/);
   assert.match(mobile, /class="mob-nav-btn/);
 });
+
+
+test('as abas explicitamente autorizadas no Controlo de Acessos não exigem atribuição de Director de Turma', () => {
+  const start = app.indexOf('function _sgeTeacherCanAccessDirectorTab');
+  const end = app.indexOf('\n}', start) + 2;
+  const body = app.slice(start, end);
+  assert.match(body, /getPermTabsAcesso\(\)\.includes\(tab\)/);
+  assert.doesNotMatch(body, /DIRECTOR_ONLY_TABS/);
+  assert.doesNotMatch(body, /_sgeGetTeacherDirectorAssignments\(target\)\.length/);
+  const applyStart = app.indexOf('function aplicarPermissoesParaProfessor()');
+  const applyEnd = app.indexOf('\n}\n\n// Botões sem', applyStart);
+  assert.match(app.slice(applyStart, applyEnd), /atualizarVisibilidadeSecoesNav\(\)/);
+});
+
+test('a barra inferior mobile não contém um segundo botão para abrir o menu lateral', () => {
+  const start = mobile.indexOf('const botItems = [');
+  const end = mobile.indexOf('];', start) + 2;
+  const items = mobile.slice(start, end);
+  assert.doesNotMatch(items, /tab:\s*['"]more['"]/);
+  assert.doesNotMatch(items, /lbl:\s*['"]Mais['"]/);
+  const clickStart = mobile.indexOf("botNav.querySelectorAll('.mob-nav-btn[data-mob-tab]')");
+  const clickEnd = mobile.indexOf("sidebar.querySelectorAll('.msid-tdot", clickStart);
+  assert.doesNotMatch(mobile.slice(clickStart, clickEnd), /openNav\(\)/);
+});
