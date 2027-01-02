@@ -129,3 +129,17 @@ test('a barra inferior mobile não contém um segundo botão para abrir o menu l
   const clickEnd = mobile.indexOf("sidebar.querySelectorAll('.msid-tdot", clickStart);
   assert.doesNotMatch(mobile.slice(clickStart, clickEnd), /openNav\(\)/);
 });
+
+
+test('a selecção de alunos dos Termos respeita a permissão explícita da aba', () => {
+  const loadStart = app.indexOf('async function loadTermos()');
+  const previewStart = app.indexOf('async function previewTermo(', loadStart);
+  const loadBody = app.slice(loadStart, previewStart);
+  const previewEnd = app.indexOf('\n}', previewStart) + 2;
+  const previewBody = app.slice(previewStart, previewEnd);
+  assert.match(loadBody, /_sgeTeacherCanAccessDirectorTab\('termos'\)/);
+  assert.doesNotMatch(loadBody, /_sgeFilterStudentsForDirector/);
+  assert.doesNotMatch(previewBody, /_sgeTeacherIsDirectorOfClass/);
+  assert.match(loadBody, /querySelectorAll\('\.btn-ter'\)/);
+  assert.match(loadBody, /previewTermo\(alunos\[0\]\.id\)/);
+});
