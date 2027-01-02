@@ -19,16 +19,15 @@ test('a aplicação de botões só altera atributos e estilos', () => {
 
 const mobile = fs.readFileSync(require.resolve('../js/mobile.js'), 'utf8').replace(/\\r/g, '');
 
-test('a navegação móvel recupera uma topbar parcial e repõe o botão de menu', () => {
+test('a navegação móvel reconstrói uma topbar parcial sem terminar antes dos controlos', () => {
   const start = mobile.indexOf('function _initMobileNav()');
   const end = mobile.indexOf('// ── Activar', start);
   const body = mobile.slice(start, end);
   assert.ok(start >= 0 && end > start);
-  assert.match(body, /existingTopbar/);
-  assert.match(body, /existingMenuButton = document\.createElement\('button'\)/);
-  assert.match(body, /setAttribute\('aria-label', 'Abrir menu lateral'\)/);
-  assert.match(body, /existingSidebar && existingOverlay/);
-  assert.match(body, /existingTopbar\.remove\(\)/);
+  assert.match(body, /existingTopbar.remove()/);
+  assert.match(body, /existingSidebar.remove()/);
+  assert.match(body, /existingOverlay.remove()/);
+  assert.doesNotMatch(body, /if (existingSidebar && existingOverlay)[sS]{0,900}?return;/);
 });
 
 test('os controlos do menu móvel são ligados com verificações de existência', () => {
@@ -41,14 +40,17 @@ test('os controlos do menu móvel são ligados com verificações de existência
 });
 
 
-test('a topbar móvel parcial recupera o botão de actualização e mantém o menu visível', () => {
+test('a topbar móvel contém menu, instalação e actualização visíveis', () => {
   const start = mobile.indexOf('function _initMobileNav()');
   const end = mobile.indexOf('// ── Activar', start);
   const body = mobile.slice(start, end);
-  assert.match(body, /existingRefreshButton = document\.createElement\('button'\)/);
+  assert.match(body, /sge-mob-menu-btn/);
+  assert.match(body, /sge-mob-install-btn/);
   assert.match(body, /sge-mob-refresh-btn/);
-  assert.match(body, /existingMenuButton\.style\.setProperty\('display', 'inline-flex', 'important'\)/);
-  assert.match(body, /existingRefreshButton\.dataset\.sgeBound/);
+  assert.match(body, /sge-mob-install-btn/);
+  assert.match(body, /topbar.appendChild(syncBtn)/);
+  assert.match(body, /sge-mobile-sync-btn/);
+  assert.match(mobile, /const instructions = 'Para instalar o SGE:/);
 });
 
 test('o computador recupera o botão de actualização e o atalho Ctrl+Shift+R', () => {
