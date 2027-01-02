@@ -39,3 +39,21 @@ test('os controlos do menu móvel são ligados com verificações de existência
   assert.match(body, /if \(closeButton\) closeButton\.addEventListener/);
   assert.match(body, /existingMenuButton\.dataset\.sgeBound/);
 });
+
+
+test('a topbar móvel parcial recupera o botão de actualização e mantém o menu visível', () => {
+  const start = mobile.indexOf('function _initMobileNav()');
+  const end = mobile.indexOf('// ── Activar', start);
+  const body = mobile.slice(start, end);
+  assert.match(body, /existingRefreshButton = document\.createElement\('button'\)/);
+  assert.match(body, /sge-mob-refresh-btn/);
+  assert.match(body, /existingMenuButton\.style\.setProperty\('display', 'inline-flex', 'important'\)/);
+  assert.match(body, /existingRefreshButton\.dataset\.sgeBound/);
+});
+
+test('o computador recupera o botão de actualização e o atalho Ctrl+Shift+R', () => {
+  assert.match(mobile, /function _sgeEnsureDesktopRefreshButton\(\)/);
+  assert.match(mobile, /sge-desktop-refresh-btn/);
+  assert.match(mobile, /event\.ctrlKey && event\.shiftKey/);
+  assert.match(mobile, /_sgeMobileForceRefresh/);
+});
