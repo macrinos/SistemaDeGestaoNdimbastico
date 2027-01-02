@@ -3683,17 +3683,6 @@ async function iniciarSessaoUI(user) {
   const _dashBtn = document.querySelector('.nav-btn[data-tab="dashboard"]');
   if (_dashBtn) _dashBtn.classList.add('active');
   // ──────────────────────────────────────────────────────────────────────────
-  document.getElementById('login-screen').style.display = 'none';
-  const _ms = document.getElementById('main-system');
-  _ms.style.display = 'flex';
-  _ms.classList.add('mob-ready');
-  document.getElementById('user-name').textContent = user.nome;
-  document.getElementById('user-role').textContent = user.cargo;
-  const statusEl = document.getElementById('user-status');
-  const statusText = document.getElementById('user-status-text');
-  statusEl.querySelector('.status-dot').className = 'status-dot approved';
-  statusText.textContent = 'Aprovado';
-  if (isVip) statusText.textContent += ' (VIP)';
 
   // Update login badge based on role
   const badge = document.getElementById('login-version-badge');
@@ -3717,7 +3706,11 @@ async function iniciarSessaoUI(user) {
   applyPermissions();
 
   if (_sgeIsTeacherUser(user)) {
-    await _sgeRestrictTeacherLocalCache();
+    await aguardarTarefaAuxiliar(
+      () => _sgeRestrictTeacherLocalCache(),
+      15000,
+      'protecção da cache local do professor'
+    );
     aplicarPermissoesParaProfessor();
     // Re-popular selector de disciplinas com filtro do professor
     popDiscs('mp-dis');
@@ -3731,6 +3724,18 @@ async function iniciarSessaoUI(user) {
       console.warn('[SGE] Os filtros da Mini-Pauta serão preparados quando a consulta estiver disponível:', error);
     }
   }
+
+  document.getElementById('login-screen').style.display = 'none';
+  const _ms = document.getElementById('main-system');
+  _ms.style.display = 'flex';
+  _ms.classList.add('mob-ready');
+  document.getElementById('user-name').textContent = user.nome;
+  document.getElementById('user-role').textContent = user.cargo;
+  const statusEl = document.getElementById('user-status');
+  const statusText = document.getElementById('user-status-text');
+  statusEl.querySelector('.status-dot').className = 'status-dot approved';
+  statusText.textContent = 'Aprovado';
+  if (isVip) statusText.textContent += ' (VIP)';
 
   // Não descarregar dados automaticamente ao iniciar sessão.
   // O cache local mantém a aplicação operacional; ☁️ Sync recebe alterações remotas.
