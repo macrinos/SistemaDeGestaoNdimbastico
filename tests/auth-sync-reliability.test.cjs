@@ -47,8 +47,8 @@ test('a sincronização repete apenas falhas transitórias e não contorna erros
 });
 
 test('o HTML força o browser a carregar os módulos corrigidos', () => {
-  assert.match(html, /js\/app\.js\?v=first-login-recovery-v2-20270102/);
-  assert.match(html, /js\/sge-auth\.js\?v=first-login-recovery-v2-20270102/);
+  assert.match(html, /js\/app\.js\?v=first-login-recovery-v3-20270102/);
+  assert.match(html, /js\/sge-auth\.js\?v=first-login-recovery-v3-20270102/);
 });
 
 test('o serviço expõe os detalhes das falhas sem perder a contagem de operações', () => {
@@ -141,4 +141,30 @@ test('o dashboard não bloqueia a libertação do ecrã de autenticação', () =
   const startup = app.slice(start, end);
   assert.ok(start >= 0 && end > start);
   assert.match(startup, /setTimeout\(\(\) => \{[\s\S]*?onLoad\('dashboard'\)[\s\S]*?\}, 0\)/);
+});
+
+
+test('a restauração inicial da sessão tem limite global e recupera o ecrã de login', () => {
+  assert.match(auth, /initialAuthWatchdog = setTimeout/);
+  assert.match(auth, /\}, 50000\)/);
+  assert.match(auth, /withTimeout\(\s*enterWithSession\(data\.session, entryGeneration\),\s*45000/);
+  assert.match(auth, /invalidateSessionEntry\(entryGeneration\)/);
+  assert.match(auth, /function beginSessionEntry\(\)/);
+});
+
+test('uma sessão atrasada não pode abrir a interface depois de ser cancelada', () => {
+  assert.match(auth, /window\.__SGE_AUTH_ENTRY_GENERATION = sessionEntryGeneration/);
+  assert.match(app, /async function iniciarSessaoUI\(user, authGeneration\)/);
+  assert.match(app, /if \(!authEntryIsCurrent\(\)\) throw new Error/);
+  assert.match(app, /window\._sgeStartSession = async function\(user, authGeneration\)/);
+});
+
+test('a quarentena não descarrega alunos e utilizadores quando não há notas pendentes', () => {
+  const start = sync.indexOf('async function _quarentenarNotasSemAcesso');
+  const end = sync.indexOf('// ════════════════════════════════════════════════════════════════', start);
+  const block = sync.slice(start, end);
+  const earlyReturn = block.indexOf('if (!queueById.size && !pendingDeletes.length)');
+  const studentsRead = block.indexOf("window.dbAllStrict('alunos')");
+  const usersRead = block.indexOf("window.dbAllStrict('users')");
+  assert.ok(earlyReturn >= 0 && studentsRead > earlyReturn && usersRead > earlyReturn);
 });
