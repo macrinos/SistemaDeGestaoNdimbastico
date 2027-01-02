@@ -35,7 +35,7 @@ test('arranque local não fica bloqueado só porque a configuração global não
 });
 
 test('sessão usa perfil local quando a configuração global não pode ser confirmada', () => {
-  const start = auth.indexOf('async function enterWithSession(session)');
+  const start = auth.indexOf('async function enterWithSession(session, entryGeneration)');
   const end = auth.indexOf('\n  async function signIn()', start);
   const entry = auth.slice(start, end);
   assert.ok(entry.indexOf('if (window._SGE_GLOBAL_DB_UNVERIFIED)') < entry.indexOf('client.auth.getUser()'));
@@ -60,7 +60,7 @@ test('HTML e Service Worker publicam a correcção de arranque Offline', () => {
 
 test('HTML publica versões coerentes para IndexedDB init e app', () => {
   const html = fs.readFileSync(require.resolve('../index.html'), 'utf8');
-  const init = html.indexOf('js/supabase-init.js?v=indexeddb-name-api-v1-20261228');
+  const init = html.indexOf('js/supabase-init.js?v=control-plane-milca-20261228-v2');
   const app = html.indexOf('js/app.js?v=first-login-recovery-v3-20270102');
   assert.ok(init >= 0, 'supabase-init.js deve usar a versão cache-bust');
   assert.ok(app > init, 'app.js deve carregar depois do init e usar a mesma versão de correcção');
@@ -77,7 +77,7 @@ test('login usa credenciais offline quando a configuração global não foi conf
   assert.match(signIn, /base de dados activa ainda não foi confirmada/);
   assert.match(signIn, /window\._SGE_GLOBAL_DB_UNVERIFIED \|\| !navigator\.onLine/);
   assert.match(auth, /async function verifyOfflineCredential\(email, password\)/);
-  assert.match(auth, /async function readOfflineProfile\(userId\)/);
+  assert.match(auth, /function readOfflineProfile\(userId\)/);
   assert.match(auth, /cached\.profile\.status !== 'active'/);
   assert.match(auth, /window\.__SGE_ACCESS_REVOKED === true/);
 });
