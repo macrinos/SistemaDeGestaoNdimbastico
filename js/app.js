@@ -16106,8 +16106,10 @@ function _sgeTeacherIsDirectorOfClass(classe, turma, user) {
 function _sgeTeacherCanAccessDirectorTab(tab, user) {
   const target = user || currentUser;
   if (!_sgeIsTeacherUser(target)) return true;
-  if (!getPermTabsAcesso().includes(tab)) return false;
-  return !DIRECTOR_ONLY_TABS.includes(tab) || _sgeGetTeacherDirectorAssignments(target).length > 0;
+  // O Controlo de Acessos é a autoridade para disponibilizar abas aos
+  // professores. A atribuição de Director de Turma limita os dados e filtros
+  // da turma, mas não pode anular uma autorização explícita de acesso à aba.
+  return getPermTabsAcesso().includes(tab);
 }
 function _sgeFilterStudentsForDirector(students, user) {
   if (!_sgeIsTeacherUser(user || currentUser)) return Array.isArray(students) ? students : [];
@@ -16673,6 +16675,8 @@ function aplicarPermissoesParaProfessor() {
   clsSels.forEach(id => popClasses(id, ['al-cls','da-cls','cart-cls','est-cls','cf-cls'].includes(id)));
   _sgeRefreshDirectorFilters();
   popDiscs('mp-dis');
+  // Espelhar imediatamente as permissões na gaveta móvel já criada.
+  if (typeof atualizarVisibilidadeSecoesNav === 'function') atualizarVisibilidadeSecoesNav();
 }
 
 // Botões sem os quais o professor não consegue entrar, sair, sincronizar ou navegar.
