@@ -87,8 +87,10 @@ test('a inclusão pela planificação respeita professores eliminados e evita du
   const end = app.indexOf('\n}', start);
   const loader = app.slice(start, end);
   assert.match(loader, /removedTeacherIds\.has\(id\)/);
-  assert.match(loader, /knownTeacherIds\.has\(id\)/);
-  assert.match(loader, /knownTeacherNames\.has\(_sgeNormTeacherName\(name\)\)/);
+  assert.match(loader, /const same=teacherCandidates\.find\(p=>\(id&&String\(p\.id\|\|'\'\)===id\)\|\|_sgeNormTeacherName\(p\.nome\)===_sgeNormTeacherName\(name\)\)/);
+  assert.match(loader, /if\(same\)\{/);
+  assert.match(loader, /knownTeacherIds\.add\(id\)/);
+  assert.match(loader, /knownTeacherNames\.add\(_sgeNormTeacherName\(name\)\)/);
 });
 
 
