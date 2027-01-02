@@ -95,7 +95,7 @@ test('a inclusão pela planificação respeita professores eliminados e evita du
 
 
 test('o primeiro acesso docente só revela a interface depois de proteger a cache local', () => {
-  const start = app.indexOf('async function iniciarSessaoUI(user)');
+  const start = app.indexOf('async function iniciarSessaoUI(user, authGeneration)');
   const end = app.indexOf('\nwindow._sgeStartSession', start);
   const startup = app.slice(start, end);
   const restrict = startup.indexOf('() => _sgeRestrictTeacherLocalCache()');
@@ -136,7 +136,7 @@ test('os módulos de arranque alterados mantêm sintaxe JavaScript válida', () 
 
 
 test('o dashboard não bloqueia a libertação do ecrã de autenticação', () => {
-  const start = app.indexOf('async function iniciarSessaoUI(user)');
+  const start = app.indexOf('async function iniciarSessaoUI(user, authGeneration)');
   const end = app.indexOf('\nwindow._sgeStartSession', start);
   const startup = app.slice(start, end);
   assert.ok(start >= 0 && end > start);
