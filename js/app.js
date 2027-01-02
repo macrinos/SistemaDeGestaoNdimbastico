@@ -3659,7 +3659,9 @@ async function _sgeRestrictTeacherLocalCache(){
  }
 }
 
-async function iniciarSessaoUI(user) {
+async function iniciarSessaoUI(user, authGeneration) {
+  const authEntryIsCurrent = () => authGeneration === undefined ||
+    Number(authGeneration) === Number(window.__SGE_AUTH_ENTRY_GENERATION);
   // Não existe validação/licenciamento externo nesta instalação dedicada.
   // Leituras auxiliares não podem manter o ecrã de autenticação bloqueado em redes móveis.
   const aguardarTarefaAuxiliar = async (tarefa, limiteMs, descricao) => {
@@ -3725,6 +3727,7 @@ async function iniciarSessaoUI(user) {
     }
   }
 
+  if (!authEntryIsCurrent()) throw new Error('A preparação desta sessão foi cancelada; inicie sessão novamente.');
   document.getElementById('login-screen').style.display = 'none';
   const _ms = document.getElementById('main-system');
   _ms.style.display = 'flex';
@@ -3755,7 +3758,7 @@ async function iniciarSessaoUI(user) {
     _iniciarCheckerPrazo();
   }, 800);
 }
-window._sgeStartSession = async function(user) {
+window._sgeStartSession = async function(user, authGeneration) {
   if (!user) throw new Error('Utilizador autenticado não fornecido.');
   currentUser = user;
   isVip = user.role === 'admin' && user.isVip === true;
@@ -3764,7 +3767,7 @@ window._sgeStartSession = async function(user) {
   // secundária do arranque (por exemplo, IndexedDB) tiver falhado.
   bindEvents();
 
-  await iniciarSessaoUI(user);
+  await iniciarSessaoUI(user, authGeneration);
   // O painel de controlo e a gestão de utilizadores são exclusivos do Admin VIP.
   if (user.role === 'admin' && isVip && typeof bindControlTab === 'function') {
     bindControlTab();
