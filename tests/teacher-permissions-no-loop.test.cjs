@@ -82,3 +82,12 @@ test('os controlos móveis ficam acima dos contentores e recebem eventos de toqu
   assert.match(body, /overlay\.style\.setProperty\('pointer-events', 'auto', 'important'\)/);
   assert.match(body, /z-index', '20012'/);
 });
+
+
+test('a navegação inferior móvel usa os IDs e classes realmente criados pelo JavaScript', () => {
+  assert.match(mobile, /#mobile-bottom-nav\{position:fixed!important/);
+  assert.match(mobile, /#mobile-bottom-nav \.mob-nav-btn/);
+  assert.match(mobile, /z-index:20000!important;pointer-events:auto!important/);
+  assert.match(mobile, /botNav\.id = 'mobile-bottom-nav'/);
+  assert.match(mobile, /class="mob-nav-btn/);
+});
