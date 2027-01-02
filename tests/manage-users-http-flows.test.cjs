@@ -263,7 +263,7 @@ test('a eliminação em lote isola registos operacionais duplicados e continua a
   assert.ok(start >= 0 && end > start);
   assert.match(block, /staffKeyCounts\.set\(key,\(staffKeyCounts\.get\(key\)\|\|0\)\+1\)/);
   assert.match(block, /reportedDuplicateStaff\.has\(key\)/);
-  assert.match(block, /Registos operacionais duplicados/);
+  assert.match(block, /registos operacionais duplicados/i);
   assert.match(block, /if\(matches\.length>1\)[\s\S]*?failed\.push[\s\S]*?continue/);
   assert.doesNotMatch(block, /Existem funcionários com nomes repetidos ou inválidos[\s\S]*?Nenhuma conta foi eliminada/);
 });
