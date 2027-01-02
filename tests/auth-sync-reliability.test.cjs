@@ -125,3 +125,9 @@ test('a eliminação em lote preserva apenas registos ambíguos e continua nos r
   assert.ok(block.includes('failed.push'));
   assert.ok(block.includes('continue'));
 });
+
+
+test('os módulos de arranque alterados mantêm sintaxe JavaScript válida', () => {
+  assert.doesNotThrow(() => new Function(app), 'js/app.js');
+  assert.doesNotThrow(() => new Function(auth), 'js/sge-auth.js');
+});
