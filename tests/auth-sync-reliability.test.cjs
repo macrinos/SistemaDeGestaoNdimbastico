@@ -90,3 +90,38 @@ test('a inclusão pela planificação respeita professores eliminados e evita du
   assert.match(loader, /knownTeacherIds\.has\(id\)/);
   assert.match(loader, /knownTeacherNames\.has\(_sgeNormTeacherName\(name\)\)/);
 });
+
+
+test('o primeiro acesso docente só revela a interface depois de proteger a cache local', () => {
+  const start = app.indexOf('async function iniciarSessaoUI(user)');
+  const end = app.indexOf('\\nwindow._sgeStartSession', start);
+  const startup = app.slice(start, end);
+  const restrict = startup.indexOf('() => _sgeRestrictTeacherLocalCache()');
+  const reveal = startup.indexOf("document.getElementById('login-screen').style.display = 'none'");
+  assert.ok(start >= 0 && end > start && restrict >= 0 && reveal > restrict);
+  assert.ok(startup.includes('protecção da cache local do professor'));
+});
+
+test('a quarentena de notas no primeiro acesso tem limite e mantém o acesso fechado em caso de falha', () => {
+  const marker = auth.indexOf('Validação da autorização pedagógica antes de abrir a sessão');
+  const end = auth.indexOf("if (typeof window._sgeStartSession !== 'function')", marker);
+  const block = auth.slice(marker - 500, end);
+  assert.ok(block.includes('await withTimeout('));
+  assert.ok(block.includes('15000'));
+  assert.ok(block.includes('window.__SGE_ACCESS_REVOKED = true'));
+  assert.ok(!block.includes('await revokeCurrentAccess'));
+});
+
+test('a eliminação em lote preserva apenas registos ambíguos e continua nos restantes', () => {
+  const fs = require('node:fs');
+  const manage = fs.readFileSync(require('node:path').join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts'), 'utf8');
+  const start = manage.indexOf('if(action==="delete_generated_accounts")');
+  const end = manage.indexOf('if(action==="generate_teacher_accounts")', start);
+  const block = manage.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.ok(block.includes('staffKeyCounts'));
+  assert.ok(block.includes('reportedDuplicateStaff'));
+  assert.ok(block.includes('if(matches.length>1)'));
+  assert.ok(block.includes('failed.push'));
+  assert.ok(block.includes('continue'));
+});
