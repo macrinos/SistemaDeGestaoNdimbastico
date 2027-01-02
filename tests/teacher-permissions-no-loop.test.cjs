@@ -68,3 +68,17 @@ test('o banner PWA mantém os botões Instalar e Agora não visíveis em mobile'
   assert.match(indexHtml, /sge-pwa-install-btn/);
   assert.match(indexHtml, /sge-pwa-dismiss-btn/);
 });
+
+
+test('os controlos móveis ficam acima dos contentores e recebem eventos de toque', () => {
+  const start = mobile.indexOf('function _initMobileNav()');
+  const end = mobile.indexOf('// ── Activar', start);
+  const body = mobile.slice(start, end);
+  assert.match(body, /document\.body\.appendChild\(topbar\)/);
+  assert.match(body, /z-index:20010!important/);
+  assert.match(body, /pointer-events:auto!important/);
+  assert.match(body, /button\.disabled = false/);
+  assert.match(body, /overlay\.style\.setProperty\('pointer-events', 'none', 'important'\)/);
+  assert.match(body, /overlay\.style\.setProperty\('pointer-events', 'auto', 'important'\)/);
+  assert.match(body, /z-index', '20012'/);
+});
