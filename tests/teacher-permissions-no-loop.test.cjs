@@ -27,30 +27,30 @@ test('a navegação móvel reconstrói uma topbar parcial sem terminar antes dos
   assert.match(body, /existingTopbar.remove()/);
   assert.match(body, /existingSidebar.remove()/);
   assert.match(body, /existingOverlay.remove()/);
-  assert.doesNotMatch(body, /if (existingSidebar && existingOverlay)[sS]{0,900}?return;/);
+  assert.doesNotMatch(body, /if \(existingSidebar && existingOverlay\)[\s\S]{0,900}?return;/);
 });
 
-test('os controlos do menu móvel são ligados com verificações de existência', () => {
+test('a reconstrução móvel não depende de uma topbar anterior nem termina antes de criar os controlos', () => {
   const start = mobile.indexOf('function _initMobileNav()');
   const end = mobile.indexOf('// ── Activar', start);
   const body = mobile.slice(start, end);
-  assert.match(body, /if \(menuButton\) menuButton\.addEventListener/);
-  assert.match(body, /if \(closeButton\) closeButton\.addEventListener/);
-  assert.match(body, /existingMenuButton\.dataset\.sgeBound/);
+  assert.match(body, /existingTopbar\.remove\(\)/);
+  assert.match(body, /existingSidebar\.remove\(\)/);
+  assert.match(body, /existingOverlay\.remove\(\)/);
+  assert.doesNotMatch(body, /existingSidebar && existingOverlay[\s\S]{0,900}?return;/);
+  assert.match(body, /topbar\.appendChild\(syncBtn\)/);
 });
 
-
-test('a topbar móvel contém menu, instalação e actualização visíveis', () => {
+test('o menu lateral, instalação, actualização e Sync são criados na topbar móvel', () => {
   const start = mobile.indexOf('function _initMobileNav()');
   const end = mobile.indexOf('// ── Activar', start);
   const body = mobile.slice(start, end);
-  assert.match(body, /sge-mob-menu-btn/);
-  assert.match(body, /sge-mob-install-btn/);
-  assert.match(body, /sge-mob-refresh-btn/);
-  assert.match(body, /sge-mob-install-btn/);
-  assert.match(body, /topbar.appendChild(syncBtn)/);
-  assert.match(body, /sge-mobile-sync-btn/);
+  for (const id of ['sge-mob-menu-btn', 'sge-mob-install-btn', 'sge-mob-refresh-btn', 'sge-mobile-sync-btn']) {
+    assert.match(body, new RegExp(id));
+  }
   assert.match(mobile, /const instructions = 'Para instalar o SGE:/);
+  assert.match(body, /if \(menuButton\) menuButton\.addEventListener/);
+  assert.match(body, /if \(refreshButton\) refreshButton\.addEventListener/);
 });
 
 test('o computador recupera o botão de actualização e o atalho Ctrl+Shift+R', () => {
