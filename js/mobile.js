@@ -350,6 +350,8 @@ function _initMobileNav() {
   const mainEl = document.getElementById('main') || document.getElementById('main-system');
   if (mainEl) mainEl.prepend(topbar);
   else document.body.prepend(topbar);
+  const legacyInstallButton = document.getElementById('sge-install-btn');
+  if (legacyInstallButton) legacyInstallButton.remove();
   const installButton = topbar.querySelector('#sge-mob-install-btn');
   const isInstalled = () => window.matchMedia('(display-mode: standalone)').matches ||
     window.navigator.standalone === true;
