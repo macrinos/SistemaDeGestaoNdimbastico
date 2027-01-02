@@ -43,6 +43,8 @@ jobs:
         run: npm install --no-save --no-package-lock jsdom@26
       - name: Testar permissões e visibilidade do menu
         run: node scripts/test-nav-visibility.mjs
+      - name: Testar recuperação dos controlos móveis
+        run: node --test tests/teacher-permissions-no-loop.test.cjs
       - name: Testar contratos de IDs e pesquisa avançada
         run: node scripts/test-contract-ids.mjs
       - name: Testar migalhas nas 18 abas
