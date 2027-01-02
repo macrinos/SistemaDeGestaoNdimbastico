@@ -47,8 +47,8 @@ test('a sincronização repete apenas falhas transitórias e não contorna erros
 });
 
 test('o HTML força o browser a carregar os módulos corrigidos', () => {
-  assert.match(html, /js\/app\.js\?v=first-login-recovery-v1-20270102/);
-  assert.match(html, /js\/sge-auth\.js\?v=first-login-recovery-v1-20270102/);
+  assert.match(html, /js\/app\.js\?v=first-login-recovery-v2-20270102/);
+  assert.match(html, /js\/sge-auth\.js\?v=first-login-recovery-v2-20270102/);
 });
 
 test('o serviço expõe os detalhes das falhas sem perder a contagem de operações', () => {
@@ -130,4 +130,13 @@ test('a eliminação em lote preserva apenas registos ambíguos e continua nos r
 test('os módulos de arranque alterados mantêm sintaxe JavaScript válida', () => {
   assert.doesNotThrow(() => new Function(app), 'js/app.js');
   assert.doesNotThrow(() => new Function(auth), 'js/sge-auth.js');
+});
+
+
+test('o dashboard não bloqueia a libertação do ecrã de autenticação', () => {
+  const start = app.indexOf('async function iniciarSessaoUI(user)');
+  const end = app.indexOf('\\nwindow._sgeStartSession', start);
+  const startup = app.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.match(startup, /setTimeout\(\(\) => \{[\s\S]*?onLoad\('dashboard'\)[\s\S]*?\}, 0\)/);
 });
