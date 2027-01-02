@@ -10303,8 +10303,11 @@ async function loadTermos(){
     toast('Acesso negado. Os Termos de Frequência estão reservados aos Directores das respectivas turmas.', 'error');
     return;
   }
+  // A autorização explícita da aba "termos" no Controlo de Acessos
+  // permite consultar a lista de alunos. Não voltar a exigir uma atribuição
+  // de Director de Turma aqui: essa condição anulava a permissão da aba e
+  // deixava a selecção vazia, sobretudo para professores no mobile.
   let alunos = await getAllAlunosAno();
-  if (_sgeIsTeacherUser(currentUser)) alunos = _sgeFilterStudentsForDirector(alunos);
   const s=gv('ter-search').toLowerCase(), c=gv('ter-cls'), t=gv('ter-trm');
   if(s) alunos = alunos.filter(a=>a.nome.toLowerCase().includes(s)||(a.processo||'').includes(s));
   if(c) alunos = alunos.filter(a=>a.classe===c);
@@ -10333,10 +10336,8 @@ async function loadTermos(){
 async function previewTermo(aid, modoEdicao){
   _terAidAtivo = aid; // Guardar para o botão "Editar Termo"
   const a = await dbGet('alunos',aid); if(!a) return;
-  if (_sgeIsTeacherUser(currentUser) && !_sgeTeacherIsDirectorOfClass(a.classe, a.turma)) {
-    toast('Acesso negado. Este aluno não pertence a uma turma da sua Direcção de Turma.', 'error');
-    return;
-  }
+  // O acesso a este documento já foi autorizado pela permissão da aba
+  // "termos". Não aplicar uma segunda restrição por atribuição de DT.
   await _sgeExigirDecisoesConselhoActualizadas(S.ano);
   const isNoite = a.periodo==='Noite';
   const clsOrdem = isNoite?['EJA1','EJA2']:['7','8','9'];
