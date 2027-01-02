@@ -16678,8 +16678,19 @@ function aplicarPermissoesParaProfessor() {
 // Botões sem os quais o professor não consegue entrar, sair, sincronizar ou navegar.
 // A navegação é controlada pelas permissões das abas, não pela lista de botões.
 function _sgeBotaoEssencial(el) {
-  return ['btn-login','btn-forgot-pw','logout-btn','btn-sync-cloud','sge-invite-save','sge-invite-cancel'].includes(el.id) ||
-    el.matches('.nav-btn,.mob-nav-btn,.mo-close,#sge-connection-status-close');
+  // Controlos de navegação, instalação, actualização e sincronização são
+  // infraestrutura da aplicação, não acções configuráveis de cada professor.
+  // catalogarBotoesConfiguraveis() também os encontra quando são criados
+  // depois do login; sem esta exclusão seriam ocultados/desactivados pelo
+  // catálogo de permissões que só contém os botões de negócio.
+  return [
+    'btn-login','btn-forgot-pw','logout-btn','btn-sync-cloud',
+    'sge-invite-save','sge-invite-cancel',
+    'sge-mob-menu-btn','sge-mob-install-btn','sge-mob-refresh-btn',
+    'sge-mobile-sync-btn','sge-mob-logout-btn','sge-desktop-refresh-btn',
+    'sge-pwa-install-btn','sge-pwa-dismiss-btn'
+  ].includes(el.id) ||
+    el.matches('.nav-btn,.mob-nav-btn,.msid-item,.mo-close,#sge-connection-status-close');
 }
 
 function _sgeAplicarPermissoesBotoes(permBtns) {
