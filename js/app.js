@@ -3610,36 +3610,47 @@ async function _sgeRestrictTeacherLocalCache(){
  directorPairs.forEach(pair=>allowedPairs.add(pair));
   const removerLote=async(store,ids)=>{
   if(!ids.length)return;
-  await new Promise((resolve,reject)=>{
-   let transaction;
-   try{
-    transaction=DB.transaction(store,'readwrite');
-    const objectStore=transaction.objectStore(store);
-    ids.forEach(id=>objectStore.delete(id));
-    transaction.oncomplete=resolve;
-    transaction.onerror=()=>reject(transaction.error||new Error('Falha ao limpar cache local de '+store+'.'));
-    transaction.onabort=()=>reject(transaction.error||new Error('Limpeza do cache local cancelada em '+store+'.'));
-   }catch(error){reject(error);}
-  });
+  // Lotes pequenos evitam transacções gigantes e pausas longas no Android.
+  for(let offset=0;offset<ids.length;offset+=250){
+   const lote=ids.slice(offset,offset+250);
+   await new Promise((resolve,reject)=>{
+    let transaction;
+    try{
+     transaction=DB.transaction(store,'readwrite');
+     const objectStore=transaction.objectStore(store);
+     lote.forEach(id=>objectStore.delete(id));
+     transaction.oncomplete=resolve;
+     transaction.onerror=()=>reject(transaction.error||new Error('Falha ao limpar cache local de '+store+'.'));
+     transaction.onabort=()=>reject(transaction.error||new Error('Limpeza do cache local cancelada em '+store+'.'));
+    }catch(error){reject(error);}
+   });
+   if(offset+250<ids.length)await new Promise(resolve=>setTimeout(resolve,0));
+  }
  };
  const students=await dbAll('alunos');
  const studentById=new Map();
  const alunosRemover=[];
- for(const a of students){
+ for(let i=0;i<students.length;i++){
+  const a=students[i];
   const pair=String(_sgeNormalizeClass(a.classe))+'_'+String(a.turma||'').toUpperCase();
   if(allowedPairs.has(pair))studentById.set(String(a.id),a);
   else if(a&&a.id!==undefined)alunosRemover.push(a.id);
+  if(i>0&&i%500===0)await new Promise(resolve=>setTimeout(resolve,0));
  }
  await removerLote('alunos',alunosRemover);
  const notes=await dbAll('notas');
  const notasRemover=[];
- for(const n of notes){
+ for(let i=0;i<notes.length;i++){
+  const n=notes[i];
   const student=studentById.get(String(n.alunoId||''));
-  if(!student){if(n&&n.id!==undefined)notasRemover.push(n.id);continue;}
-  const pair=String(_sgeNormalizeClass(student.classe))+'_'+String(student.turma||'').toUpperCase();
-  const allowedDisciplines=allowedDisciplinesByPair.get(pair);
-  const allowed=directorPairs.has(pair)||!!(allowedDisciplines&&allowedDisciplines.has(_sgeCanonicalDisc(n.disciplina)));
-  if(!allowed&&n&&n.id!==undefined)notasRemover.push(n.id);
+  if(!student){if(n&&n.id!==undefined)notasRemover.push(n.id);}
+  else{
+   const pair=String(_sgeNormalizeClass(student.classe))+'_'+String(student.turma||'').toUpperCase();
+   const allowedDisciplines=allowedDisciplinesByPair.get(pair);
+   const allowed=directorPairs.has(pair)||!!(allowedDisciplines&&allowedDisciplines.has(_sgeCanonicalDisc(n.disciplina)));
+   if(!allowed&&n&&n.id!==undefined)notasRemover.push(n.id);
+  }
+  if(i>0&&i%500===0)await new Promise(resolve=>setTimeout(resolve,0));
  }
  await removerLote('notas',notasRemover);
  _invalidarCache();
