@@ -331,6 +331,47 @@ function _initMobileNav() {
       existingMenuButton.setAttribute('aria-label', 'Abrir menu lateral');
       existingTopbar.prepend(existingMenuButton);
     }
+    // Repor sempre os controlos essenciais: versões parciais da topbar podem
+    // existir sem refresh/rede, mesmo quando a gaveta lateral já foi criada.
+    existingMenuButton.type = 'button';
+    existingMenuButton.textContent = '☰';
+    existingMenuButton.setAttribute('aria-label', 'Abrir menu lateral');
+    existingMenuButton.style.setProperty('display', 'inline-flex', 'important');
+    existingMenuButton.style.setProperty('align-items', 'center', 'important');
+    existingMenuButton.style.setProperty('justify-content', 'center', 'important');
+    existingMenuButton.style.setProperty('min-width', '42px', 'important');
+    existingMenuButton.style.setProperty('visibility', 'visible', 'important');
+
+    let existingNetworkIndicator = document.getElementById('sge-mob-network-indicator');
+    if (!existingNetworkIndicator) {
+      existingNetworkIndicator = document.createElement('span');
+      existingNetworkIndicator.id = 'sge-mob-network-indicator';
+      existingNetworkIndicator.dataset.state = navigator.onLine === false ? 'offline' : 'online';
+      existingNetworkIndicator.setAttribute('role', 'status');
+      existingNetworkIndicator.setAttribute('aria-label', navigator.onLine === false ? 'Sem ligação' : 'Ligação disponível');
+      existingTopbar.appendChild(existingNetworkIndicator);
+    }
+
+    let existingRefreshButton = document.getElementById('sge-mob-refresh-btn');
+    if (!existingRefreshButton) {
+      existingRefreshButton = document.createElement('button');
+      existingRefreshButton.id = 'sge-mob-refresh-btn';
+      existingRefreshButton.type = 'button';
+      existingRefreshButton.textContent = '⟳';
+      existingTopbar.appendChild(existingRefreshButton);
+    }
+    existingRefreshButton.type = 'button';
+    existingRefreshButton.setAttribute('aria-label', 'Actualizar aplicação (Ctrl+Shift+R)');
+    existingRefreshButton.title = 'Actualizar aplicação (Ctrl+Shift+R)';
+    existingRefreshButton.style.setProperty('display', 'inline-flex', 'important');
+    existingRefreshButton.style.setProperty('align-items', 'center', 'important');
+    existingRefreshButton.style.setProperty('justify-content', 'center', 'important');
+    existingRefreshButton.style.setProperty('min-width', '42px', 'important');
+    existingRefreshButton.style.setProperty('visibility', 'visible', 'important');
+    if (!existingRefreshButton.dataset.sgeBound) {
+      existingRefreshButton.dataset.sgeBound = '1';
+      existingRefreshButton.addEventListener('click', () => _sgeMobileForceRefresh(existingRefreshButton));
+    }
     if (existingSidebar && existingOverlay) {
       if (!existingMenuButton.dataset.sgeBound) {
         existingMenuButton.dataset.sgeBound = '1';
@@ -781,7 +822,42 @@ function _initMobileNav() {
   }
 }
 
+
+// Recuperar também o controlo de actualização no computador. O atalho
+// Ctrl+Shift+R é suportado como alternativa; a acção usa o mesmo fluxo seguro
+// de actualização do Service Worker e recarga com URL de revalidação.
+function _sgeEnsureDesktopRefreshButton() {
+  if (_isMobile) return;
+  const right = document.querySelector('#topbar .tb-right');
+  if (!right || document.getElementById('sge-desktop-refresh-btn')) return;
+  const button = document.createElement('button');
+  button.id = 'sge-desktop-refresh-btn';
+  button.type = 'button';
+  button.textContent = '⟳ Actualizar';
+  button.title = 'Actualizar aplicação (Ctrl+Shift+R)';
+  button.setAttribute('aria-label', 'Actualizar aplicação (Ctrl+Shift+R)');
+  button.style.cssText = 'display:inline-flex;align-items:center;gap:6px;margin:0 8px;padding:7px 10px;border:1px solid var(--br2);border-radius:8px;background:var(--bg2);color:var(--tx);font:600 12px inherit;cursor:pointer;white-space:nowrap';
+  button.addEventListener('click', () => _sgeMobileForceRefresh(button));
+  right.prepend(button);
+}
+function _sgeBindHardRefreshShortcut() {
+  if (window.__sgeHardRefreshShortcutBound) return;
+  window.__sgeHardRefreshShortcutBound = true;
+  window.addEventListener('keydown', event => {
+    if (event.ctrlKey && event.shiftKey && String(event.key).toLowerCase() === 'r') {
+      event.preventDefault();
+      _sgeMobileForceRefresh(document.getElementById(_isMobile ? 'sge-mob-refresh-btn' : 'sge-desktop-refresh-btn'));
+    }
+  });
+}
+
 // ── Activar ───────────────────────────────────────────────────────
+_sgeBindHardRefreshShortcut();
+if (!_isMobile) {
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', _sgeEnsureDesktopRefreshButton, { once: true });
+  else _sgeEnsureDesktopRefreshButton();
+}
+
 if (_isMobile) {
   _injectMobileCSS();
   // Aguardar que o sistema esteja pronto (showTab e currentUser disponíveis)
