@@ -100,6 +100,12 @@ window.addEventListener('appinstalled', () => {
 
 function _mostrarBotaoInstalar() {
   if (document.getElementById('sge-install-btn')) return;
+  const mobileInstallControl = document.getElementById('sge-mob-install-btn');
+  if (_isMobile && mobileInstallControl) {
+    mobileInstallControl.style.setProperty('display', 'inline-flex', 'important');
+    mobileInstallControl.style.setProperty('visibility', 'visible', 'important');
+    return;
+  }
   const btn = document.createElement('button');
   btn.id = 'sge-install-btn';
   btn.textContent = '📲 Instalar SGE';
@@ -140,7 +146,8 @@ body{overflow:hidden!important;}
 #sge-mob-title{font-size:16px!important;font-weight:700!important;color:var(--tx)!important;flex:1!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;}
 #sge-mob-network-indicator{display:block!important;width:8px!important;height:8px!important;flex:0 0 8px!important;border-radius:50%!important;background:#16a34a!important;box-shadow:0 0 0 3px rgba(22,163,74,.13)!important;}
 #sge-mob-network-indicator[data-state="offline"]{background:#ef4444!important;box-shadow:0 0 0 3px rgba(239,68,68,.13)!important;}
-#sge-mob-refresh-btn{background:transparent!important;border:none!important;color:var(--tx)!important;font-size:26px!important;cursor:pointer!important;padding:4px 6px!important;line-height:1!important;flex-shrink:0!important;}
+#sge-mob-refresh-btn,#sge-mob-install-btn{background:transparent!important;border:none!important;color:var(--tx)!important;font-size:23px!important;cursor:pointer!important;padding:4px 6px!important;line-height:1!important;flex-shrink:0!important;min-width:38px!important;min-height:38px!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;visibility:visible!important;}
+#sge-mobile-sync-btn{position:static!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;flex:0 0 auto!important;min-width:48px!important;min-height:36px!important;padding:6px 9px!important;margin:0!important;font:700 12px system-ui,sans-serif!important;}
 /* overlay */
 #sge-mob-overlay{position:fixed!important;inset:0!important;background:rgba(0,0,0,.6)!important;z-index:998!important;display:none!important;backdrop-filter:blur(2px)!important;}
 #sge-mob-overlay.open{display:block!important;}
@@ -318,92 +325,17 @@ function _sgeMobileSyncAuditText(a) {
 function _initMobileNav() {
   // Recuperar inicializações parciais/duplicadas: nunca deixar a topbar
   // existir sem botão funcional ou sem os elementos da gaveta lateral.
+  // A interface pode chegar parcialmente criada por uma versão anterior ou
+  // por uma inicialização antes do login. Remover o conjunto antigo e
+  // reconstruir sempre a barra, a gaveta e os controlos em conjunto.
   const existingTopbar = document.getElementById('sge-mob-topbar');
-  if (existingTopbar) {
-    let existingMenuButton = document.getElementById('sge-mob-menu-btn');
-    const existingSidebar = document.getElementById('sge-mob-sidebar');
-    const existingOverlay = document.getElementById('sge-mob-overlay');
-    if (!existingMenuButton) {
-      existingMenuButton = document.createElement('button');
-      existingMenuButton.id = 'sge-mob-menu-btn';
-      existingMenuButton.type = 'button';
-      existingMenuButton.textContent = '☰';
-      existingMenuButton.setAttribute('aria-label', 'Abrir menu lateral');
-      existingTopbar.prepend(existingMenuButton);
-    }
-    // Repor sempre os controlos essenciais: versões parciais da topbar podem
-    // existir sem refresh/rede, mesmo quando a gaveta lateral já foi criada.
-    existingMenuButton.type = 'button';
-    existingMenuButton.textContent = '☰';
-    existingMenuButton.setAttribute('aria-label', 'Abrir menu lateral');
-    existingMenuButton.style.setProperty('display', 'inline-flex', 'important');
-    existingMenuButton.style.setProperty('align-items', 'center', 'important');
-    existingMenuButton.style.setProperty('justify-content', 'center', 'important');
-    existingMenuButton.style.setProperty('min-width', '42px', 'important');
-    existingMenuButton.style.setProperty('visibility', 'visible', 'important');
-
-    let existingNetworkIndicator = document.getElementById('sge-mob-network-indicator');
-    if (!existingNetworkIndicator) {
-      existingNetworkIndicator = document.createElement('span');
-      existingNetworkIndicator.id = 'sge-mob-network-indicator';
-      existingNetworkIndicator.dataset.state = navigator.onLine === false ? 'offline' : 'online';
-      existingNetworkIndicator.setAttribute('role', 'status');
-      existingNetworkIndicator.setAttribute('aria-label', navigator.onLine === false ? 'Sem ligação' : 'Ligação disponível');
-      existingTopbar.appendChild(existingNetworkIndicator);
-    }
-
-    let existingRefreshButton = document.getElementById('sge-mob-refresh-btn');
-    if (!existingRefreshButton) {
-      existingRefreshButton = document.createElement('button');
-      existingRefreshButton.id = 'sge-mob-refresh-btn';
-      existingRefreshButton.type = 'button';
-      existingRefreshButton.textContent = '⟳';
-      existingTopbar.appendChild(existingRefreshButton);
-    }
-    existingRefreshButton.type = 'button';
-    existingRefreshButton.setAttribute('aria-label', 'Actualizar aplicação (Ctrl+Shift+R)');
-    existingRefreshButton.title = 'Actualizar aplicação (Ctrl+Shift+R)';
-    existingRefreshButton.style.setProperty('display', 'inline-flex', 'important');
-    existingRefreshButton.style.setProperty('align-items', 'center', 'important');
-    existingRefreshButton.style.setProperty('justify-content', 'center', 'important');
-    existingRefreshButton.style.setProperty('min-width', '42px', 'important');
-    existingRefreshButton.style.setProperty('visibility', 'visible', 'important');
-    if (!existingRefreshButton.dataset.sgeBound) {
-      existingRefreshButton.dataset.sgeBound = '1';
-      existingRefreshButton.addEventListener('click', () => _sgeMobileForceRefresh(existingRefreshButton));
-    }
-    if (existingSidebar && existingOverlay) {
-      if (!existingMenuButton.dataset.sgeBound) {
-        existingMenuButton.dataset.sgeBound = '1';
-        existingMenuButton.addEventListener('click', () => {
-          existingSidebar.classList.add('open');
-          existingOverlay.classList.add('open');
-          document.body.style.overflow = 'hidden';
-        });
-      }
-      const existingClose = document.getElementById('sge-mob-close');
-      if (existingClose && !existingClose.dataset.sgeBound) {
-        existingClose.dataset.sgeBound = '1';
-        existingClose.addEventListener('click', () => {
-          existingSidebar.classList.remove('open');
-          existingOverlay.classList.remove('open');
-          document.body.style.overflow = '';
-        });
-      }
-      if (!existingOverlay.dataset.sgeBound) {
-        existingOverlay.dataset.sgeBound = '1';
-        existingOverlay.addEventListener('click', () => {
-          existingSidebar.classList.remove('open');
-          existingOverlay.classList.remove('open');
-          document.body.style.overflow = '';
-        });
-      }
-      return;
-    }
-    existingTopbar.remove();
-    if (existingSidebar) existingSidebar.remove();
-    if (existingOverlay) existingOverlay.remove();
-  }
+  const existingSidebar = document.getElementById('sge-mob-sidebar');
+  const existingOverlay = document.getElementById('sge-mob-overlay');
+  const existingSyncButton = document.getElementById('sge-mobile-sync-btn');
+  if (existingTopbar) existingTopbar.remove();
+  if (existingSidebar) existingSidebar.remove();
+  if (existingOverlay) existingOverlay.remove();
+  if (existingSyncButton) existingSyncButton.remove();
 
   // ── Top Bar ──
   const topbar = document.createElement('div');
@@ -412,11 +344,37 @@ function _initMobileNav() {
     <button id="sge-mob-menu-btn">☰</button>
     <div id="sge-mob-title">🏫 SGE Escolar</div>
     <span id="sge-mob-network-indicator" data-state="online" role="status" aria-label="Ligação disponível" title="Ligação disponível"></span>
+    <button id="sge-mob-install-btn" type="button" aria-label="Instalar SGE como aplicação" title="Instalar SGE">📲</button>
     <button id="sge-mob-refresh-btn" type="button" aria-label="Actualizar aplicação" title="Actualizar aplicação">⟳</button>
   `;
   const mainEl = document.getElementById('main') || document.getElementById('main-system');
   if (mainEl) mainEl.prepend(topbar);
   else document.body.prepend(topbar);
+  const installButton = topbar.querySelector('#sge-mob-install-btn');
+  const isInstalled = () => window.matchMedia('(display-mode: standalone)').matches ||
+    window.navigator.standalone === true;
+  if (installButton) {
+    if (isInstalled()) installButton.style.display = 'none';
+    installButton.addEventListener('click', async () => {
+      if (isInstalled()) { installButton.style.display = 'none'; return; }
+      if (_pwaInstallEvent && typeof _pwaInstallEvent.prompt === 'function') {
+        const promptEvent = _pwaInstallEvent;
+        _pwaInstallEvent = null;
+        try {
+          await promptEvent.prompt();
+          const choice = await promptEvent.userChoice;
+          if (choice && choice.outcome === 'accepted') installButton.style.display = 'none';
+        } catch (error) {
+          console.warn('[SGE PWA] Não foi possível abrir a instalação:', error);
+        }
+        return;
+      }
+      const instructions = 'Para instalar o SGE: abra o menu do navegador (⋮) e escolha “Instalar aplicação” ou “Adicionar à página inicial”.';
+      if (typeof window.toast === 'function') window.toast(instructions, 'info', 7000);
+      else window.alert(instructions);
+    });
+  }
+
   const networkIndicator = topbar.querySelector("#sge-mob-network-indicator");
   const updateNetworkIndicator = () => {
     if (!networkIndicator) return;
@@ -502,7 +460,7 @@ function _initMobileNav() {
     syncBtn.textContent = '☁️ Sync';
     syncBtn.setAttribute('aria-label', 'Sincronizar dados com a base de dados');
     syncBtn.title = 'Sincronizar dados locais e remotos';
-    syncBtn.style.cssText = 'position:fixed;right:14px;bottom:calc(78px + env(safe-area-inset-bottom,0px));z-index:12000;border:0;border-radius:24px;padding:11px 16px;background:#1769d2;color:#fff;font:700 13px system-ui,sans-serif;box-shadow:0 4px 14px #0003;cursor:pointer;touch-action:manipulation';
+    syncBtn.style.cssText = 'position:static;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;min-width:48px;min-height:36px;padding:6px 9px;margin:0;border:0;border-radius:9px;background:#1769d2;color:#fff;font:700 12px system-ui,sans-serif;box-shadow:0 2px 8px #0003;cursor:pointer;touch-action:manipulation';
     syncBtn.addEventListener('click', async () => {
       const service = window.SGESync;
       if (!service || typeof service.sincronizarTudo !== 'function') {
@@ -593,7 +551,7 @@ function _initMobileNav() {
         syncBtn.textContent = '☁️ Sync';
       }
     });
-    document.body.appendChild(syncBtn);
+    topbar.appendChild(syncBtn);
   }
 
   // ── Botão Sair — lógica real de logout ──────────────────────────
