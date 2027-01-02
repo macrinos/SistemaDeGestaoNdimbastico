@@ -81,3 +81,33 @@ test('login usa credenciais offline quando a configuração global não foi conf
   assert.match(auth, /cached\.profile\.status !== 'active'/);
   assert.match(auth, /window\.__SGE_ACCESS_REVOKED === true/);
 });
+
+
+test('o login só mostra a aplicação depois de concluir a restrição da cache docente', () => {
+  const app = fs.readFileSync(require.resolve('../js/app.js'), 'utf8');
+  const start = app.indexOf('async function iniciarSessaoUI(user)');
+  const end = app.indexOf('\\nwindow._sgeStartSession', start);
+  const startup = app.slice(start, end);
+  const restriction = startup.indexOf('await aguardarTarefaAuxiliar(\\n      () => _sgeRestrictTeacherLocalCache()');
+  const reveal = startup.indexOf("document.getElementById('login-screen').style.display = 'none'");
+  assert.ok(restriction >= 0 && reveal > restriction, 'A cache deve ser protegida antes de mostrar a sessão.');
+  assert.match(startup, /protecção da cache local do professor/);
+});
+
+test('a quarentena docente tem limite de espera e falha de forma fechada sem repetir a operação bloqueada', () => {
+  const start = auth.indexOf('Validação da autorização pedagógica antes de abrir a sessão');
+  const end = auth.indexOf('if (typeof window._sgeStartSession', start);
+  const block = auth.slice(start - 500, end);
+  assert.match(block, /withTimeout\\([\\s\\S]*?15000[\\s\\S]*?Tempo limite ao proteger os dados locais/);
+  assert.match(block, /window\\.__SGE_ACCESS_REVOKED = true/);
+  assert.doesNotMatch(block, /await revokeCurrentAccess/);
+});
+
+test('falha ao preparar a cache não deixa a sessão autenticada parcialmente aberta', () => {
+  const start = auth.indexOf('if (typeof window._sgeStartSession === \'function\')', auth.indexOf('async function enterWithSession'));
+  const end = auth.indexOf('return true;', start);
+  const block = auth.slice(start, end);
+  assert.match(block, /catch \(startupError\)/);
+  assert.match(block, /signOut\(\{ scope: 'local' \}\)/);
+  assert.match(block, /failedMain\.style\.display = 'none'/);
+});
