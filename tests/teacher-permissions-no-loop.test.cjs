@@ -57,3 +57,12 @@ test('o computador recupera o botão de actualização e o atalho Ctrl+Shift+R',
   assert.match(mobile, /event\.ctrlKey && event\.shiftKey/);
   assert.match(mobile, /_sgeMobileForceRefresh/);
 });
+
+const indexHtml = fs.readFileSync(require.resolve('../index.html'), 'utf8').replace(/\\r/g, '');
+
+test('o banner PWA mantém os botões Instalar e Agora não visíveis em mobile', () => {
+  assert.match(indexHtml, /banner\.style\.bottom = 'calc\(62px \+ env\(safe-area-inset-bottom\) \+ 12px\)'/);
+  assert.match(indexHtml, /button\.style\.setProperty\('display', 'inline-flex', 'important'\)/);
+  assert.match(indexHtml, /sge-pwa-install-btn/);
+  assert.match(indexHtml, /sge-pwa-dismiss-btn/);
+});
