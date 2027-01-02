@@ -3744,7 +3744,10 @@ async function iniciarSessaoUI(user) {
   const _pt = document.getElementById('page-title');
   if (_pt) _pt.textContent = TAB_TITLES['dashboard'] || 'Dashboard';
   if (window.sgeAtualizarMigalhas) window.sgeAtualizarMigalhas('dashboard');
-  onLoad('dashboard');
+  setTimeout(() => {
+    try { onLoad('dashboard'); }
+    catch (error) { console.error('[SGE] Não foi possível carregar o painel inicial:', error); }
+  }, 0);
   // Iniciar sistema de notificações e prazo
   _setupNotifBellListener();
   setTimeout(() => {
