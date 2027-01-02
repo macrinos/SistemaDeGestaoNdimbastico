@@ -16,3 +16,26 @@ test('a aplicação de botões só altera atributos e estilos', () => {
   assert.ok(start > 0);
   assert.doesNotMatch(body, /innerHTML|textContent|appendChild|toast|popClasses|popDiscs/);
 });
+
+const mobile = fs.readFileSync(require.resolve('../js/mobile.js'), 'utf8').replace(/\\r/g, '');
+
+test('a navegação móvel recupera uma topbar parcial e repõe o botão de menu', () => {
+  const start = mobile.indexOf('function _initMobileNav()');
+  const end = mobile.indexOf('// ── Activar', start);
+  const body = mobile.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.match(body, /existingTopbar/);
+  assert.match(body, /existingMenuButton = document\.createElement\('button'\)/);
+  assert.match(body, /setAttribute\('aria-label', 'Abrir menu lateral'\)/);
+  assert.match(body, /existingSidebar && existingOverlay/);
+  assert.match(body, /existingTopbar\.remove\(\)/);
+});
+
+test('os controlos do menu móvel são ligados com verificações de existência', () => {
+  const start = mobile.indexOf('function _initMobileNav()');
+  const end = mobile.indexOf('// ── Activar', start);
+  const body = mobile.slice(start, end);
+  assert.match(body, /if \(menuButton\) menuButton\.addEventListener/);
+  assert.match(body, /if \(closeButton\) closeButton\.addEventListener/);
+  assert.match(body, /existingMenuButton\.dataset\.sgeBound/);
+});
