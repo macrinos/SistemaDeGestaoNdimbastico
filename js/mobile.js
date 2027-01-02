@@ -347,12 +347,21 @@ function _initMobileNav() {
     <button id="sge-mob-install-btn" type="button" aria-label="Instalar SGE como aplicação" title="Instalar SGE">📲</button>
     <button id="sge-mob-refresh-btn" type="button" aria-label="Actualizar aplicação" title="Actualizar aplicação">⟳</button>
   `;
-  const mainEl = document.getElementById('main') || document.getElementById('main-system');
-  if (mainEl) mainEl.prepend(topbar);
-  else document.body.prepend(topbar);
+  // A barra fica directamente no body para escapar a contentores com
+  // overflow/transform que podem interceptar os toques em dispositivos móveis.
+  document.body.appendChild(topbar);
+  topbar.style.cssText = 'position:fixed!important;top:0!important;left:0!important;right:0!important;width:100%!important;min-height:56px!important;z-index:20010!important;pointer-events:auto!important;display:flex!important;box-sizing:border-box!important;';
   const legacyInstallButton = document.getElementById('sge-install-btn');
   if (legacyInstallButton) legacyInstallButton.remove();
   const installButton = topbar.querySelector('#sge-mob-install-btn');
+  topbar.querySelectorAll('button').forEach(button => {
+    button.disabled = false;
+    button.removeAttribute('disabled');
+    button.style.setProperty('pointer-events', 'auto', 'important');
+    button.style.setProperty('position', 'relative', 'important');
+    button.style.setProperty('z-index', '20013', 'important');
+    button.style.setProperty('touch-action', 'manipulation', 'important');
+  });
   const isInstalled = () => window.matchMedia('(display-mode: standalone)').matches ||
     window.navigator.standalone === true;
   if (installButton) {
@@ -393,6 +402,7 @@ function _initMobileNav() {
   // ── Overlay ──
   const overlay = document.createElement('div');
   overlay.id = 'sge-mob-overlay';
+  overlay.style.cssText = 'position:fixed!important;inset:0!important;z-index:20011!important;pointer-events:none!important;display:none!important;';
   document.body.appendChild(overlay);
 
   // ── Sidebar ──
@@ -451,6 +461,8 @@ function _initMobileNav() {
       <button id="sge-mob-logout-btn" style="width:100%;padding:11px;background:rgba(239,68,68,.1);border:1px solid rgba(239,68,68,.3);border-radius:10px;color:#ef4444;font-family:'Outfit',sans-serif;font-size:14px;font-weight:600;cursor:pointer;touch-action:manipulation">🚪 Sair</button>
     </div>
   `;
+  sidebar.style.setProperty('z-index', '20012', 'important');
+  sidebar.style.setProperty('pointer-events', 'auto', 'important');
   document.body.appendChild(sidebar);
 
   // Sincronização manual acessível na interface mobile (bidireccional).
@@ -603,11 +615,15 @@ function _initMobileNav() {
   const openNav = () => {
     sidebar.classList.add('open');
     overlay.classList.add('open');
+    overlay.style.setProperty('display', 'block', 'important');
+    overlay.style.setProperty('pointer-events', 'auto', 'important');
     document.body.style.overflow = 'hidden';
   };
   const closeNav = () => {
     sidebar.classList.remove('open');
     overlay.classList.remove('open');
+    overlay.style.setProperty('display', 'none', 'important');
+    overlay.style.setProperty('pointer-events', 'none', 'important');
     document.body.style.overflow = '';
   };
 
@@ -652,6 +668,7 @@ function _initMobileNav() {
   if (menuButton) menuButton.addEventListener('click', openNav);
   if (closeButton) closeButton.addEventListener('click', closeNav);
   overlay.addEventListener('click', closeNav);
+  overlay.addEventListener('touchstart', closeNav, { passive: true });
 
   const refreshButton = document.getElementById('sge-mob-refresh-btn');
   if (refreshButton) refreshButton.addEventListener('click', () => _sgeMobileForceRefresh(refreshButton));
