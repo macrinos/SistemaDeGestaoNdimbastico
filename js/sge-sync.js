@@ -1143,8 +1143,10 @@
     }
 
     await _ensurePendingQueueLoaded();
-    const [notes, students, users, queued, deletions] = await Promise.all([
-      window.dbAllStrict('notas'),
+    // A quarentena protege alterações ainda não sincronizadas; não precisa
+    // de descarregar todas as notas da escola em cada autenticação.
+    // A restrição da cache de leitura é executada separadamente no arranque docente.
+    const [students, users, queued, deletions] = await Promise.all([
       window.dbAllStrict('alunos'),
       window.dbAllStrict('users'),
       window.dbAllStrict('sync_queue'),
@@ -1169,34 +1171,16 @@
         queueById.set(String(item.id || item.recordId || ''), item);
       }
     }
-    const notesById = new Map();
-    const notesInCache = new Set();
-    for (const note of notes || []) {
-      if (note && note.id !== undefined) {
-        notesById.set(String(note.id), note);
-        notesInCache.add(String(note.id));
-      }
-    }
-    for (const item of queueById.values()) {
-      if (item && item.data && item.data.id !== undefined && !notesById.has(String(item.data.id))) {
-        notesById.set(String(item.data.id), item.data);
-      }
-    }
-
     const toQuarantine = [];
-    for (const [noteId, note] of notesById) {
-      const queueItem = queueById.get(noteId) || null;
+    for (const [noteId, queueItem] of queueById) {
       const queuedData = queueItem && queueItem.data && typeof queueItem.data === 'object'
         ? queueItem.data : null;
+      const note = queuedData || await window.dbGet('notas', noteId);
+      if (!note) continue;
       const noteAllowed = _teacherNoteStillAllowed(note, studentMap, assignments, council);
       const queuedVersionAllowed = !queuedData ||
         _teacherNoteWriteStillAllowed(queuedData, studentMap, assignments);
       if (noteAllowed && queuedVersionAllowed) continue;
-      // Notas sem escrita pendente são apenas cache de leitura: o servidor mantém
-      // a cópia oficial e a restrição local remove-as depois. Só é necessário
-      // preservar na quarentena notas associadas a alterações ainda não sincronizadas.
-      // Isto evita copiar milhares de notas de outras turmas em cada login docente.
-      if (!queueItem) continue;
       const quarantineId = idUser + '/notas/' + noteId;
       const existing = await window.dbGet('access_quarantine', quarantineId);
       const record = {
@@ -1219,11 +1203,8 @@
           String(verified.note.id) !== noteId) {
         throw new Error('Não foi possível confirmar a preservação da nota ' + noteId + ' na quarentena.');
       }
-      toQuarantine.push({
-        noteId, note, queueItem, quarantineId,
-        removeNote: !noteAllowed,
-        wasInCache: notesInCache.has(noteId)
-      });
+      toQuarantine.push({ noteId, note, queueItem, quarantineId, removeNote: !noteAllowed });
+      if (toQuarantine.length % 25 === 0) await new Promise(resolve => setTimeout(resolve, 0));
     }
 
     const pendingDeletes = (deletions || []).filter(item =>
@@ -1259,13 +1240,12 @@
       const remainingDelete = await window.dbGet('sync_deletions', item.id);
       if (remainingDelete) throw new Error('Uma eliminação pendente permaneceu activa após a quarentena.');
     }
-    const remaining = await window.dbAllStrict('notas');
     for (const item of toQuarantine) {
-      const remainsActive = (remaining || []).some(note => note && String(note.id) === item.noteId);
+      const remainsActive = await window.dbGet('notas', item.noteId);
       if (item.removeNote && remainsActive) {
         throw new Error('A nota ' + item.noteId + ' permaneceu na cache activa após a quarentena.');
       }
-      if (!item.removeNote && item.wasInCache && !remainsActive) {
+      if (!item.removeNote && !remainsActive) {
         throw new Error('A nota ' + item.noteId + ' foi removida da cache apesar de continuar autorizada para leitura.');
       }
       if (await window.dbGet('sync_queue', 'notas/' + item.noteId)) {
