@@ -14,6 +14,7 @@ on:
       - 'scripts/test-contract-ids.mjs'
       - 'scripts/test-topbar-breadcrumbs.mjs'
       - 'scripts/test-nav-visibility.mjs'
+      - 'tests/teacher-permissions-no-loop.test.cjs'
       - '.github/workflows/test-nav-visibility.yml'
   pull_request:
     branches: [main, redesign, redesign-mobile-main]
