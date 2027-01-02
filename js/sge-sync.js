@@ -1146,21 +1146,10 @@
     // A quarentena protege alterações ainda não sincronizadas; não precisa
     // de descarregar todas as notas da escola em cada autenticação.
     // A restrição da cache de leitura é executada separadamente no arranque docente.
-    const [students, users, queued, deletions] = await Promise.all([
-      window.dbAllStrict('alunos'),
-      window.dbAllStrict('users'),
+    const [queued, deletions] = await Promise.all([
       window.dbAllStrict('sync_queue'),
       window.dbAllStrict('sync_deletions')
     ]);
-    const data = permissionData && typeof permissionData === 'object' ? permissionData : {};
-    const assignments = Array.isArray(data) ? data : (Array.isArray(data.assignments) ? data.assignments : []);
-    const studentMap = new Map((students || []).filter(x => x && x.id !== undefined).map(x => [String(x.id), x]));
-    const userRecord = (users || []).find(x => x && String(x.id) === idUser) || null;
-    const userData = userRecord && userRecord.data && typeof userRecord.data === 'object' ? userRecord.data : userRecord;
-    const council = options.includeCouncil === false ? null : {
-      classe: String((userData && userData.conselhoClasse) || ''),
-      turmas: new Set(Array.isArray(userData && userData.conselhoTurmas) ? userData.conselhoTurmas.map(String) : [])
-    };
     const queueById = new Map((queued || []).filter(item =>
       item && item.table === 'notas' && item.store === 'notas'
     ).map(item => [String(item.recordId || item.id || '').replace(/^notas\//, ''), item]));
@@ -1171,6 +1160,28 @@
         queueById.set(String(item.id || item.recordId || ''), item);
       }
     }
+    const pendingDeletes = (deletions || []).filter(item =>
+      item && item.store === 'notas' && String(item.deletedBy || '') === idUser
+    );
+    // Num dispositivo novo (ou sem alterações pendentes), não é necessário
+    // descarregar todos os alunos/utilizadores apenas para confirmar que nada
+    // precisa de quarentena. Isto reduz drasticamente o trabalho do primeiro login.
+    if (!queueById.size && !pendingDeletes.length) {
+      return { quarantinedNotes: 0, quarantinedDeletions: 0 };
+    }
+    const [students, users] = await Promise.all([
+      window.dbAllStrict('alunos'),
+      window.dbAllStrict('users')
+    ]);
+    const data = permissionData && typeof permissionData === 'object' ? permissionData : {};
+    const assignments = Array.isArray(data) ? data : (Array.isArray(data.assignments) ? data.assignments : []);
+    const studentMap = new Map((students || []).filter(x => x && x.id !== undefined).map(x => [String(x.id), x]));
+    const userRecord = (users || []).find(x => x && String(x.id) === idUser) || null;
+    const userData = userRecord && userRecord.data && typeof userRecord.data === 'object' ? userRecord.data : userRecord;
+    const council = options.includeCouncil === false ? null : {
+      classe: String((userData && userData.conselhoClasse) || ''),
+      turmas: new Set(Array.isArray(userData && userData.conselhoTurmas) ? userData.conselhoTurmas.map(String) : [])
+    };
     const toQuarantine = [];
     for (const [noteId, queueItem] of queueById) {
       const queuedData = queueItem && queueItem.data && typeof queueItem.data === 'object'
@@ -1207,9 +1218,6 @@
       if (toQuarantine.length % 25 === 0) await new Promise(resolve => setTimeout(resolve, 0));
     }
 
-    const pendingDeletes = (deletions || []).filter(item =>
-      item && item.store === 'notas' && String(item.deletedBy || '') === idUser
-    );
     for (const item of pendingDeletes) {
       const quarantineId = idUser + '/eliminacoes/' + String(item.recordId || item.id || '');
       const record = {
