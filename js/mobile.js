@@ -607,7 +607,6 @@ function _initMobileNav() {
     {tab:'alunos',      icon:'👥', lbl:'Alunos'},
     {tab:'minipautas',  icon:'📊', lbl:'Mini-Pautas'},
     {tab:'pautastrim',  icon:'📈', lbl:'Pautas Trimestrais'},
-    {tab:'more',        icon:'☰',  lbl:'Mais', badge:'mbot-more'},
   ];
   botNav.innerHTML = botItems.map(t =>
     `<button class="mob-nav-btn${t.tab==='dashboard'?' active':''}" data-mob-tab="${t.tab}" type="button">
@@ -683,8 +682,7 @@ function _initMobileNav() {
 
   botNav.querySelectorAll('.mob-nav-btn[data-mob-tab]').forEach(btn => {
     btn.addEventListener('click', () => {
-      if (btn.dataset.mobTab === 'more') openNav();
-      else _goTab(btn.dataset.mobTab);
+      _goTab(btn.dataset.mobTab);
     });
   });
 
@@ -714,8 +712,7 @@ function _initMobileNav() {
     const fbd = document.getElementById('msid-fb-dot');    const fbe = document.getElementById('fb-status');
     if (fbd && fbe) fbd.style.background = fbe.classList.contains('offline') ? '#ef4444' : '#22c55e';
     // Badges bottom nav
-    const ub = document.getElementById('users-pending-badge'); const mbm = document.getElementById('mbot-more');
-    if (ub && mbm) { const v=ub.textContent; const show=ub.style.display!=='none'&&v&&v!=='0'; mbm.textContent=v; mbm.classList.toggle('show',!!show); }
+    const ub = document.getElementById('users-pending-badge');
     // Badges e permissões da sidebar mobile: o menu é clonado antes do login,
     // por isso tem de acompanhar as permissões aplicadas posteriormente.
     document.querySelectorAll('#sidebar .nav-btn[data-tab]').forEach(btn => {
