@@ -31,13 +31,29 @@ const admin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
   auth: { persistSession: false, autoRefreshToken: false }
 });
 
-function json(status: number, body: Record<string, unknown>) {
+function json(status: number, body: Record<string, unknown>, req: Request) {
+  // Os navegadores móveis podem acrescentar cabeçalhos próprios do cliente Supabase
+  // durante a negociação CORS. Autorizar apenas os cabeçalhos pedidos pelo browser,
+  // validados como nomes HTTP, evita que o preflight seja aceite mas o GET seja bloqueado.
+  const requestedHeaders = String(req.headers.get("Access-Control-Request-Headers") || "")
+    .split(",")
+    .map(value => value.trim().toLowerCase())
+    .filter(value => /^[a-z0-9-]+$/.test(value));
+  const allowedHeaders = new Set([
+    "apikey", "authorization", "content-type", "x-client-info",
+    "x-supabase-api-version", "x-supabase-client-platform",
+    "x-supabase-client-platform-version", "x-supabase-client-runtime",
+    "x-supabase-client-runtime-version", "x-sb-public-api-version",
+    "x-sb-client-version", ...requestedHeaders
+  ]);
   return new Response(JSON.stringify(body), {
     status,
     headers: {
       "Access-Control-Allow-Origin": "*",
       "Access-Control-Allow-Methods": "GET, OPTIONS",
-      "Access-Control-Allow-Headers": "apikey, content-type, x-client-info",
+      "Access-Control-Allow-Headers": Array.from(allowedHeaders).join(", "),
+      "Access-Control-Max-Age": "86400",
+      "Vary": "Origin, Access-Control-Request-Headers",
       "Cache-Control": "no-store, max-age=0",
       "Content-Type": "application/json"
     }
@@ -45,8 +61,8 @@ function json(status: number, body: Record<string, unknown>) {
 }
 
 Deno.serve(async (req: Request) => {
-  if (req.method === "OPTIONS") return json(200, { ok: true });
-  if (req.method !== "GET") return json(405, { error: "Método não permitido." });
+  if (req.method === "OPTIONS") return json(200, { ok: true }, req);
+  if (req.method !== "GET") return json(405, { error: "Método não permitido." }, req);
 
   try {
     const { data: active, error: activeError } = await admin
@@ -56,7 +72,7 @@ Deno.serve(async (req: Request) => {
       .maybeSingle();
     if (activeError) throw activeError;
     if (!active || !/^[a-z0-9-]{8,}$/i.test(String(active.active_project_ref || ""))) {
-      return json(503, { error: "A base de dados activa ainda não está configurada." });
+      return json(503, { error: "A base de dados activa ainda não está configurada." }, req);
     }
 
     const projectRef = String(active.active_project_ref);
@@ -78,7 +94,7 @@ Deno.serve(async (req: Request) => {
       if (!project || project.status !== "active" || health.provisioning_status !== "ready" ||
           health.schema_status !== "installed" || health.functions_status !== "installed" ||
           !project.publishable_key) {
-        return json(503, { error: "A base de dados seleccionada não está totalmente preparada." });
+        return json(503, { error: "A base de dados seleccionada não está totalmente preparada." }, req);
       }
       projectName = String(project.project_name || projectRef);
       supabaseUrl = String(project.supabase_url || ("https://" + projectRef + ".supabase.co"));
@@ -88,7 +104,7 @@ Deno.serve(async (req: Request) => {
     const parsed = new URL(supabaseUrl);
     if (parsed.protocol !== "https:" || parsed.hostname !== projectRef + ".supabase.co" ||
         !isPublicSupabaseKey(publishableKey)) {
-      return json(503, { error: "A configuração pública da base activa é inválida." });
+      return json(503, { error: "A configuração pública da base activa é inválida." }, req);
     }
 
     return json(200, {
@@ -101,6 +117,6 @@ Deno.serve(async (req: Request) => {
     });
   } catch (error) {
     console.error("[sge-active-database] Falha ao obter a base activa:", error instanceof Error ? error.message : "unknown");
-    return json(503, { error: "Não foi possível confirmar a base de dados activa." });
+    return json(503, { error: "Não foi possível confirmar a base de dados activa." }, req);
   }
 });
