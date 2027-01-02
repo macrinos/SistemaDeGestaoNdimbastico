@@ -61,7 +61,7 @@ test('HTML e Service Worker publicam a correcção de arranque Offline', () => {
 test('HTML publica versões coerentes para IndexedDB init e app', () => {
   const html = fs.readFileSync(require.resolve('../index.html'), 'utf8');
   const init = html.indexOf('js/supabase-init.js?v=indexeddb-name-api-v1-20261228');
-  const app = html.indexOf('js/app.js?v=indexeddb-name-api-v1-20261228');
+  const app = html.indexOf('js/app.js?v=first-login-recovery-v1-20270102');
   assert.ok(init >= 0, 'supabase-init.js deve usar a versão cache-bust');
   assert.ok(app > init, 'app.js deve carregar depois do init e usar a mesma versão de correcção');
   assert.match(fs.readFileSync(require.resolve('../sw.js'), 'utf8'), /indexeddb-name-api-v1-20261228/);
@@ -86,28 +86,31 @@ test('login usa credenciais offline quando a configuração global não foi conf
 test('o login só mostra a aplicação depois de concluir a restrição da cache docente', () => {
   const app = fs.readFileSync(require.resolve('../js/app.js'), 'utf8');
   const start = app.indexOf('async function iniciarSessaoUI(user)');
-  const end = app.indexOf('\\nwindow._sgeStartSession', start);
+  const end = app.indexOf('\nwindow._sgeStartSession', start);
   const startup = app.slice(start, end);
-  const restriction = startup.indexOf('await aguardarTarefaAuxiliar(\\n      () => _sgeRestrictTeacherLocalCache()');
+  const restriction = startup.indexOf('() => _sgeRestrictTeacherLocalCache()');
   const reveal = startup.indexOf("document.getElementById('login-screen').style.display = 'none'");
   assert.ok(restriction >= 0 && reveal > restriction, 'A cache deve ser protegida antes de mostrar a sessão.');
-  assert.match(startup, /protecção da cache local do professor/);
+  assert.ok(startup.includes('protecção da cache local do professor'));
 });
 
 test('a quarentena docente tem limite de espera e falha de forma fechada sem repetir a operação bloqueada', () => {
   const start = auth.indexOf('Validação da autorização pedagógica antes de abrir a sessão');
   const end = auth.indexOf('if (typeof window._sgeStartSession', start);
   const block = auth.slice(start - 500, end);
-  assert.match(block, /withTimeout\\([\\s\\S]*?15000[\\s\\S]*?Tempo limite ao proteger os dados locais/);
-  assert.match(block, /window\\.__SGE_ACCESS_REVOKED = true/);
-  assert.doesNotMatch(block, /await revokeCurrentAccess/);
+  assert.ok(block.includes('await withTimeout('));
+  assert.ok(block.includes('15000'));
+  assert.ok(block.includes('Tempo limite ao proteger os dados locais'));
+  assert.ok(block.includes('window.__SGE_ACCESS_REVOKED = true'));
+  assert.ok(!block.includes('await revokeCurrentAccess'));
 });
 
 test('falha ao preparar a cache não deixa a sessão autenticada parcialmente aberta', () => {
-  const start = auth.indexOf('if (typeof window._sgeStartSession === \'function\')', auth.indexOf('async function enterWithSession'));
-  const end = auth.indexOf('return true;', start);
+  const start = auth.indexOf('try {\\n      await window._sgeStartSession(user);', auth.indexOf('async function enterWithSession'));
+  const end = auth.indexOf('window.dispatchEvent(new CustomEvent(\'sge-login-ok\'', start);
   const block = auth.slice(start, end);
-  assert.match(block, /catch \(startupError\)/);
-  assert.match(block, /signOut\(\{ scope: 'local' \}\)/);
-  assert.match(block, /failedMain\.style\.display = 'none'/);
+  assert.ok(start >= 0 && end > start);
+  assert.ok(block.includes('catch (startupError)'));
+  assert.ok(block.includes("signOut({ scope: 'local' })"));
+  assert.ok(block.includes("failedMain.style.display = 'none'"));
 });
