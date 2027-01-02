@@ -569,11 +569,38 @@
       const button = this; button.disabled = true; button.textContent = 'A guardar…';
       try {
         const metadata = Object.assign({}, session.user.user_metadata || {}, { sge_password_setup_required: false });
-        const { error: updateError } = await client.auth.updateUser({ password: p1, data: metadata });
+        const { error: updateError } = await withTimeout(
+          client.auth.updateUser({ password: p1, data: metadata }),
+          12000,
+          'Tempo limite ao guardar a nova palavra-passe.'
+        );
         if (updateError) throw updateError;
+        const { data: sessionResult, error: sessionError } = await withTimeout(
+          client.auth.getSession(),
+          7000,
+          'Tempo limite ao recuperar a sessão depois de definir a palavra-passe.'
+        );
+        if (sessionError) throw sessionError;
+        if (!sessionResult || !sessionResult.session) throw new Error('A palavra-passe foi alterada, mas não foi possível recuperar a sessão. Entre novamente com a nova palavra-passe.');
         modal.remove();
-        await client.auth.signOut();
-        showError('Palavra-passe actualizada. Inicie sessão com a nova palavra-passe.');
+        const entryGeneration = beginSessionEntry();
+        try {
+          const entered = await withTimeout(
+            enterWithSession(sessionResult.session, entryGeneration),
+            45000,
+            'A preparação da sessão demorou demasiado tempo depois de definir a palavra-passe.'
+          ).catch(entryError => { invalidateSessionEntry(entryGeneration); throw entryError; });
+          if (!entered && !document.getElementById('sge-invite-password-setup')) {
+            const loginError = document.getElementById('login-error');
+            if (!loginError || !loginError.textContent) {
+              showError('A palavra-passe foi definida. Entre novamente com a nova palavra-passe para concluir o acesso.');
+            }
+          }
+        } catch (entryError) {
+          invalidateSessionEntry(entryGeneration);
+          showError('A palavra-passe foi definida, mas a preparação do acesso demorou demasiado tempo. Entre novamente com a nova palavra-passe.');
+          console.warn('[SGE-AUTH] O primeiro acesso não terminou após a actualização da palavra-passe:', entryError);
+        }
       } catch (e) {
         error.textContent = e.message || 'Não foi possível definir a palavra-passe.';
         button.disabled = false; button.textContent = 'Definir palavra-passe';
