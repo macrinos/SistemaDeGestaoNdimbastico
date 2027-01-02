@@ -267,3 +267,21 @@ test('a eliminação em lote isola registos operacionais duplicados e continua a
   assert.match(block, /if\(matches\.length>1\)[\s\S]*?failed\.push[\s\S]*?continue/);
   assert.doesNotMatch(block, /Existem funcionários com nomes repetidos ou inválidos[\s\S]*?Nenhuma conta foi eliminada/);
 });
+
+
+test('a resolução do roster para eliminação isola vínculos inválidos sem abortar contas válidas', () => {
+  const helperStart = source.indexOf('function resolveGeneratedAccountRosterForDeletion');
+  const helperEnd = source.indexOf('if(action==="delete_generated_accounts")', helperStart);
+  const helper = source.slice(helperStart, helperEnd);
+  assert.ok(helperStart >= 0 && helperEnd > helperStart);
+  assert.match(helper, /idCounts\.set\(id,\(idCounts\.get\(id\)\|\|0\)\+1\)/);
+  assert.match(helper, /reportedDuplicateIds\.has\(id\)/);
+  assert.match(helper, /matches\.length!==1/);
+  assert.match(helper, /failures\.push/);
+  assert.match(helper, /return \{teachers,unscheduledTeachers,direction,administrative,staff:validStaff,failures\}/);
+  const deletionStart = source.indexOf('if(action==="delete_generated_accounts")');
+  const deletionEnd = source.indexOf('if(action==="generate_teacher_accounts")', deletionStart);
+  const deletion = source.slice(deletionStart, deletionEnd);
+  assert.match(deletion, /resolveGeneratedAccountRosterForDeletion\(roster\)/);
+  assert.match(deletion, /failed:any\[\]=\[\.\.\.\(resolved\.failures\|\|\[\]\)\]/);
+});
