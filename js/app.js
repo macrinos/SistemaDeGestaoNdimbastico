@@ -3576,19 +3576,26 @@ async function _sgeRestrictTeacherLocalCache(){
  try{
   const uid=String(currentUser.id||'anonymous').replace(/[^a-zA-Z0-9_-]/g,'_');
   const scopeKey='sge_teacher_cache_scope_v1_'+uid;
+  const scopeCompleteKey=scopeKey+'_complete';
   const scopeSignature=assignments.map(x=>[
    String(x.classe||''),
    String(x.turma||'').toUpperCase(),
    _sgeCanonicalDisc(x.disciplina)
   ].join('_')).concat([...directorPairs].map(pair=>'DT_'+pair)).sort().join('|');
-  if(localStorage.getItem(scopeKey)!==scopeSignature){
+  const previousScope=localStorage.getItem(scopeKey);
+  if(previousScope!==scopeSignature){
    const cursorPrefix=window._sgeProjectStorageKey('sge_sync_change_cursor') + '_'+uid+'_';
    for(let i=localStorage.length-1;i>=0;i--){
     const key=localStorage.key(i);
     if(key&&key.startsWith(cursorPrefix)&&key.includes('_cache_verified_'))localStorage.removeItem(key);
    }
    localStorage.setItem(scopeKey,scopeSignature);
+   localStorage.removeItem(scopeCompleteKey);
   }
+  // A limpeza integral pode envolver milhares de registos. Depois de concluída
+  // para este âmbito, não repetir a varredura em todos os logins do telemóvel.
+  // Se o âmbito mudar, a limpeza volta a ser obrigatória.
+  if(localStorage.getItem(scopeCompleteKey)===scopeSignature)return;
  }catch(error){
   console.warn('[SGE] Não foi possível validar a assinatura da cache do professor:',error);
  }
@@ -3636,6 +3643,9 @@ async function _sgeRestrictTeacherLocalCache(){
  }
  await removerLote('notas',notasRemover);
  _invalidarCache();
+ try{localStorage.setItem(scopeCompleteKey,scopeSignature);}catch(error){
+  console.warn('[SGE] Não foi possível guardar a validação concluída da cache docente:',error);
+ }
 }
 
 async function iniciarSessaoUI(user) {
@@ -6277,6 +6287,11 @@ async function loadDash(){
 
   const _dashSnap = { tot:alunos.length, masc, fem, cls:clSet.size, trm:trSet.size, ts:Date.now() };
   try { localStorage.setItem(window._sgeProjectStorageKey('sge_dash_cache'), JSON.stringify(_dashSnap)); } catch(e) {}
+
+  // O painel do professor só precisa dos indicadores essenciais acima.
+  // Evitar descarregar todas as notas e inicializar gráficos no Android:
+  // esses dados não são necessários para o trabalho diário do docente.
+  if (currentUser && currentUser.role === 'teacher') return;
 
   // Gráficos, estatísticas de professores e histórico são complementares.
   // Executá-los quando o navegador tiver oportunidade, sem bloquear a navegação.
