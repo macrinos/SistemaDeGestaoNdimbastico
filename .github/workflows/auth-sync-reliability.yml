@@ -18,7 +18,10 @@ on:
       - 'js/sge-sync.js'
       - 'js/app.js'
       - 'index.html'
+      - 'supabase/functions/manage-users/index.ts'
       - 'tests/auth-sync-reliability.test.cjs'
+      - 'tests/manage-users-http-flows.test.cjs'
+      - 'tests/manage-users-generated-accounts-roster.test.cjs'
       - '.github/workflows/auth-sync-reliability.yml'
 jobs:
   auth-sync-reliability:
