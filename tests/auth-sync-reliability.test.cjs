@@ -168,3 +168,15 @@ test('a quarentena não descarrega alunos e utilizadores quando não há notas p
   const usersRead = block.indexOf("window.dbAllStrict('users')");
   assert.ok(earlyReturn >= 0 && studentsRead > earlyReturn && usersRead > earlyReturn);
 });
+
+
+test('definir a palavra-passe inicial continua a sessão sem obrigar um segundo login', () => {
+  const start = auth.indexOf("modal.querySelector('#sge-invite-save')");
+  const end = auth.indexOf('\n  }\n\n  function isNetworkFailure', start);
+  const block = auth.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.match(block, /withTimeout\(\s*client\.auth\.updateUser/);
+  assert.match(block, /client\.auth\.getSession\(\)/);
+  assert.match(block, /enterWithSession\(sessionResult\.session, entryGeneration\)/);
+  assert.doesNotMatch(block, /await client\.auth\.signOut\(\)/);
+});
